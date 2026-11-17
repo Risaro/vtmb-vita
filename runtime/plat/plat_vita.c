@@ -1,0 +1,413 @@
+// Platform layer for the PS Vita: vitaGL, SceCtrl/SceTouch input, SceAudio output.
+//
+// Files: ux0:data/vtmb/game (the game folder from the GOG installer: Bin/, Vampire/,
+// Unofficial_Patch/...), ux0:data/vtmb/fonts (Liberation TTFs), log in ux0:data/vtmb/log.txt.
+// Optional ux0:data/vtmb/config.txt: lines KEY=VALUE set as environment variables
+// (BL_HEAP_MB=..., BL_KEYS=..., the BL_* traces).
+//
+// Controls (first pass):
+//   left stick: W A S D        right stick: mouse look       front touch: cursor + click
+//   R: left mouse (attack)     L: right mouse                cross: E (use)
+//   triangle: space (jump)     circle: ctrl (crouch)         square: R
+//   start: esc                 select: tab                   d-pad up/down: wheel, left/right: 1 / 2
+#include <psp2/appmgr.h>
+#include <psp2/apputil.h>
+#include <psp2/audioout.h>
+#include <psp2/ctrl.h>
+#include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
+#include <psp2/touch.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vitaGL.h>
+
+#include "plat.h"
+#include "plat_input.h"
+
+int bl_main(const char *cmdline);
+
+// RAM: the executable (~100 MB), newlib's heap for the runtime and vitaGL's own small
+// allocations, then the guest heap as memory blocks sized to what is free (keeping
+// RESERVE_MB for thread stacks and vitaGL's RAM pool), then vitaGL, created after it.
+int _newlib_heap_size_user = 16 * 1024 * 1024;  // peak use on hardware: 6 MB
+unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
+#define RESERVE_MB 40  // stacks + vitaGL's RAM pool (textures spill there once CDRAM is full)
+#define PHYCONT_KEEP_MB 4
+#define UPLOAD_POOL_BYTES (4u << 20)  // vitaGL scratch, split over the 2 display buffers
+
+#define ROOT "ux0:data/vtmb"
+#define GAME_ROOT "ux0:vtmb"
+#define GAME_MAX_DIRS 8  // 9 folders in all, with "vtmb"
+static FILE *log_file;
+
+static void shark_log(const char *msg, shark_log_level level, int line)
+{
+    plat_log("[shark] %s line %d: %s", level == SHARK_LOG_ERROR ? "error" : level == SHARK_LOG_WARNING ? "warning" : "info",
+             line, msg);
+}
+static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void *plat_heap_block(uint32_t want, uint32_t *got)
+{
+    SceKernelFreeMemorySizeInfo info;
+    info.size = sizeof info;
+    sceKernelGetFreeMemorySize(&info);
+    uint32_t free_ram = (uint32_t)info.size_user, reserve = RESERVE_MB << 20;
+    uint32_t size = want;
+    if (free_ram < reserve + (16u << 20)) size = 0;
+    else if (size > free_ram - reserve) size = (free_ram - reserve) & ~((1u << 20) - 1);
+    plat_log("[mem] free user RAM %u MB, CDRAM %u MB, phycont %u MB; guest heap block %u MB", free_ram >> 20,
+             (uint32_t)info.size_cdram >> 20, (uint32_t)info.size_phycont >> 20, size >> 20);
+    // Main RAM used up: the cached physically contiguous pool (~26 MB, which only
+    // vitaGL's fallback would use) becomes another arena, keeping PHYCONT_KEEP_MB.
+    static int phycont_done;
+    if (size < (16u << 20) && !phycont_done) {
+        phycont_done = 1;
+        uint32_t pc = (uint32_t)info.size_phycont;
+        if (pc > (PHYCONT_KEEP_MB << 20) + (8u << 20)) {
+            uint32_t want_pc = (pc - (PHYCONT_KEEP_MB << 20)) & ~((1u << 20) - 1);
+            for (; want_pc >= (8u << 20); want_pc -= 1u << 20) {
+                SceUID b = sceKernelAllocMemBlock("vtmb_heap_pc", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, want_pc, NULL);
+                if (b < 0) continue;
+                void *p = NULL;
+                sceKernelGetMemBlockBase(b, &p);
+                plat_log("[mem] guest heap block %u MB from phycont", want_pc >> 20);
+                *got = want_pc;
+                return p;
+            }
+        }
+    }
+    for (; size >= (16u << 20); size -= 4u << 20) {
+        SceUID b = sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
+        if (b < 0) continue;
+        void *p = NULL;
+        sceKernelGetMemBlockBase(b, &p);
+        *got = size;
+        return p;
+    }
+    *got = 0;
+    return NULL;
+}
+
+// The grow arena (vampire's 30 MB item table, which only grows by realloc and is read now
+// and then) lives in CDRAM: main RAM is what the maps run out of, while the GPU pool
+// keeps enough for the textures. Allocated before vitaGL takes the rest of CDRAM.
+void *plat_cold_block(uint32_t size)
+{
+    size = (size + 0x3FFFFu) & ~0x3FFFFu;
+    SceUID b = sceKernelAllocMemBlock("vtmb_heap_cdram", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, size, NULL);
+    if (b < 0) {
+        plat_log("[mem] no CDRAM block of %u MB (0x%08x)", size >> 20, (unsigned)b);
+        return NULL;
+    }
+    void *p = NULL;
+    sceKernelGetMemBlockBase(b, &p);
+    plat_log("[mem] guest heap block %u MB from CDRAM", size >> 20);
+    return p;
+}
+
+void plat_mem_stats(void)
+{
+    SceKernelFreeMemorySizeInfo info;
+    info.size = sizeof info;
+    sceKernelGetFreeMemorySize(&info);
+    struct mallinfo mi = mallinfo();
+    plat_log("[mem] vitaGL VRAM free %u of %u MB, RAM free %u of %u MB; newlib heap used %u MB; kernel free user %u MB, "
+             "CDRAM %u MB, phycont %u MB",
+             (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 20), (unsigned)(vglMemTotal(VGL_MEM_VRAM) >> 20),
+             (unsigned)(vglMemFree(VGL_MEM_RAM) >> 20), (unsigned)(vglMemTotal(VGL_MEM_RAM) >> 20),
+             (unsigned)(mi.uordblks >> 20), (unsigned)(info.size_user >> 20), (unsigned)(info.size_cdram >> 20),
+             (unsigned)(info.size_phycont >> 20));
+}
+
+// The game folder sits at ux0:vtmb, not under ux0:data/vtmb: the console's file system
+// takes at most 9 folders in a path, and the Unofficial Patch nests 9 deep on its own.
+const char *plat_game_dir(void) { return GAME_ROOT; }
+const char *plat_user_dir(void) { return ROOT; }
+
+// exFAT ignores case. Paths with more than GAME_MAX_DIRS folders below the game folder
+// have the extra ones joined with '#' into the last allowed one (tools/ftp_push.py
+// lays the files out the same way).
+void plat_fix_case(char *path, size_t keep)
+{
+    char *p = path + keep;
+    while (*p == '/') p++;
+    char *slash[64];
+    int n = 0;
+    for (char *q = p; *q && n < 64; q++)
+        if (*q == '/') slash[n++] = q;  // n folders before the file name
+    // slash[i] ends folder i; slash[n - 1] comes before the file name.
+    for (int i = GAME_MAX_DIRS - 1; i < n - 1; i++) *slash[i] = '#';
+}
+
+void plat_log(const char *fmt, ...)
+{
+    char buf[2048];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    pthread_mutex_lock(&log_lock);
+    if (log_file) {
+        fprintf(log_file, "%s\n", buf);
+        fflush(log_file);
+    }
+    pthread_mutex_unlock(&log_lock);
+}
+
+uint64_t plat_us(void) { return sceKernelGetProcessTimeWide(); }
+uint64_t plat_ms(void) { return sceKernelGetProcessTimeWide() / 1000u; }
+
+int plat_gl_open(uint32_t want_w, uint32_t want_h, uint32_t *w, uint32_t *h)
+{
+    (void)want_w, (void)want_h;
+    static int up;
+    if (!up) {
+        // After the guest heap: vitaGL takes the RAM left above its threshold, CDRAM for textures.
+        sceIoMkdir(ROOT "/shader_cache", 0777);
+        vglSetShaderCachePath(ROOT "/shader_cache/");
+        // The default 32 MB scratch pool did not fit vitaGL's RAM pool and went to CDRAM,
+        // leaving the textures nothing (VRAM 0 of 56 MB free already in the menu).
+        vglSetCircularPoolSize(UPLOAD_POOL_BYTES);
+        // Memory over smoothness: two display buffers instead of three (one 2 MB colour buffer
+        // back to the pools), and vitaGL keeps only 2 MB of system RAM free instead of 8.
+        vglSetDisplayBufferCount(2);
+        // sceGxm's parameter buffer defaults to 16 MB of CDRAM taken before vitaGL sizes its
+        // VRAM pool. 8 MB: a big scene may flush mid-frame (slower), the textures get 8 MB more.
+        vglSetParamBufferSize(8 * 1024 * 1024);
+        vglInitExtended(0, 960, 544, 2 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+        plat_log("[gl] vitaGL up: %s", (const char *)glGetString(GL_VERSION));
+        // vitaGL compiles our GLSL (translated to Cg) inside glLinkProgram through vitashark;
+        // its errors would go nowhere, and vitaGL crashes on a failed compile.
+        shark_install_log_cb(shark_log);
+        shark_set_warnings_level(SHARK_WARN_SILENT);
+        // Our shaders pass 11 varyings (d3d9_glsl.c); vitaGL would give each a TEXCOORD and
+        // runs out at 10. Diffuse/specular are D3D's colour registers anyway.
+        static const char *const names[] = { "v_d0", "v_d1", "v_t0", "v_t1", "v_t2", "v_t3", "v_t4", "v_t5",
+                                             "v_t6", "v_t7", "v_fog" };
+        // The prototype takes `const GLchar *const *`, but vitaGL strcpy()s the argument
+        // itself: pass the string, cast.
+#define VGL_NAME(n) ((const GLchar *const *)(n))
+        vglAddSemanticBinding(VGL_NAME(names[0]), 0, VGL_TYPE_COLOR);
+        vglAddSemanticBinding(VGL_NAME(names[1]), 1, VGL_TYPE_COLOR);
+        for (int i = 0; i < 9; i++) vglAddSemanticBinding(VGL_NAME(names[2 + i]), i, VGL_TYPE_TEXCOORD);
+        up = 1;
+    }
+    *w = 960, *h = 544;
+    return 1;
+}
+
+// vitaGL stages every compressed level in its per-frame scratch memory (the circular pool,
+// ~10 MB per display buffer, then CPU-mapped blocks from its RAM/VRAM pools) and frees that
+// only FRAME_PURGE_FREQ (4) buffer swaps later. A level load uploads tens of MB without a
+// single swap, the fallback allocation returns NULL and vitaGL memcpy()s into it: Data abort
+// in sceClibMemcpy (SceLibKernel+0x38) with R0=0. So count the scratch since the last swap
+// and, before it runs out, swap enough times for the garbage collector to release it.
+#define UPLOAD_FLUSH_BYTES (2u << 20)
+#define UPLOAD_FLUSH_SWAPS 4
+#define UPLOAD_MIN_FREE (3u << 20)  // headroom for vitaGL vertex scratch: its fallback is unchecked too
+static uint32_t upload_scratch;
+static int upload_oom;  // the pools ran dry this frame: skip further uploads without flushing again
+static unsigned long upload_flushes, upload_skips;
+
+void plat_gl_swap(void)
+{
+    vglSwapBuffers(GL_FALSE);
+    upload_scratch = 0, upload_oom = 0;
+}
+
+static uint32_t gpu_free_bytes(void)
+{
+    return (uint32_t)(vglMemFree(VGL_MEM_VRAM) + vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_PHYCONT));
+}
+
+int plat_gl_upload_guard(uint32_t bytes, int compressed)
+{
+    if (upload_oom) return 0;
+    uint32_t need = bytes + UPLOAD_MIN_FREE;
+    int scratch_full = compressed && upload_scratch + bytes > UPLOAD_FLUSH_BYTES;
+    if (scratch_full || gpu_free_bytes() < need + (compressed ? bytes : 0)) {
+        for (int i = 0; i < UPLOAD_FLUSH_SWAPS; i++) vglSwapBuffers(GL_FALSE);
+        upload_scratch = 0;
+        if (++upload_flushes <= 8 || upload_flushes % 100 == 0)
+            plat_log("[gl] upload flush #%lu (%s): GPU pools free %u MB", upload_flushes,
+                     scratch_full ? "scratch" : "low memory", gpu_free_bytes() >> 20);
+    }
+    if (gpu_free_bytes() < need + (compressed ? bytes : 0)) {
+        if (++upload_skips <= 16 || upload_skips % 100 == 0) {
+            plat_log("[gl] out of GPU memory: skipped a %u KB level (#%lu), free %u KB", bytes >> 10, upload_skips,
+                     gpu_free_bytes() >> 10);
+            plat_mem_stats();
+        }
+        upload_oom = 1;
+        return 0;
+    }
+    if (compressed) upload_scratch += bytes;
+    return 1;
+}
+
+// --- input -----------------------------------------------------------------------
+
+struct button_map { uint32_t button; const char *key; int mouse; };  // mouse: 1 left, 2 right, 0 key
+static const struct button_map buttons[] = {
+    { SCE_CTRL_RTRIGGER, NULL, 1 }, { SCE_CTRL_LTRIGGER, NULL, 2 }, { SCE_CTRL_CROSS, "e", 0 },
+    { SCE_CTRL_TRIANGLE, "space", 0 }, { SCE_CTRL_CIRCLE, "ctrl", 0 }, { SCE_CTRL_SQUARE, "r", 0 },
+    { SCE_CTRL_START, "esc", 0 }, { SCE_CTRL_SELECT, "tab", 0 }, { SCE_CTRL_LEFT, "1", 0 }, { SCE_CTRL_RIGHT, "2", 0 },
+};
+
+static void key_by_name(const char *name, int down)
+{
+    const struct pin_key_name *k = pin_key_by_name(name);
+    if (k) pin_key(k->dik, k->vk, down, k->ch);
+}
+
+void plat_input_poll(uint32_t hwnd)
+{
+    (void)hwnd;
+    static uint32_t old;
+    static int stick_keys;  // W A S D held by the left stick (bits 0-3)
+    static int touching;
+    SceCtrlData pad;
+    memset(&pad, 0, sizeof pad);
+    sceCtrlPeekBufferPositive(0, &pad, 1);
+    uint32_t now = pad.buttons, changed = now ^ old;
+    for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
+        if (!(changed & buttons[i].button)) continue;
+        int down = (now & buttons[i].button) != 0;
+        if (buttons[i].mouse) pin_button(buttons[i].mouse - 1, down);
+        else key_by_name(buttons[i].key, down);
+    }
+    if ((changed & now) & SCE_CTRL_UP) pin_wheel(120);
+    if ((changed & now) & SCE_CTRL_DOWN) pin_wheel(-120);
+    old = now;
+
+    // Left stick: movement keys, with a dead zone.
+    int lx = pad.lx - 128, ly = pad.ly - 128, want = 0;
+    if (ly < -50) want |= 1;  // W
+    if (lx < -50) want |= 2;  // A
+    if (ly > 50) want |= 4;   // S
+    if (lx > 50) want |= 8;   // D
+    static const char *const wasd[4] = { "w", "a", "s", "d" };
+    for (int i = 0; i < 4; i++)
+        if ((want ^ stick_keys) & (1 << i)) key_by_name(wasd[i], (want >> i) & 1);
+    stick_keys = want;
+
+    // Right stick: relative mouse motion, quadratic past a dead zone.
+    int rx = pad.rx - 128, ry = pad.ry - 128;
+    int dx = abs(rx) > 20 ? (rx * abs(rx)) / 600 : 0, dy = abs(ry) > 20 ? (ry * abs(ry)) / 600 : 0;
+    if (dx || dy) pin_motion(dx, dy);
+
+    // Front touch: the cursor follows the finger, the left button is held while it touches.
+    SceTouchData t;
+    memset(&t, 0, sizeof t);
+    sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1);
+    if (t.reportNum > 0) {
+        // Touch panel 1920x1088 -> the game's 854x480, drawn scaled to fit the screen.
+        int x = t.report[0].x * 854 / 1920, y = t.report[0].y * 480 / 1088;
+        pin_cursor_to(x, y);
+        if (!touching) pin_button(0, 1), touching = 1;
+    } else if (touching) {
+        pin_button(0, 0), touching = 0;
+    }
+}
+
+// --- audio -----------------------------------------------------------------------
+
+#define AUDIO_FRAMES 1024
+static plat_audio_fill audio_fill;
+static void *audio_user;
+
+static int audio_thread(SceSize args, void *argp)
+{
+    (void)args, (void)argp;
+    int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, AUDIO_FRAMES, 44100, SCE_AUDIO_OUT_MODE_STEREO);
+    if (port < 0) {
+        plat_log("[audio] no output port: 0x%08x", port);
+        return 0;
+    }
+    static float mix[AUDIO_FRAMES * 2];
+    static int16_t out[2][AUDIO_FRAMES * 2];
+    int vol[2] = { SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB };
+    sceAudioOutSetVolume(port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vol);
+    for (int b = 0;; b ^= 1) {
+        audio_fill(mix, AUDIO_FRAMES, audio_user);
+        for (int i = 0; i < AUDIO_FRAMES * 2; i++) {
+            float v = mix[i] * 32767.0f;
+            out[b][i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        sceAudioOutOutput(port, out[b]);
+    }
+    return 0;
+}
+
+int plat_audio_open(plat_audio_fill fill, void *user)
+{
+    audio_fill = fill, audio_user = user;
+    SceUID t = sceKernelCreateThread("vtmb_audio", audio_thread, 0x10000100, 0x10000, 0, 0, NULL);
+    if (t < 0) return 0;
+    sceKernelStartThread(t, 0, NULL);
+    return 1;
+}
+
+// --- start -----------------------------------------------------------------------
+
+static void read_config(void)
+{
+    FILE *f = fopen(ROOT "/config.txt", "r");
+    if (!f) return;
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (!eq || line[0] == '#') continue;
+        *eq = 0;
+        char *v = eq + 1;
+        v[strcspn(v, "\r\n")] = 0;
+        setenv(line, v, 1);
+        plat_log("[config] %s=%s", line, v);
+    }
+    fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc, (void)argv;
+    scePowerSetArmClockFrequency(444);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    scePowerSetGpuXbarClockFrequency(166);
+    sceIoMkdir(ROOT, 0777);
+    log_file = fopen(ROOT "/log.txt", "w");
+    // The runtime's diagnostics ([loader], [guest], BL_IMPORT_TRACE, ...) go to stderr,
+    // which goes nowhere on the console: keep them in stderr.txt, unbuffered.
+    if (freopen(ROOT "/stderr.txt", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+    if (freopen(ROOT "/stdout.txt", "w", stdout)) setvbuf(stdout, NULL, _IOLBF, 0);
+    // One eboot, two bubbles: VTMB00002 is the Russian build (Unofficial_Patch_RU). Its bitmap
+    // text is Windows-1251 bytes: the game stays on 1252 (vgui caches glyphs by code < 256)
+    // and only the font draws Cyrillic for 0xC0-0xFF (BL_FONT_CODEPAGE, bl_gdi.c).
+    char title[32] = "";
+    sceAppMgrAppParamGetString(0, 12, title, sizeof title);
+    if (!strcmp(title, "VTMB00002")) {
+        setenv("BL_GAME_MOD", "Unofficial_Patch_RU", 0);
+        setenv("BL_FONT_CODEPAGE", "1251", 0);
+    }
+    plat_log("vtmb-vita starting (%s)", title[0] ? title : "?");
+    read_config();
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+
+    int r = bl_main(getenv("BL_CMDLINE"));
+    plat_log("exit %d", r);
+    sceKernelExitProcess(0);
+    return r;
+}
+
+// pthreads-embedded's default stack for threads created without a size (vitasdk's newlib
+// asks for it): 1 MB.
+unsigned int _pthread_stack_default_user = 1 * 1024 * 1024;

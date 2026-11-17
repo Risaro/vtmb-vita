@@ -1,0 +1,84 @@
+// Starts the game the way Vampire.exe does: loads launcher.dll and calls
+// LauncherMain(hInstance, hPrevInstance, lpCmdLine, nCmdShow) (cdecl). Everything after
+// that is the game's own start-up, recompiled.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "bl_win32.h"
+#include "plat.h"
+
+uint32_t bl_k32_GetModuleHandleA_c(uint32_t name);
+
+// Shared by both platforms: a stable small number per thread.
+static _Thread_local uint64_t thread_number;
+static uint64_t next_thread_number = 1;
+
+int pthread_threadid_np(pthread_t thread, uint64_t *id)
+{
+    (void)thread;
+    if (!thread_number) thread_number = __atomic_fetch_add(&next_thread_number, 1, __ATOMIC_RELAXED);
+    *id = thread_number;
+    return 0;
+}
+
+// The console: a 102 MB hunk (the model cache crashes on maps like sm_hub_1 below that) (the engine takes 200 MB by default).
+#ifdef BL_VITA
+#define BL_DEFAULT_ARGS " -heapsize 24576"
+#else
+#define BL_DEFAULT_ARGS " "
+#endif
+
+uint32_t bl_reg_get_dword(const char *path, const char *name, uint32_t def);
+void bl_reg_set_dword(const char *path, const char *name, uint32_t value);
+
+// The Unofficial Patch's video mode: 854x480 full screen (scaled to the screen at present)
+// unless a valid mode from its whitelist is already stored.
+static void seed_video_mode(void)
+{
+    static const char *key = "HKCU\\Software\\Troika\\Vampire\\ResPatch";
+    uint32_t w = bl_reg_get_dword(key, "ScreenWidth", 0), h = bl_reg_get_dword(key, "ScreenHeight", 0);
+    if (getenv("BL_RES_KEEP") && w >= 640 && w <= 1280 && h >= 360 && h <= 720) return;
+    bl_reg_set_dword(key, "ScreenWidth", 854);
+    bl_reg_set_dword(key, "ScreenHeight", 480);
+    bl_reg_set_dword(key, "ScreenBPP", 32);
+    bl_reg_set_dword(key, "ScreenWindowed", 0);
+}
+
+int bl_main(const char *cmdline_in)
+{
+    seed_video_mode();
+    char cmdline[512];
+    char up[1024];
+    struct stat st;
+    // BL_GAME_MOD: the mod folder to run (Unofficial_Patch_RU for the Russian build).
+    const char *mod = getenv("BL_GAME_MOD") && *getenv("BL_GAME_MOD") ? getenv("BL_GAME_MOD") : "Unofficial_Patch";
+    snprintf(up, sizeof up, "%s/%s", plat_game_dir(), mod);
+    if (cmdline_in && *cmdline_in)
+        snprintf(cmdline, sizeof cmdline, "%s", cmdline_in);
+    else if (stat(up, &st) == 0 && S_ISDIR(st.st_mode))
+        snprintf(cmdline, sizeof cmdline, "-game %s" BL_DEFAULT_ARGS, mod);
+    else
+        snprintf(cmdline, sizeof cmdline, "%s", BL_DEFAULT_ARGS + 1);
+    plat_log("boot: game %s, user %s, command line \"%s\"", plat_game_dir(), plat_user_dir(), cmdline);
+    bl_vm_init();
+    void *cpu = bl_cpu_new(1u << 20);
+    bl_win32_init(plat_game_dir(), cmdline);
+    bl_loader_init();
+
+    uint32_t launcher = bl_load_module("launcher.dll");
+    if (!launcher) {
+        plat_log("boot: launcher.dll did not load");
+        return 1;
+    }
+    uint32_t launcher_main = bl_module_export(launcher, "LauncherMain");
+    if (!launcher_main) {
+        plat_log("boot: launcher.dll has no LauncherMain");
+        return 1;
+    }
+    uint32_t args[4] = { bl_k32_GetModuleHandleA_c(0), 0, bl_guest_strdup(cmdline), 1 /* SW_SHOWNORMAL */ };
+    uint32_t ret = bl_call_guest(cpu, launcher_main, BL_CDECL, 0, 4, args);
+    plat_log("boot: LauncherMain returned %u", ret);
+    return (int)ret;
+}

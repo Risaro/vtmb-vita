@@ -1,0 +1,270 @@
+// GLSL ES 1.00 from d3d9_glsl.c to the Cg dialect of SceShaccCg (compiled with vitashark).
+//
+// SceShaccCg reads GLSL's types and built-ins itself (vec4, mix, texture2D...): redefining
+// them as macros made it fail with "fatal internal error", and the failed compile left the
+// compiler broken for every later one. So this does what vitaGL's translator does for the same
+// text (its header, MIT, below): drops `precision`, turns attributes into `varying in` and the
+// varyings into global `varying in/out` with explicit semantics -- colours on COLOR0/1, texture
+// coordinates on TEXCOORD0-7, fog on TEXCOORD8, the same on both sides of every program pair.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "d3d9_cg.h"
+
+// vitaGL's glsl_hdr (source/shaders/glsl_translator_hdr.h).
+static const char *const cg_head =
+    "#define GL_ES 1\n"
+    "#define VITAGL\n"
+    "#define GLFixedToFloat(fx) (float(bit_cast<short2>(fx).y + (bit_cast<unsigned short2>(fx).x * (1.0f / 65536.0f))))\n"
+    "inline float vglUnpack(float v) {\n"
+    "	int bits = bit_cast<int>(v);\n"
+    "	int exponent = (bits >> 23) & 0xFF;\n"
+    "	if ((exponent == 0) || (exponent == 255))\n"
+    "		return GLFixedToFloat(v);\n"
+    "	return v;\n"
+    "}\n"
+    "inline float2 vglUnpack(float2 v) {\n"
+    "	return float2(vglUnpack(v.x), vglUnpack(v.y));\n"
+    "}\n"
+    "inline float3 vglUnpack(float3 v) {\n"
+    "		return float3(vglUnpack(v.x), vglUnpack(v.y), vglUnpack(v.z));\n"
+    "}\n"
+    "inline float4 vglUnpack(float4 v) {\n"
+    "		return float4(vglUnpack(v.x), vglUnpack(v.y), vglUnpack(v.z), vglUnpack(v.w));\n"
+    "}\n"
+    "inline float4x4 vglMul(float4x4 M1, float4x4 M2) { return mul(M2, M1); }\n"
+    "inline float3x3 vglMul(float3x3 M1, float3x3 M2) { return mul(M2, M1); }\n"
+    "inline float2x2 vglMul(float2x2 M1, float2x2 M2) { return mul(M2, M1); }\n"
+    "inline float4x4 vglMul(float4x4 M, float v) { return v * M; }\n"
+    "inline float3x3 vglMul(float3x3 M, float v) { return v * M; }\n"
+    "inline float2x2 vglMul(float2x2 M, float v) { return v * M; }\n"
+    "inline float4x4 vglMul(float v, float4x4 M) { return M * v; }\n"
+    "inline float3x3 vglMul(float v, float3x3 M) { return M * v; }\n"
+    "inline float2x2 vglMul(float v, float2x2 M) { return M * v; }\n"
+    "inline float4 vglMul(float4x4 M, float4 v) { return mul(v, M); }\n"
+    "inline float3 vglMul(float3x3 M, float3 v) { return mul(v, M); }\n"
+    "inline float2 vglMul(float2x2 M, float2 v) { return mul(v, M); }\n"
+    "inline float4 vglMul(float4 v, float4x4 M) { return mul(M, v); }\n"
+    "inline float3 vglMul(float3 v, float3x3 M) { return mul(M, v); }\n"
+    "inline float2 vglMul(float2 v, float2x2 M) { return mul(M, v); }\n"
+    "inline float4 vglMul(float v1, float4 v2) { return v1 * v2; }\n"
+    "inline float3 vglMul(float v1, float3 v2) { return v1 * v2; }\n"
+    "inline float2 vglMul(float v1, float2 v2) { return v1 * v2; }\n"
+    "inline float vglMul(float v1, float v2) { return v1 * v2; }\n"
+    "inline float4 vglMul(float4 v1, float4 v2) { return v1 * v2; }\n"
+    "inline float3 vglMul(float3 v1, float3 v2) { return v1 * v2; }\n"
+    "inline float2 vglMul(float2 v1, float2 v2) { return v1 * v2; }\n"
+    "inline float4 vglMul(float4 v1, float v2) { return v1 * v2; }\n"
+    "inline float3 vglMul(float3 v1, float v2) { return v1 * v2; }\n"
+    "inline float2 vglMul(float2 v1, float v2) { return v1 * v2; }\n"
+    "inline int4 vglMul(int4 v1, int4 v2) { return v1 * v2; }\n"
+    "inline int3 vglMul(int3 v1, int3 v2) { return v1 * v2; }\n"
+    "inline int2 vglMul(int2 v1, int2 v2) { return v1 * v2; }\n"
+    "inline int4 vglMul(int v1, int4 v2) { return v1 * v2; }\n"
+    "inline int3 vglMul(int v1, int3 v2) { return v1 * v2; }\n"
+    "inline int2 vglMul(int v1, int2 v2) { return v1 * v2; }\n"
+    "inline int vglMul(int v1, int v2) { return v1 * v2; }\n"
+    "inline int4 vglMul(int4 v1, int v2) { return v1 * v2; }\n"
+    "inline int3 vglMul(int3 v1, int v2) { return v1 * v2; }\n"
+    "inline int2 vglMul(int2 v1, int v2) { return v1 * v2; }\n"
+    "inline int greaterThanEqual(int a, int b) { return (a >= b ? 1 : 0); }\n"
+    "inline int2 greaterThanEqual(int2 a, int2 b) { return int2(a.x >= b.x ? 1 : 0, a.y >= b.y ? 1 : 0); }\n"
+    "inline int3 greaterThanEqual(int3 a, int3 b) { return int3(a.x >= b.x ? 1 : 0, a.y >= b.y ? 1 : 0, a.z >= b.z ? 1 : 0); }\n"
+    "inline int4 greaterThanEqual(int4 a, int4 b) { return int4(a.x >= b.x ? 1 : 0, a.y >= b.y ? 1 : 0, a.z >= b.z ? 1 : 0, a.w >= b.w ? 1 : 0); }\n"
+    "inline int greaterThanEqual(float a, float b) { return (a >= b ? 1 : 0); }\n"
+    "inline int2 greaterThanEqual(float2 a, float2 b) { return int2(a.x >= b.x ? 1 : 0, a.y >= b.y ? 1 : 0); }\n"
+    "inline int3 greaterThanEqual(float3 a, float3 b) { return int3(a.x >= b.x ? 1 : 0, a.y >= b.y ? 1 : 0, a.z >= b.z ? 1 : 0); }\n"
+    "inline int4 greaterThanEqual(float4 a, float4 b) { return int4(a.x >= b.x ? 1 : 0, a.y >= b.y ? 1 : 0, a.z >= b.z ? 1 : 0, a.w >= b.w ? 1 : 0); }\n"
+    "inline int greaterThan(int a, int b) { return (a > b ? 1 : 0); }\n"
+    "inline int2 greaterThan(int2 a, int2 b) { return int2(a.x > b.x ? 1 : 0, a.y > b.y ? 1 : 0); }\n"
+    "inline int3 greaterThan(int3 a, int3 b) { return int3(a.x > b.x ? 1 : 0, a.y > b.y ? 1 : 0, a.z > b.z ? 1 : 0); }\n"
+    "inline int4 greaterThan(int4 a, int4 b) { return int4(a.x > b.x ? 1 : 0, a.y > b.y ? 1 : 0, a.z > b.z ? 1 : 0, a.w > b.w ? 1 : 0); }\n"
+    "inline int greaterThan(float a, float b) { return (a > b ? 1 : 0); }\n"
+    "inline int2 greaterThan(float2 a, float2 b) { return int2(a.x > b.x ? 1 : 0, a.y > b.y ? 1 : 0); }\n"
+    "inline int3 greaterThan(float3 a, float3 b) { return int3(a.x > b.x ? 1 : 0, a.y > b.y ? 1 : 0, a.z > b.z ? 1 : 0); }\n"
+    "inline int4 greaterThan(float4 a, float4 b) { return int4(a.x > b.x ? 1 : 0, a.y > b.y ? 1 : 0, a.z > b.z ? 1 : 0, a.w > b.w ? 1 : 0); }\n"
+    "#define lessThan(x, y) greaterThan(y, x)\n"
+    "#define lessThanEqual(x, y) greaterThanEqual(y, x)\n"
+    "inline int equal(int a, int b) { return (a == b ? 1 : 0); }\n"
+    "inline int2 equal(int2 a, int2 b) { return int2(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0); }\n"
+    "inline int3 equal(int3 a, int3 b) { return int3(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0, a.z == b.z ? 1 : 0); }\n"
+    "inline int4 equal(int4 a, int4 b) { return int4(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0, a.z == b.z ? 1 : 0, a.w == b.w ? 1 : 0); }\n"
+    "inline int equal(float a, float b) { return (a == b ? 1 : 0); }\n"
+    "inline int2 equal(float2 a, float2 b) { return int2(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0); }\n"
+    "inline int3 equal(float3 a, float3 b) { return int3(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0, a.z == b.z ? 1 : 0); }\n"
+    "inline int4 equal(float4 a, float4 b) { return int4(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0, a.z == b.z ? 1 : 0, a.w == b.w ? 1 : 0); }\n"
+    "inline int equal(bool a, bool b) { return (a == b ? 1 : 0); }\n"
+    "inline int2 equal(bool2 a, bool2 b) { return int2(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0); }\n"
+    "inline int3 equal(bool3 a, bool3 b) { return int3(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0, a.z == b.z ? 1 : 0); }\n"
+    "inline int4 equal(bool4 a, bool4 b) { return int4(a.x == b.x ? 1 : 0, a.y == b.y ? 1 : 0, a.z == b.z ? 1 : 0, a.w == b.w ? 1 : 0); }\n"
+    "inline int notEqual(int a, int b) { return (a != b ? 1 : 0); }\n"
+    "inline int2 notEqual(int2 a, int2 b) { return int2(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0); }\n"
+    "inline int3 notEqual(int3 a, int3 b) { return int3(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0, a.z != b.z ? 1 : 0); }\n"
+    "inline int4 notEqual(int4 a, int4 b) { return int4(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0, a.z != b.z ? 1 : 0, a.w != b.w ? 1 : 0); }\n"
+    "inline int notEqual(float a, float b) { return (a != b ? 1 : 0); }\n"
+    "inline int2 notEqual(float2 a, float2 b) { return int2(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0); }\n"
+    "inline int3 notEqual(float3 a, float3 b) { return int3(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0, a.z != b.z ? 1 : 0); }\n"
+    "inline int4 notEqual(float4 a, float4 b) { return int4(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0, a.z != b.z ? 1 : 0, a.w != b.w ? 1 : 0); }\n"
+    "inline int notEqual(bool a, bool b) { return (a != b ? 1 : 0); }\n"
+    "inline int2 notEqual(bool2 a, bool2 b) { return int2(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0); }\n"
+    "inline int3 notEqual(bool3 a, bool3 b) { return int3(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0, a.z != b.z ? 1 : 0); }\n"
+    "inline int4 notEqual(bool4 a, bool4 b) { return int4(a.x != b.x ? 1 : 0, a.y != b.y ? 1 : 0, a.z != b.z ? 1 : 0, a.w != b.w ? 1 : 0); }\n"
+    "inline bool2 not(bool2 a) { return bool2(!a.x, !a.y); }\n"
+    "inline bool3 not(bool3 a) { return bool3(!a.x, !a.y, !a.z); }\n"
+    "inline bool4 not(bool4 a) { return bool4(!a.x, !a.y, !a.z, !a.w); }\n"
+    "inline float4 texture2DProj(sampler2D s, float3 c) { return tex2Dproj(s, c); }\n"
+    "inline float4 texture2DProj(sampler2D s, float4 c) { return tex2Dproj(s, c.xyw); }\n"
+    "inline float4 texture2DProj(sampler2D s, float4 c, float b) { return tex2Dbias(s, float4(c.xy / c.w, 1, b)); }\n"
+    "inline float4 texture2DProj(sampler2D s, float3 c, float b) { return tex2Dbias(s, float4(c.xy / c.z, 1, b)); }\n"
+    "#define inversesqrt rsqrt\n"
+    "#define samplerCube samplerCUBE\n"
+    "inline float4 glslTexture2D(sampler2D x, float2 s) { return tex2D(x,s); }\n"
+    "inline float4 glslTexture2D(sampler2D x, float3 s) { return tex2D(x,s); }\n"
+    "inline float4 glslTexture2D(sampler2D x, float2 s, float b) { return tex2Dbias(x,float4(s,1,b)); }\n"
+    "inline float4 textureCube(samplerCUBE x, float3 s) { return texCUBE(x,s); }\n"
+    "inline float4 textureCube(samplerCUBE x, float4 s) { return texCUBE(x,s); }\n"
+    "inline float4 textureCube(samplerCUBE x, float3 s, float b) { return texCUBEbias(x,float4(s,b)); }\n"
+    "inline float4 texture2DLod(sampler2D x, float2 coord, float lod) { return tex2Dlod(x, float4(coord, 0.0f, lod)); }\n"
+    "inline float4 texture2DProjLod(sampler2D x, float3 coord, float lod) { return tex2Dlod(x, float4(coord.xy / coord.z, 0.0f, lod)); }\n"
+    "inline float4 texture2DProjLod(sampler2D x, float4 coord, float lod) { return tex2Dlod(x, float4(coord.xy / coord.w, 0.0f, lod)); }\n"
+    "inline float4 textureCubeLod(samplerCUBE x, float3 coord, float lod) { return texCUBElod(x, float4(coord, lod)); }\n"
+    "#define dFdx(a) ddx(a)\n"
+    "#define dFdy(a) ddy(a)\n"
+    "#define s x\n"
+    "#define t y\n"
+    "#define st xy\n"
+    "#define ts yx\n"
+    "#define ss xx\n"
+    "#define tt yy\n"
+    "#define texture2D glslTexture2D\n"
+    "#define lowp\n"
+    "#define mediump\n"
+    "#define highp\n"
+    "#define centroid\n"
+    "#define vec2 float2\n"
+    "#define vec3 float3\n"
+    "#define vec4 float4\n"
+    "#define mix(a,b,c) lerp(a,b,c)\n"
+    "inline float vgl_atan(float x, float y) { return atan2(x, y); }\n"
+    "inline float2 vgl_atan(float2 x, float2 y) { return atan2(x, y); }\n"
+    "inline float3 vgl_atan(float3 x, float3 y) { return atan2(x, y); }\n"
+    "inline float4 vgl_atan(float4 x, float4 y) { return atan2(x, y); }\n"
+    "inline float vgl_atan(float x) { return atan(x); }\n"
+    "inline float2 vgl_atan(float2 x) { return atan(x); }\n"
+    "inline float3 vgl_atan(float3 x) { return atan(x); }\n"
+    "inline float4 vgl_atan(float4 x) { return atan(x); }\n"
+    "#define atan vgl_atan\n"
+    "#define ivec2 int2\n"
+    "#define ivec3 int3\n"
+    "#define ivec4 int4\n"
+    "#define bvec2 bool2\n"
+    "#define bvec3 bool3\n"
+    "#define bvec4 bool4\n"
+    "#define fract(x) frac(x)\n"
+    "inline float vgl_mod(float x, float y) { return x - y * floor(x / y); }\n"
+    "inline float2 vgl_mod(float2 x, float y) { return x - y * floor(x / y); }\n"
+    "inline float3 vgl_mod(float3 x, float y) { return x - y * floor(x / y); }\n"
+    "inline float4 vgl_mod(float4 x, float y) { return x - y * floor(x / y); }\n"
+    "inline float2 vgl_mod(float2 x, float2 y) { return x - y * floor(x / y); }\n"
+    "inline float3 vgl_mod(float3 x, float3 y) { return x - y * floor(x / y); }\n"
+    "inline float4 vgl_mod(float4 x, float4 y) { return x - y * floor(x / y); }\n"
+    "#define mod vgl_mod\n"
+    "#define mat2 float2x2\n"
+    "#define mat3 float3x3\n"
+    "#define mat4 float4x4\n"
+    "#define matrixCompMult(x, y) ((x) * (y))\n"
+    "#define matrix _matrix\n"
+    "#define Matrix _Matrix\n"
+    "#define sampler _sampler\n"
+    "#define vgl varying\n"
+    "#define POUT(x, y) \\\n"
+    "	varying out x : CLP##y\n"
+    "#define FOUT(x, y) \\\n"
+    "	varying out x : FOGC\n"
+    "#define COUT(x, y) \\\n"
+    "	varying out x : COLOR##y\n"
+    "#define VOUT(x, y) \\\n"
+    "	varying out x : TEXCOORD##y\n"
+    "#define FIN(x, y) \\\n"
+    "	varying in x : FOGC\n"
+    "#define ZIN(x, y) \\\n"
+    "	varying in x : FOG_CENTROID\n"
+    "#define CIN(x, y) \\\n"
+    "	varying in x : COLOR##y\n"
+    "#define JIN(x, y) \\\n"
+    "	varying in x : COLOR##y_CENTROID\n"
+    "#define VIN(x, y) \\\n"
+    "	varying in x : TEXCOORD##y\n"
+    "#define BIN(x, y) \\\n"
+    "	varying in x : TEXCOORD##y##_CENTROID\n"
+    "#ifdef VGL_IS_VERTEX_SHADER\n"
+    "varying out float4 gl_Position : POSITION;\n"
+    "#else\n"
+    "varying out float4 gl_FragColor : COLOR;\n"
+    "#endif\n";
+
+struct buf {
+    char *s;
+    size_t n, cap;
+};
+
+static void add(struct buf *b, const char *s, size_t n)
+{
+    if (b->n + n + 1 > b->cap) {
+        b->cap = (b->n + n + 1) * 2;
+        b->s = realloc(b->s, b->cap);
+    }
+    memcpy(b->s + b->n, s, n);
+    b->n += n;
+    b->s[b->n] = 0;
+}
+
+static void adds(struct buf *b, const char *s) { add(b, s, strlen(s)); }
+
+// "v_d0" -> "COLOR0", "v_t3" -> "TEXCOORD3", "v_fog" -> "TEXCOORD8".
+static const char *semantic(const char *name, char *buf, size_t len)
+{
+    if (!strncmp(name, "v_d", 3)) snprintf(buf, len, "COLOR%c", name[3]);
+    else if (!strncmp(name, "v_t", 3)) snprintf(buf, len, "TEXCOORD%c", name[3]);
+    else if (!strcmp(name, "v_fog")) snprintf(buf, len, "TEXCOORD8");
+    else return NULL;
+    return buf;
+}
+
+char *d3d_glsl_to_cg(const char *glsl, int pixel)
+{
+    struct buf b = { 0 };
+    if (!pixel) {
+        adds(&b, "#define VGL_IS_VERTEX_SHADER\n");
+        if (strstr(glsl, "gl_PointSize")) adds(&b, "varying out float gl_PointSize : PSIZE;\n");
+    } else if (strstr(glsl, "gl_FragCoord")) {
+        adds(&b, "varying in float4 gl_FragCoord : WPOS;\n");
+    }
+    adds(&b, cg_head);
+    const char *p = glsl;
+    while (*p) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) + 1 : strlen(p);
+        char ln[256];
+        if (!strncmp(p, "precision ", 10) || !strncmp(p, "#version", 8)) {
+            // dropped
+        } else if (n < sizeof ln && !strncmp(p, "attribute ", 10)) {
+            adds(&b, "varying in ");
+            add(&b, p + 10, n - 10);
+        } else if (n < sizeof ln && !strncmp(p, "varying ", 8)) {
+            // "varying vec4 v_d0;" (the generator writes one declaration per line)
+            char type[16], name[32], sem[24];
+            if (sscanf(p + 8, "%15s %31[^;];", type, name) == 2 && semantic(name, sem, sizeof sem)) {
+                snprintf(ln, sizeof ln, "varying %s %s %s : %s;\n", pixel ? "in" : "out", type, name, sem);
+                adds(&b, ln);
+            } else {
+                add(&b, p, n);
+            }
+        } else {
+            add(&b, p, n);
+        }
+        p += n;
+    }
+    return b.s;
+}

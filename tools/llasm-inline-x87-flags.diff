@@ -1,0 +1,36 @@
+1862c1862
+<     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write0);
+---
+>     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write0); // x87 keeps C0-C3 (vtmb-vita)
+3373c3373
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3385c3385
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3441c3441
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3476c3476
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3630c3630
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3651c3651
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3667c3667
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)
+3685c3685
+<                     store_temporary_register_to_reg("0", "st_sw_cond", last_reg_write[0]);
+---
+>                     store_temporary_register_to_reg(get_parameter_read_value(param_struct("reg", "st_sw_cond")), "st_sw_cond", last_reg_write[0]); // x87 keeps C0-C3 (vtmb-vita)

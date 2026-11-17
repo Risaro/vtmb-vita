@@ -1,0 +1,14 @@
+/build/
+/reference/
+/game/
+*.pe
+*.dll
+*.exe
+*.vpk
+/ru/
+/dumps/
+__pycache__/
+*.elf
+*.velf
+*.self
+*.o

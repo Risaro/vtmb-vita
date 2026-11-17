@@ -1,0 +1,54 @@
+#!/bin/sh
+# Build the native runtime (C, SR llasm helpers, import/COM thunks) into
+# build/runtime-<target>/libbl_runtime.a. Contains no game code.
+#   TARGET=linux32 (i686, EGL/GLES2, for bring-up on the PC) or TARGET=vita (default)
+set -e
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+REF="$HERE/reference/Bloodlines-MacOS-Metal"
+SUPPORT="$REF/third_party/SR/SR/llasm-support"
+TARGET="${TARGET:-vita}"
+VITASDK="${VITASDK:-$HOME/vitasdk}"
+OUT="$HERE/build/runtime-$TARGET"
+if [ "$TARGET" = linux32 ]; then
+    CC="clang -m32"
+    AR="llvm-ar"
+    TRIPLE="i686-pc-linux-gnu"; LLC_FLAGS="-mcpu=pentium4"
+    PFLAGS="-DBL_LINUX32=1 -g -I$HERE/third_party/khronos"
+else
+    CC="$VITASDK/bin/arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -marm"
+    AR="$VITASDK/bin/arm-vita-eabi-ar"
+    TRIPLE="armv7a-none-eabihf"; LLC_FLAGS="-mcpu=cortex-a9 -mattr=+neon,+vfp3,-thumb-mode -float-abi=hard -relocation-model=static"
+    PFLAGS="-DBL_VITA=1"
+fi
+mkdir -p "$OUT/obj"
+cd "$OUT"
+rm -f obj/*.o libbl_runtime.a
+
+python3 -I "$REF/tools/gen_imports.py" "$HERE/runtime/imports.def" imports.llasm imports_names.h
+python3 -I "$REF/tools/gen_com.py" "$HERE/runtime/d3d9/com.def" com.llasm com_gen.c com_gen.h
+
+CFLAGS="-include bl_compat.h -std=gnu2x -O2 -Wall -Wno-unused-function -Wno-unknown-pragmas -fno-strict-aliasing $PFLAGS -I. -I$HERE/runtime -I$HERE/runtime/d3d9 -I$HERE/runtime/plat -I$SUPPORT"
+PLAT=plat/plat_vita.c
+[ "$TARGET" = linux32 ] && PLAT=plat/plat_linux32.c
+for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
+    case "$f" in /*|com_gen.c) src="$f" ;; *) src="$HERE/runtime/$f" ;; esac
+    $CC $CFLAGS -c "$src" -o "obj/$(basename "$f" .c).o"
+done
+
+rm -rf sr-src && mkdir sr-src && cp "$SUPPORT"/llasm_*.c sr-src/
+patch -s -d sr-src -p1 < "$REF/tools/sr-x87-flags.patch"
+for f in sr-src/llasm_*.c; do
+    $CC $CFLAGS -w -c "$f" -o "obj/sr_$(basename "$f" .c).o"
+done
+
+cp "$HERE"/runtime/llasm/*.llasm .
+for f in *.llasm; do
+    b="${f%.llasm}"
+    "$HERE/build/tools/llasm" -O -I "$SUPPORT" -I "$HERE/runtime/llasm" "$f" -o "$b.ll" 2>&1 | grep -v '^Replacing datasegment' || true
+    opt -O2 -mtriple="$TRIPLE" "$b.ll" -o "$b.bc"
+    llc -O2 -mtriple="$TRIPLE" $LLC_FLAGS -filetype=obj "$b.bc" -o "obj/llasm_$b.o"
+done
+
+rm -f libbl_runtime.a
+$AR rcs libbl_runtime.a obj/*.o
+echo "built: $OUT/libbl_runtime.a"
