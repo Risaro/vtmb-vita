@@ -64,7 +64,10 @@ static _Alignas(64) uint32_t written, reclaimed;
 static _Atomic int worker_asleep, game_waits;
 static _Atomic uint32_t presented;
 static uint32_t presents, window_;
-static unsigned wake_batch = 1, pending_wake;
+static unsigned batch_size = 1, pending;
+static uint32_t published;
+static int stats;
+static unsigned long publications;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
 static pthread_t game_thread;
@@ -235,11 +238,30 @@ static void kick(void)
         } \
     } while (0)
 
-static void drain(void) { WAIT_WHILE(atomic_load(&tail) != written); }
+// Keep the producer's partial batch private until a single release of head.
+// Publish before waiting for space or releasing references to queued objects.
+static void publish(void)
+{
+    if (published == written) return;
+    published = written;
+    pending = 0;
+    atomic_store(&head, written);
+    publications++;
+    kick();
+}
+
+static void drain(void)
+{
+    publish();
+    WAIT_WHILE(atomic_load(&tail) != written);
+}
 
 static void make_room(uint32_t end)
 {
     if (end - reclaimed <= RING) return;
+    reclaimed = atomic_load(&tail);
+    if (end - reclaimed <= RING) return;
+    publish();
     WAIT_WHILE(end - atomic_load(&tail) > RING);
     reclaimed = atomic_load(&tail);
 }
@@ -254,7 +276,7 @@ static void *room(uint32_t n)
         pad->size = left, pad->op = OP_PAD;
         h += left;
         written = h;
-        atomic_store(&head, written);
+        publish();
     }
     make_room(h + n);
     return ring + h % RING;
@@ -295,13 +317,9 @@ static void post(void *cmd, uint32_t op, uint32_t n)
     ((struct cmd *)cmd)->size = n, ((struct cmd *)cmd)->op = op;
     if (tape.on && tape.good) keep_command(cmd);
     written += n;
-    atomic_store(&head, written);
-    // A running worker can consume every command immediately. Wake a sleeping one
-    // in batches. Synchronous calls, presents and all WAIT_WHILE paths always kick.
-    if (++pending_wake >= wake_batch || op == OP_CALL || op == OP_PRESENT) {
-        pending_wake = 0;
-        kick();
-    }
+    // Bound latency for large dynamic vertex or image payloads as well.
+    if (++pending >= batch_size || written - published >= 65536 || op == OP_CALL || op == OP_PRESENT)
+        publish();
 }
 #define ALIGN(n) (((uint32_t)(n) + 15) & ~15u)
 
@@ -319,14 +337,18 @@ static void call(void (*fn)(void *), void *arg)
     c->fn = fn, c->arg = arg;
     post(c, OP_CALL, ALIGN(sizeof *c));
     nsync++;
-    uint64_t from = plat_us();
+    uint64_t from = stats ? plat_us() : 0;
     drain();
-    waited(why_of(fn), from);
+    if (stats) waited(why_of(fn), from);
 }
 
 #define TOUCHES 192
 static struct { uint32_t off, n; } touched[TOUCHES];
 static int ntouched, touched_all = 1;
+// Entries may be stale after send_state(). Verify the slot and exact offset
+// before using it, so clearing the index between draws is unnecessary.
+static uint8_t touch_slot[(sizeof st + 3) / 4];
+_Static_assert(TOUCHES <= 256, "touch index must fit in one byte");
 
 void d3d_touch(const void *p, uint32_t bytes)
 {
@@ -337,12 +359,16 @@ void d3d_touch(const void *p, uint32_t bytes)
         if (end > touched[ntouched - 1].n) touched[ntouched - 1].n = end;
         return;
     }
-    for (int i = 0; i < ntouched; i++)
-        if (touched[i].off == off && touched[i].n >= bytes) return;
+    unsigned i = touch_slot[off / 4];
+    if (i < (unsigned)ntouched && touched[i].off == off) {
+        if (bytes > touched[i].n) touched[i].n = bytes;
+        return;
+    }
     if (ntouched == TOUCHES) {
         touched_all = 1;
         return;
     }
+    touch_slot[off / 4] = (uint8_t)ntouched;
     touched[ntouched].off = off, touched[ntouched++].n = bytes;
 }
 
@@ -656,26 +682,24 @@ void d3d_render_present(struct d3d_state *s)
     struct cmd *c = room(16);
     post(c, OP_PRESENT, 16);
     presents++;
-    uint64_t from = plat_us();
+    uint64_t from = stats ? plat_us() : 0;
     WAIT_WHILE(presents - atomic_load(&presented) > 1);  // at most one frame behind
-    waited(W_FRAME, from);
+    if (stats) waited(W_FRAME, from);
     pin_frame(window_);
-    static int stats = -1;
-    if (stats < 0) stats = getenv("BL_FRAME_STATS") != NULL;
     if (stats) phases();
     if (stats && hud && presents % 120 == 0) {
         plat_log("[mt] HUD: %u replays, %u KiB in 120 frames", hud_replays, hud_bytes >> 10);
         hud_replays = hud_bytes = 0;
     }
     if (stats && presents % 600 == 0) {
-        plat_log("[mt] per frame: %.1f draws queued, %.1f waits for the render thread", nqueued / 600.0, nsync / 600.0);
+        plat_log("[mt] per frame: %.1f draws queued, %.1f waits for the render thread, %.1f publications", nqueued / 600.0, nsync / 600.0, publications / 600.0);
         char line[320];
         int at = 0;
         for (int i = 0; i < W_N; i++)
             at += snprintf(line + at, sizeof line - (size_t)at, " %s %.1f/%.2f", wait_name[i], waits[i].n / 600.0, waits[i].us / 600000.0);
         plat_log("[mt] waits per frame, count/ms:%s", line);
         memset(waits, 0, sizeof waits);
-        nqueued = nsync = 0;
+        nqueued = nsync = publications = 0;
     }
 }
 
@@ -707,7 +731,8 @@ void d3d_render_init(uint32_t window)
         const char *e = getenv("BL_RENDER_THREAD");
         const char *batch = getenv("BL_RENDER_BATCH");
         int n = batch ? atoi(batch) : 1;
-        wake_batch = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
+        stats = getenv("BL_FRAME_STATS") != NULL;
+        batch_size = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
         game_thread = pthread_self();
         uint32_t g = 0;
         if ((!e || atoi(e)) && be_threads()) g = bl_guest_malloc(RING + 64);
@@ -735,7 +760,7 @@ void d3d_render_init(uint32_t window)
             pthread_attr_destroy(&a);
         }
         plat_log("[mt] drawing on %s", d3d_render_threaded ? "its own thread" : "the game's thread");
-        if (d3d_render_threaded) plat_log("[mt] wake every %u commands", wake_batch);
+        if (d3d_render_threaded) plat_log("[mt] publish up to %u commands at once", batch_size);
         if (d3d_render_threaded && hud) plat_log("[mt] HUD capture and replay on render thread");
     }
     call(init_now, (void *)(uintptr_t)window);
@@ -830,8 +855,8 @@ void d3d_render_free(struct obj *o)
     tape.good = 0;  // it may name this object
     if (o->gpu) call(free_now, o);
     else if (d3d_render_threaded && on_game_thread()) {  // a queued draw may still name it
-        uint64_t from = plat_us();
+        uint64_t from = stats ? plat_us() : 0;
         drain();
-        waited(W_FREE_IDLE, from);
+        if (stats) waited(W_FREE_IDLE, from);
     }
 }

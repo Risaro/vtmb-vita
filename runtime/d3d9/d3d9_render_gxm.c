@@ -25,7 +25,7 @@
 #include "d3d9_pack.h"
 #include "d3d9_render_common.h"
 #include "d3d9_render_mt.h"
-#include "d3d9_state.h"
+#include "d3d9_gxm_state.h"
 #include "plat.h"
 #include "plat_input.h"
 
@@ -40,7 +40,8 @@
         if (r_ < 0 && said_++ < 4) plat_log("[gxm] line %d: " #f " -> %08x", __LINE__, r_); \
     } while (0)
 
-static int ready;
+static int ready, frame_stats;
+static struct gxm_state_cache state_cache;
 static uint32_t hwnd;
 static SceGxmContext *ctx;
 static SceGxmShaderPatcher *patcher;
@@ -370,7 +371,8 @@ static SceGxmFragmentProgram *fragment_program(const struct shader *ps, const st
 
 struct gtex {
     struct blk *mem, *depth;
-    SceGxmTexture t;
+    SceGxmTexture t, sampled;
+    uint32_t sampler_key;
     uint32_t w, h, stride, seen;  // seen: the last frame that drew with it
     int levels, skip, uploaded, rt, cube, valid, packed;
 };
@@ -520,9 +522,10 @@ static struct gtex *texture_ready(struct obj *o)
         }
         return t;
     }
+    if (d3d_no_upload) return t->valid ? t : t->cube ? &white_cube : &white;
     int any = !t->uploaded;
     for (uint32_t i = 0; i < o->nsubs && !any; i++) any = o->subs[i] && o->subs[i]->dirty;
-    if (!any || d3d_no_upload) return t->valid ? t : t->cube ? &white_cube : &white;
+    if (!any) return t->valid ? t : t->cube ? &white_cube : &white;
     int faces = t->cube ? 6 : 1, kind = dxt_kind(o->format);
 again:;
     uint32_t w = t->w >> t->skip, h = t->h >> t->skip;
@@ -611,12 +614,21 @@ again:;
         static int said;
         if (r < 0 && said++ < 8) plat_log("[gxm] texture %ux%u format %u levels %d: %08x", w, h, o->format, count, r);
     }
+    t->sampler_key = 0;
     t->uploaded = 1, t->stride = (uint32_t)count;
     return t->valid ? t : t->cube ? &white_cube : &white;
 }
 
 static void bind_texture(unsigned unit, struct gtex *t, const uint32_t *ss)
 {
+    // A texture keeps the last configured descriptor. A new upload clears
+    // its key. Always submit the binding and refresh the GPU lifetime.
+    t->seen = frame;
+    uint32_t key = gxm_sampler_key(ss);
+    if (t->sampler_key == key) {
+        GXM(sceGxmSetFragmentTexture(ctx, unit, &t->sampled));
+        return;
+    }
     SceGxmTexture x = t->t;
     static const uint8_t mode[6] = { SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_MIRROR,
                                      SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP };
@@ -631,8 +643,9 @@ static void bind_texture(unsigned unit, struct gtex *t, const uint32_t *ss)
             sceGxmTextureSetMipFilter(&x, ss[7] == 2 ? SCE_GXM_TEXTURE_MIP_FILTER_ENABLED : SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
         }
     }
-    t->seen = frame;
-    GXM(sceGxmSetFragmentTexture(ctx, unit, &x));
+    t->sampled = x;
+    t->sampler_key = key;
+    GXM(sceGxmSetFragmentTexture(ctx, unit, &t->sampled));
 }
 
 // --- scenes ---------------------------------------------------------------------------------------------
@@ -734,6 +747,7 @@ static void begin(struct obj *color, struct obj *depth)
         return;
     }
     t->seen = frame;
+    state_cache.valid = 0;
     in_scene = 1, scene_color = color, scene_depth = depth, scene_w = t->w, scene_h = t->h, nscenes++;
 }
 
@@ -785,6 +799,7 @@ static const SceGxmBlendInfo opaque = { SCE_GXM_COLOR_MASK_ALL, SCE_GXM_BLEND_FU
 
 static void plain_state(void)
 {
+    state_cache.valid = 0;
     sceGxmSetCullMode(ctx, SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(ctx, SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetFrontDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_DISABLED);
@@ -849,6 +864,7 @@ static void *usse_block(const char *name, uint32_t size, int pixel, unsigned int
 void gxm_render_init(uint32_t window)
 {
     hwnd = window;
+    frame_stats = getenv("BL_FRAME_STATS") != NULL;
     if (ready) return;
     char dir[256];
     snprintf(dir, sizeof dir, "%s/shader_cache_gxm", plat_user_dir());
@@ -968,22 +984,34 @@ static void apply_state(struct d3d_state *s)
     const uint32_t *rs = s->rs;
     static const uint32_t cmp[9] = { 7, 0, 1, 2, 3, 4, 5, 6, 7 };  // D3DCMP to the GXM order
     int depth = s->depth_stencil != NULL;
-    sceGxmSetFrontDepthFunc(ctx, depth && rs[7] ? (SceGxmDepthFunc)(cmp[rs[23] < 9 ? rs[23] : 8] << 22) : SCE_GXM_DEPTH_FUNC_ALWAYS);
-    sceGxmSetFrontDepthWriteEnable(ctx, depth && rs[7] && rs[14] ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
-    if (depth && rs[52]) {
-        static const uint8_t op[9] = { 0, 0, 1, 2, 3, 4, 5, 6, 7 };
-#define OP(i) ((SceGxmStencilOp)op[rs[i] < 9 ? rs[i] : 0])
-        sceGxmSetFrontStencilRef(ctx, rs[57] & 255);
-        sceGxmSetFrontStencilFunc(ctx, (SceGxmStencilFunc)(cmp[rs[56] < 9 ? rs[56] : 8] << 25), OP(53), OP(54), OP(55), (uint8_t)rs[58], (uint8_t)rs[59]);
-    } else {
-        sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0);
+    unsigned changes = gxm_state_changes(&state_cache, s);
+    if (changes & GXM_UPDATE_DEPTH) {
+        sceGxmSetFrontDepthFunc(ctx, depth && rs[7] ? (SceGxmDepthFunc)(cmp[rs[23] < 9 ? rs[23] : 8] << 22) : SCE_GXM_DEPTH_FUNC_ALWAYS);
+        sceGxmSetFrontDepthWriteEnable(ctx, depth && rs[7] && rs[14] ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
     }
-    sceGxmSetCullMode(ctx, rs[22] == 2 ? SCE_GXM_CULL_CW : rs[22] == 3 ? SCE_GXM_CULL_CCW : SCE_GXM_CULL_NONE);
-    // The hardware takes -16..15 for both; the game's biases are thousands of depth units.
-    float slope = u2f(rs[175]), bias = u2f(rs[195]) * 16777215.0f;
-    sceGxmSetFrontDepthBias(ctx, slope < -16 ? -16 : slope > 15 ? 15 : (int)slope, bias < -16 ? -16 : bias > 15 ? 15 : (int)bias);
-    float x = (float)s->viewport[0], y = (float)s->viewport[1], w = (float)s->viewport[2], h = (float)s->viewport[3];
-    viewport(x, y, w, h, u2f(s->viewport[4]), u2f(s->viewport[5]));
+    if (changes & GXM_UPDATE_STENCIL) {
+        if (depth && rs[52]) {
+            static const uint8_t op[9] = { 0, 0, 1, 2, 3, 4, 5, 6, 7 };
+#define OP(i) ((SceGxmStencilOp)op[rs[i] < 9 ? rs[i] : 0])
+            sceGxmSetFrontStencilRef(ctx, rs[57] & 255);
+            sceGxmSetFrontStencilFunc(ctx, (SceGxmStencilFunc)(cmp[rs[56] < 9 ? rs[56] : 8] << 25), OP(53), OP(54), OP(55), (uint8_t)rs[58], (uint8_t)rs[59]);
+        } else {
+            sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0);
+        }
+    }
+    if (changes & GXM_UPDATE_CULL) {
+        sceGxmSetCullMode(ctx, rs[22] == 2 ? SCE_GXM_CULL_CW : rs[22] == 3 ? SCE_GXM_CULL_CCW : SCE_GXM_CULL_NONE);
+    }
+    if (changes & GXM_UPDATE_BIAS) {
+        // The hardware takes -16..15 for both; the game's biases are thousands of depth units.
+        float slope = u2f(rs[175]), bias = u2f(rs[195]) * 16777215.0f;
+        sceGxmSetFrontDepthBias(ctx, slope < -16 ? -16 : slope > 15 ? 15 : (int)slope, bias < -16 ? -16 : bias > 15 ? 15 : (int)bias);
+    }
+    if (changes & GXM_UPDATE_VIEW) {
+        float x = (float)s->viewport[0], y = (float)s->viewport[1], w = (float)s->viewport[2], h = (float)s->viewport[3];
+        viewport(x, y, w, h, u2f(s->viewport[4]), u2f(s->viewport[5]));
+    }
+    if (!(changes & GXM_UPDATE_CLIP)) return;
     int32_t c[4] = { (int32_t)s->viewport[0], (int32_t)s->viewport[1], (int32_t)(s->viewport[0] + s->viewport[2]), (int32_t)(s->viewport[1] + s->viewport[3]) };
     if (rs[174]) {
         const int32_t *r = (const int32_t *)s->scissor;
@@ -1276,7 +1304,7 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
 {
     (void)unused0, (void)unused1;
     if (!ready || !count || !s->render_target[0]) return;
-    uint64_t t0 = plat_us();
+    uint64_t t0 = frame_stats ? plat_us() : 0;
     begin(s->render_target[0], s->depth_stencil);
     if (!in_scene) return;
     uint32_t verts, first = indexed ? min_index : 0, size = 0;
@@ -1321,14 +1349,14 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         }
     }
     draw(s, type, count, base, s->stream_stride, idx, ibg, wide);
-    draw_us += plat_us() - t0;
+    if (frame_stats) draw_us += plat_us() - t0;
 }
 
 void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     if (!ready || !count || !s->render_target[0]) return;
-    uint64_t t0 = plat_us();
+    uint64_t t0 = frame_stats ? plat_us() : 0;
     begin(s->render_target[0], s->depth_stencil);
     if (!in_scene) return;
     uint32_t verts;
@@ -1338,7 +1366,7 @@ void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
     const uint8_t *base[16] = { copied(bl_g2h(data), nv * stride) };
     uint32_t strides[16] = { stride };
     if (base[0]) draw(s, type, count, base, strides, indices ? bl_g2h(indices) : NULL, NULL, indices && index_format == 102);
-    draw_us += plat_us() - t0;
+    if (frame_stats) draw_us += plat_us() - t0;
 }
 
 void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
@@ -1430,6 +1458,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h)
     GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
                                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
     GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
+    state_cache.valid = 0;
     in_scene = 1, scene_w = SCREEN_W, scene_h = SCREEN_H;
     clear_rect(0, 0, SCREEN_W, SCREEN_H, 1, 0xFF000000u, 0, 0);
     if (t && t->mem) {
@@ -1458,13 +1487,13 @@ void gxm_render_present(struct d3d_state *s)
     if (!ready) return;
     bl_cache_present();
     struct obj *bb = s->back_buffer;
-    uint64_t t0 = plat_us();
+    uint64_t t0 = frame_stats ? plat_us() : 0;
     static uint64_t swap_us, last;
     to_screen(bb ? target_of(bb) : NULL, bb ? bb->width : 1, bb ? bb->height : 1);
-    uint64_t now = plat_us();
+    uint64_t now = frame_stats ? plat_us() : 0;
     swap_us += now - t0;
     static unsigned long frames;
-    if (++frames % 60 == 0 && getenv("BL_FRAME_STATS")) {
+    if (frame_stats && ++frames % 60 == 0) {
         double ms = last ? (now - last) / 60000.0 : 0;
         last = now;
         plat_log("[gxm] frame %lu: %.1f ms/frame (%.1f fps), %.0f draws, %.1f scenes; draw %.1f ms, present %.1f ms; %u + %u KiB used: textures %u, buffers %u (%u), targets %u, waiting %u; "

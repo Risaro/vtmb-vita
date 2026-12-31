@@ -10,7 +10,7 @@ struct d3d_state st;
 int plat_gameos_active = 1, plat_gameos_fast = 1;
 unsigned plat_gameos_cpus = 15;
 static _Alignas(64) uint8_t arena[2 << 20];
-static uint32_t used, draws, uploads, changes, sequence;
+static uint32_t used, draws, uploads, changes, sequence, partial;
 static uint32_t vertices[64], rect[4];
 static uint16_t indices[3] = {0, 1, 2};
 
@@ -40,6 +40,12 @@ void be_stretch(struct obj *a, uint32_t b, struct obj *c, uint32_t d, uint32_t e
 void be_read_back(struct obj *o) {}
 void be_clear(struct d3d_state *s, uint32_t n, uint32_t r, uint32_t flags, uint32_t color, float z, uint32_t stencil)
 {
+    if (!n) {
+        assert(s->rs[3] == partial && s->rs[170] == ~partial);
+        assert(s->rs[4] == 2 * partial);
+        partial++;
+        return;
+    }
     assert(n == 1 && *(uint32_t *)bl_g2h(r) == sequence);
     assert(s->rs[3] == sequence);
 }
@@ -62,9 +68,9 @@ void be_draw(struct d3d_state *s, uint32_t type, int32_t base, uint32_t min, uin
 void d3d_buffer_before_lock(struct obj *b);
 void d3d_render_free(struct obj *b);
 
-int main(void)
+int main(int argc, char **argv)
 {
-    setenv("BL_RENDER_BATCH", "16", 1);
+    setenv("BL_RENDER_BATCH", argc > 1 ? argv[1] : "16", 1);
     setenv("BL_RENDER_THREAD", "1", 1);
     setenv("BL_HUD_WORKER", "1", 1);
     setenv("BL_BUFFER_BATCH", "1", 1);
@@ -106,5 +112,18 @@ int main(void)
     assert(draws == 8192 && uploads == 1);
     d3d_render_free(&vb);
     assert(!d3d_tape_play());
+    // Reuse stale slot indices, grow a non-adjacent range, then drain a
+    // partial batch via destruction without a present or synchronous call.
+    for (unsigned i = 0; i < 20003; i++) {
+        st.rs[3] = i;
+        d3d_touch(st.rs + 3, 4);
+        st.rs[170] = ~i;
+        d3d_touch(st.rs + 170, 4);
+        st.rs[4] = i * 2;
+        d3d_touch(st.rs + 3, 8);
+        d3d_render_clear(&st, 0, 0, 0, 0, 0, 0);
+    }
+    d3d_render_free(&ib);
+    assert(partial == 20003);
     return 0;
 }

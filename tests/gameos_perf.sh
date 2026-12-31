@@ -12,7 +12,10 @@ compile_test() {
 compile_test pack d3d9/d3d9_pack
 for mask in 1 7 13 15; do timeout 20 build/gameos/pack_test "$mask"; done
 compile_test queue d3d9/d3d9_render_mt
-timeout 20 build/gameos/queue_test
+for batch in 1 16 64; do timeout 20 build/gameos/queue_test "$batch"; done
+"${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime -Iruntime/d3d9 \
+    tests/gameos_state_test.c -o build/gameos/state_test
+build/gameos/state_test
 compile_test cache bl_cache
 timeout 20 build/gameos/cache_test
-echo 'GameOS texture, render queue and cache tests passed'
+echo 'GameOS texture, render queue, GXM state and cache tests passed'

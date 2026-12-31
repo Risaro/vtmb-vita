@@ -32,10 +32,10 @@ uint32_t d3d_viewport_word(int i) { return st.viewport[i]; }
 
 static void hold(struct obj **slot, uint32_t guest)
 {
-    struct obj *o = obj_of(guest);
-    if (*slot == o) return;
-    if (o) obj_addref(o);
     struct obj *was = *slot;
+    if ((was ? was->guest : 0) == guest) return;
+    struct obj *o = obj_of(guest);
+    if (o) obj_addref(o);
     *slot = o;
     d3d_touch(slot, sizeof *slot);
     if (was) obj_release(was);

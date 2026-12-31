@@ -305,3 +305,56 @@ A separate experiment reduced `BL_FACE_DIST` from 300 to 120 and restored 300.
 At 152 measured frames per run the game thread took 15.75 / 15.67 / 16.12 ms on
 `sm_pier_1` and 4.27 / 3.87 / 4.06 ms on `sp_theatre`. The smaller radius disables
 facial animation sooner. The default stays at 300 pending measurements on the console.
+
+### GXM state reuse and queue publication
+
+The render thread remembers depth, stencil, culling, bias, viewport and clip state
+within each GXM scene. Starting a scene or drawing a clear or blit invalidates the
+snapshot. Texture uploads invalidate the cached sampler descriptor. Each draw still
+binds its textures and updates their lifetime. With `BL_FRAME_STATS` absent, the
+renderer skips the two timer reads around each draw.
+
+On Linux, `tools/native/stand_gxm_state.c` counts the state setters that the same
+draw sequence would need on GXM. It invalidates on target changes, clears, fills,
+stretches and presents. A real GXM run can have extra scene restarts or skipped
+draws. The counts exclude texture, shader, stream and uniform calls.
+
+With the Linux modules and runtime already built, link the probe and frame wrapper
+using the same `X87_OUT` as the modules. Run once per map.
+
+```sh
+clang -O2 -Iruntime -Iruntime/d3d9 -c tools/native/stand_gxm_state.c -o build/state.o
+clang -O2 -Iruntime -c tools/native/stand_play.c -o build/play.o
+wrap="-Wl,--wrap=pin_frame"
+for op in draw draw_up clear color_fill stretch present; do
+    wrap="$wrap -Wl,--wrap=be_$op"
+done
+TARGET=linux64 X87_OUT=x87d X87=1 EXTRA_LDFLAGS="$PWD/build/state.o $PWD/build/play.o $wrap" sh tools/link.sh
+printf 'cpu warm\nwait 240\ncpu scene\n' > build/state.play
+BL_SKIP_INTRO=1 BL_AUDIO=0 BL_DYNAMIC_LIGHTS=0 BL_RENDER_BATCH=16 BL_FRAME_STATS=1 \
+    PLAY="$PWD/build/state.play" build/linux64/vtmb game \
+    "-game Unofficial_Patch -heapsize 24576 +fps_max 1000 +map sm_pier_1"
+```
+
+The GameOS simulation described above produced these counts over 240 frames after
+401 warmup frames. The first 600 frames, including loading, averaged 95.7 queue
+publications per frame on the pier and 15.4 in the theatre. A publication makes a
+group of commands visible to the render thread with one atomic store.
+
+| Map | Draws | State setters before | State setters with cache |
+|---|---:|---:|---:|
+| `sm_pier_1` | 256835 | 1797845 | 77276 |
+| `sp_theatre` | 35520 | 248640 | 9600 |
+
+In a separate run without the probe or frame stats, `LP_NUM_THREADS=1` limited the
+Mesa software rasterizer to one worker. The game thread used the following CPU time
+in ms/frame over 242 frames after warmup. The baseline was `b2d4b2f` with its wake
+batch of 16. The three following columns use the new queue publication limit.
+
+| Map | Baseline | Batch 16 | Batch 1 | Batch 16 again |
+|---|---:|---:|---:|---:|
+| `sm_pier_1` | 14.95 | 14.93 | 15.17 | 14.88 |
+| `sp_theatre` | 4.06 | 4.11 | 4.12 | 3.97 |
+
+The small differences do not establish a game thread speedup. Measuring the effect
+of fewer state setters on frame rate requires running the GXM backend on Vita.
