@@ -594,8 +594,13 @@ static uint32_t consts(void *bank, uint32_t nregs, uint32_t regsize, uint32_t st
 {
     if (start > nregs || count > nregs - start) return D3DERR_INVALIDCALL;  // no wrap past 4 GB
     char *b = (char *)bank + start * regsize;
-    if (set) memcpy(b, bl_g2h(data), count * regsize), d3d_touch(b, count * regsize);
-    else memcpy(bl_g2h(data), b, count * regsize);
+    uint32_t bytes = count * regsize;
+    if (set) {
+        if (bytes && memcmp(b, bl_g2h(data), bytes)) {
+            memcpy(b, bl_g2h(data), bytes);
+            d3d_touch(b, bytes);
+        }
+    } else memcpy(bl_g2h(data), b, bytes);
     return D3D_OK;
 }
 

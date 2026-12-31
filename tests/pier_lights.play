@@ -1,0 +1,9 @@
+cpu warm
+wait 100
+cpu fast
+r_dynamic 1
+wait 100
+cpu full
+r_dynamic 0
+wait 100
+cpu fastagain

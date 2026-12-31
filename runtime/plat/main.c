@@ -69,6 +69,15 @@ int bl_main(const char *cmdline_in)
         snprintf(cmdline, sizeof cmdline, "-game %s" BL_DEFAULT_ARGS, mod);
     else
         snprintf(cmdline, sizeof cmdline, "%s", BL_DEFAULT_ARGS + 1);
+    // On maps with flickering lights the engine rebuilds and uploads entire lightmap
+    // pages each frame. Keep an explicit console setting in BL_CMDLINE authoritative.
+    const char *lights = getenv("BL_DYNAMIC_LIGHTS");
+    if (lights && !strstr(cmdline, "+r_dynamic") && (!strcmp(lights, "0") || !strcmp(lights, "1"))) {
+        size_t used = strlen(cmdline);
+        if (sizeof cmdline - used >= sizeof " +r_dynamic 0")
+            snprintf(cmdline + used, sizeof cmdline - used, " +r_dynamic %s", lights);
+        else plat_log("[boot] command line too long to set r_dynamic");
+    }
     plat_log("boot: game %s, user %s, command line \"%s\"", plat_game_dir(), plat_user_dir(), cmdline);
     // BL_TICK=1: a line each second from a thread of its own; BL_START_DELAY=<s>: nothing else until then.
     if (getenv("BL_TICK")) {

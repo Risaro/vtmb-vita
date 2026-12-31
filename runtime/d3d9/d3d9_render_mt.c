@@ -59,6 +59,7 @@ static _Atomic uint32_t head, tail;  // bytes written and done, ever
 static _Atomic int worker_asleep, game_waits;
 static _Atomic uint32_t presented;
 static uint32_t presents, window_;
+static unsigned wake_batch = 1, pending_wake;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
 static pthread_t game_thread;
@@ -235,7 +236,12 @@ static void post(void *cmd, uint32_t op, uint32_t n)
     ((struct cmd *)cmd)->size = n, ((struct cmd *)cmd)->op = op;
     if (tape.on) keep_command(cmd);
     atomic_fetch_add(&head, n);
-    kick();
+    // A running worker can consume every command immediately. Wake a sleeping one
+    // in batches. Synchronous calls, presents and all WAIT_WHILE paths always kick.
+    if (++pending_wake >= wake_batch || op == OP_CALL || op == OP_PRESENT) {
+        pending_wake = 0;
+        kick();
+    }
 }
 #define ALIGN(n) (((uint32_t)(n) + 15) & ~15u)
 
@@ -584,6 +590,9 @@ void d3d_render_init(uint32_t window)
     window_ = window;
     if (!ring) {
         const char *e = getenv("BL_RENDER_THREAD");
+        const char *batch = getenv("BL_RENDER_BATCH");
+        int n = batch ? atoi(batch) : 1;
+        wake_batch = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
         game_thread = pthread_self();
         uint32_t g = 0;
         if ((!e || atoi(e)) && be_threads()) g = bl_guest_malloc(RING + 64);
@@ -597,6 +606,7 @@ void d3d_render_init(uint32_t window)
             pthread_attr_destroy(&a);
         }
         plat_log("[mt] drawing on %s", d3d_render_threaded ? "its own thread" : "the game's thread");
+        if (d3d_render_threaded) plat_log("[mt] wake every %u commands", wake_batch);
     }
     call(init_now, (void *)(uintptr_t)window);
     // After the driver has registered its own handlers: they run in reverse, and the thread must stop before them.

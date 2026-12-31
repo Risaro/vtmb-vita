@@ -5,13 +5,21 @@
 #include <string.h>
 
 int plat_gameos_active;
+int plat_gameos_fast;
 
 void plat_gameos_start(void)
 {
     GameosSdkInstallStatus status = gameosSdkCheckInstallStatus(GAMEOS_PROFILE_DEFAULT);
     plat_gameos_active = status == GAMEOS_SDK_STATUS_IN_GAMEOS;
+    const char *fast = getenv("BL_GAMEOS_FAST");
+    plat_gameos_fast = plat_gameos_active && (!fast || atoi(fast));
     if (plat_gameos_active) {
-        plat_log("[gameos] active");
+        if (plat_gameos_fast) {
+            setenv("BL_GXM", "1", 0);
+            setenv("BL_RENDER_BATCH", "16", 0);
+            setenv("BL_DYNAMIC_LIGHTS", "0", 0);
+        }
+        plat_log("[gameos] active, performance defaults %s", plat_gameos_fast ? "on" : "off");
         return;
     }
 

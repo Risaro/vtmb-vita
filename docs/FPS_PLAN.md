@@ -245,3 +245,36 @@ Found: it was the lock screen; a process started behind it is frozen after ~14 s
 | GXM, build with the profiler (not comparable in total) | 88-98 | 6.0 |
 
 The "19 waits a frame" are the loading of the map inside the first 600-frame average, not steady play.
+
+## GameOS performance profile
+
+The PC stand uses Mesa llvmpipe here. Measure the main thread with `CLOCK_THREAD_CPUTIME_ID`
+after loading the map. GPU timings and wall-clock FPS from this setup do not predict Vita FPS.
+
+| Map | Original lighting | `r_dynamic 0` | Restored |
+|---|---:|---:|---:|
+| `sm_pier_1` | 31.05 ms | 22.16 ms | 30.58 ms |
+| `sp_theatre` | 4.96 ms | 5.24 ms | 5.42 ms |
+
+These are individual runs of the previous runtime. On the pier, upload traffic fell from
+620224 KiB to 960 KiB over 60 frames. The theatre showed no corresponding benefit.
+The GameOS defaults keep visible geometry and face animation settings intact and disable
+dynamic lighting. Use `BL_DYNAMIC_LIGHTS=1` for the original lighting.
+
+To repeat the lighting comparison with the updated runtime, build the Linux stand with
+the current modules and the frame wrapper. Use the same `X87_OUT` as for the modules.
+
+```sh
+TARGET=linux64 sh tools/build_runtime.sh
+clang -O2 -Iruntime -c tools/native/stand_play.c -o build/play.o
+TARGET=linux64 X87=1 EXTRA_LDFLAGS="$PWD/build/play.o -Wl,--wrap=pin_frame" sh tools/link.sh
+BL_SKIP_INTRO=1 BL_AUDIO=0 BL_FRAME_STATS=1 BL_RENDER_BATCH=16 BL_DYNAMIC_LIGHTS=0 \
+    PLAY="$PWD/tests/pier_lights.play" build/linux64/vtmb game \
+    "-game Unofficial_Patch -heapsize 24576 +map sm_pier_1"
+```
+
+Compare the `[cpu]` lines for `fast`, `full` and `fastagain`. The first 401 frames are warmup.
+With the updated runtime on `sm_pier_1`, these measured 24.59, 33.09 and 24.74 ms
+per frame respectively. Batching stayed at 16 in all three intervals. This isolates
+the cost of lighting within the run. The Vita build still needs a hardware measurement.
+On the Vita, compare the same camera and map with `BL_GAMEOS_FAST=0` and `1` after loading.

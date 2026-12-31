@@ -384,6 +384,13 @@ static void *audio_user;
 static int audio_thread(SceSize args, void *argp)
 {
     (void)args, (void)argp;
+#ifdef BL_GAMEOS
+    // GameOS unlocks CPU3. The MP3 decoder and renderer already use CPU1 and CPU2.
+    if (plat_gameos_fast) {
+        int rc = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_SYSTEM);
+        if (rc < 0) plat_log("[audio] CPU3 unavailable (0x%08x), keeping default affinity", (unsigned)rc);
+    }
+#endif
     int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, AUDIO_FRAMES, 44100, SCE_AUDIO_OUT_MODE_STEREO);
     if (port < 0) {
         plat_log("[audio] no output port: 0x%08x", port);

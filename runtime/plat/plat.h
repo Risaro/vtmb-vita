@@ -7,6 +7,7 @@
 #ifdef BL_GAMEOS
 void plat_gameos_start(void);
 extern int plat_gameos_active;
+extern int plat_gameos_fast;
 #endif
 
 // Memory for the guest heap: one block of up to `want` bytes (16-byte aligned);
