@@ -1,0 +1,10 @@
+;; The read callback mssmp3's streams get instead of the game's (runtime/bl_mp3.c).
+include llasm.llinc
+include asm-calls.llinc
+include bl_special.llinc
+
+proc bl_mssmp3_fetch_stub global c_bl_mssmp3_fetch_stub
+        call bl_mssmp3_Fetch $
+        POP tmp1
+        tcall tmp1
+endp

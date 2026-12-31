@@ -40,6 +40,12 @@ void bl_rdtsc(_cpu *cpu)
     edx = (uint32_t)(t >> 32);
 }
 
+void bl_native_rdtsc(uint32_t out[2])  // the same counter, for bl_native.c
+{
+    uint64_t t = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    out[0] = (uint32_t)t, out[1] = (uint32_t)(t >> 32);
+}
+
 // fld tbyte [addr]: the emulated x87 stack holds doubles, so 80-bit values are
 // rounded to double on load.
 void bl_x87_fld80(_cpu *cpu, uint32_t addr)

@@ -35,7 +35,11 @@ static FILE *log_file;
 void *plat_heap_block(uint32_t want, uint32_t *got)
 {
     for (uint32_t size = want; size >= (16u << 20); size -= 16u << 20) {
-        void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        // Guest pointers are uint32 (bl_g2h is identity): on a 64-bit host the arena
+        // must land below 4 GB or every guest address loses its high half.
+        void *hint = sizeof(void *) > 4 ? (void *)(uintptr_t)0x58000000u : NULL;
+        void *p = mmap(hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (p == hint && sizeof(void *) > 4) hint = NULL;  // occupied: let the kernel choose
         if (p != MAP_FAILED) {
             *got = size;
             return p;

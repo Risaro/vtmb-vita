@@ -1,0 +1,1 @@
+loc_2C004F00,1,;sub esp, 0x8 ; native-lod: no faces on distant models (runtime/bl_studio.c)|call bl_studio_DrawModel $|POP tmp1|add esp, esp, 20|tcall tmp1|endp|proc StudioRender_DrawModelOrig global c_StudioRender_DrawModelOrig|sub esp, esp, 8

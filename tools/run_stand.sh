@@ -4,7 +4,7 @@
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 T="$1"; LOG="$2"; shift 2
 BL_USER_DIR="${BL_USER_DIR:-$HERE/build/user}" BL_AUDIO="${BL_AUDIO:-0}" \
-    timeout "$T" "$HERE/build/linux32/vtmb" "$HERE/game" "$@" > "$LOG" 2>&1 &
+    timeout "$T" "$HERE/build/${STAND_TARGET:-linux32}/vtmb" "$HERE/game" "$@" > "$LOG" 2>&1 &
 P=$!
 peak=0
 while kill -0 $P 2>/dev/null; do

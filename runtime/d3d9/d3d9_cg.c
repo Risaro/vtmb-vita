@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "d3d9_cg.h"
+#include "../bl_vm.h"
 
 // vitaGL's glsl_hdr (source/shaders/glsl_translator_hdr.h).
 static const char *const cg_head =
@@ -213,7 +214,9 @@ static void add(struct buf *b, const char *s, size_t n)
 {
     if (b->n + n + 1 > b->cap) {
         b->cap = (b->n + n + 1) * 2;
-        b->s = realloc(b->s, b->cap);
+        char *s2 = realloc(b->s, b->cap);
+        if (!s2) bl_fatal("out of C heap for a shader's text, %u bytes", (unsigned)b->cap);
+        b->s = s2;
     }
     memcpy(b->s + b->n, s, n);
     b->n += n;

@@ -56,6 +56,8 @@ struct obj {
     uint32_t lock_off, lock_len;
     int keep_mem;  // images locked by sub-rectangle (lightmap pages): the guest copy stays  // buffers: the range of the current lock
     int dirty;                 // guest memory changed since the last upload
+    int clean;                 // textures: every level was found sent, and none changed since (d3d9_render_mt.c)
+    uint32_t stuck;            // textures: the frame a draw left levels of it unsent (no GPU memory, or left out); 0 none
     int rewrites;              // static vertex buffers: times rewritten after first use
     int used;                  // textures: bound for a draw since the last upload
     int prefetched;            // textures: their upscale and maps asked for ahead (d3d_image_changed)

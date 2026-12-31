@@ -7,7 +7,7 @@
 // D3D9's clockwise front faces are GL's counter-clockwise ones.
 //
 // Vertices come from guest memory as client arrays; textures are uploaded from guest
-// memory when a level changed (d3d_image_changed); shaders are translated to GLSL
+// memory when a level changed (gl_image_changed); shaders are translated to GLSL
 // (d3d9_glsl.c) per vertex/pixel shader pair and variant, and linked once.
 #include <math.h>
 #include <pthread.h>
@@ -25,7 +25,9 @@
 
 #include "bl_win32.h"
 #include "com_gen.h"
+#include "d3d9_render_mt.h"
 #include "d3d9_glsl.h"
+#include "d3d9_render_common.h"
 #ifdef BL_VITA
 #include <vitashark.h>
 #include "d3d9_cg.h"
@@ -134,7 +136,7 @@ static inline uint32_t expand(uint32_t v, int bits)
 }
 
 // One row of a D3D format as RGBA8.
-static void convert_row(uint32_t f, const uint8_t *src, uint8_t *dst, uint32_t w)
+void d3d_convert_row(uint32_t f, const uint8_t *src, uint8_t *dst, uint32_t w)
 {
     for (uint32_t x = 0; x < w; x++, dst += 4) {
         uint32_t r = 0, g = 0, b = 0, a = 255;
@@ -230,7 +232,7 @@ static GLenum pack16(uint8_t *px, uint32_t n, int alpha)
 // RGB565 for DXT1, RGBA4444 for DXT3/5. In VtMB these are model skins up to 1024x1024.
 static int dxt1l_max = -1;
 static void rgb565_to8(uint16_t c, uint8_t *o) { o[0] = (uint8_t)expand(c >> 11, 5), o[1] = (uint8_t)expand(c >> 5 & 63, 6), o[2] = (uint8_t)expand(c & 31, 5); }
-static void dxt_decode(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h, int kind /*1,3,5*/)
+void d3d_dxt_decode(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h, int kind /*1,3,5*/)
 {
     uint32_t bw = (w + 3) / 4, bh = (h + 3) / 4;
     for (uint32_t by = 0; by < bh; by++)
@@ -295,7 +297,7 @@ static int upload_level(GLenum target, int level, struct obj *s, struct fmt f)
             uint32_t w = s->width, h = s->height;
             uint8_t *tmp = malloc((size_t)w * h * 4);
             if (tmp) {
-                dxt_decode(src, tmp, w, h, kind);
+                d3d_dxt_decode(src, tmp, w, h, kind);
                 int keep = unc_max;
                 unc_max = dxt1l_max;
                 shrink_rgba(tmp, &w, &h);
@@ -325,7 +327,7 @@ static int upload_level(GLenum target, int level, struct obj *s, struct fmt f)
     } else if (f.convert) {
         uint32_t row = s->width * 4;
         uint8_t *tmp = malloc((size_t)row * s->height);
-        for (uint32_t y = 0; y < s->height; y++) convert_row((uint32_t)f.convert, src + y * s->pitch, tmp + y * row, s->width);
+        for (uint32_t y = 0; y < s->height; y++) d3d_convert_row((uint32_t)f.convert, src + y * s->pitch, tmp + y * row, s->width);
         if (unc_max < 0) {
 #ifdef BL_VITA
             unc_max = getenv("BL_TEX_UNC_MAX") ? atoi(getenv("BL_TEX_UNC_MAX")) : 64;
@@ -427,7 +429,7 @@ static struct gtex *texture_ready(struct obj *o)
     int faces = cube ? 6 : 1;
     int any = !t->uploaded;
     for (uint32_t i = 0; i < o->nsubs && !any; i++) any = o->subs[i] && o->subs[i]->dirty;
-    if (!any) return t;
+    if (!any || (d3d_no_upload && t->uploaded)) return t;
     // Static textures (managed, or default without DYNAMIC) live on the GPU alone.
     static int keep = -1;
     if (keep < 0) keep = getenv("BL_TEX_KEEP") != NULL;
@@ -615,7 +617,7 @@ static struct d3d_ff_ps ff_ps[MAX_FF];
 static struct d3d_ff_vs ff_vs[MAX_FF];
 static int nff_ps, nff_vs;
 
-static int ff_ps_index(const struct d3d_ff_ps *k)
+int d3d_ff_ps_index(const struct d3d_ff_ps *k)
 {
     for (int i = 0; i < nff_ps; i++)
         if (!memcmp(&ff_ps[i], k, sizeof *k)) return i;
@@ -624,7 +626,7 @@ static int ff_ps_index(const struct d3d_ff_ps *k)
     return nff_ps++;
 }
 
-static int ff_vs_index(const struct d3d_ff_vs *k)
+int d3d_ff_vs_index(const struct d3d_ff_vs *k)
 {
     for (int i = 0; i < nff_vs; i++)
         if (!memcmp(&ff_vs[i], k, sizeof *k)) return i;
@@ -651,7 +653,7 @@ static GLuint compile(GLenum type, const char *src, const char *what)
 }
 
 // Adds .zyxw after each D3DCOLOR input's read (vertex shader text from d3d9_glsl.c).
-static char *swizzle_colors(char *src, uint16_t bgra)
+char *d3d_swizzle_colors(char *src, uint16_t bgra)
 {
     if (!bgra) return src;
     for (int i = 0; i < 16; i++) {
@@ -680,7 +682,7 @@ static char *swizzle_colors(char *src, uint16_t bgra)
     return src;
 }
 
-static int highest_const(const struct d3d_shader_info *info, int max)
+int d3d_highest_const(const struct d3d_shader_info *info, int max)
 {
     int hi = 0;
     for (int i = 0; i < max; i++)
@@ -690,11 +692,6 @@ static int highest_const(const struct d3d_shader_info *info, int max)
     return hi;
 }
 
-struct shader_src {
-    char *text;
-    struct d3d_shader_info info;
-    int relative;  // reads constants with relative addressing: upload them all
-};
 
 static int nlinked;  // programs linked so far
 
@@ -714,10 +711,10 @@ static void cg_test(const char *vs, const char *ps)
     const char *src[2] = { vs, ps };
     for (int i = 0; i < 2; i++) {
         char *cg = d3d_glsl_to_cg(src[i], i);
-        uint32_t size = 0;
+        uint32_t size = (uint32_t)strlen(cg);
         uint64_t t0 = plat_us();
         SceGxmProgram *prog = shark_compile_shader_extended(cg, &size, i ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER,
-                                                            SHARK_OPT_DEFAULT, SHARK_ENABLE, SHARK_ENABLE, SHARK_ENABLE);
+                                                            SHARK_OPT_FAST, SHARK_ENABLE, SHARK_DISABLE, SHARK_ENABLE);
         us += plat_us() - t0;
         if (!prog) {
             fails++;
@@ -809,9 +806,9 @@ static struct prog *program(const struct prog_key *k, const struct shader_src *v
         p->s[i] = glGetUniformLocation(p->id, n);
         if (p->s[i] >= 0) glUniform1i(p->s[i], i), p->ps_samplers |= 1u << i;
     }
-    p->vs_consts = vs->relative ? 256 : highest_const(&vs->info, 256);
+    p->vs_consts = vs->relative ? 256 : d3d_highest_const(&vs->info, 256);
     if (p->vs_consts < 4) p->vs_consts = 4;  // fixed-function: c0..c3
-    p->ps_consts = ps->relative ? 224 : highest_const(&ps->info, 224);
+    p->ps_consts = ps->relative ? 224 : d3d_highest_const(&ps->info, 224);
     if (p->ps_consts < 1) p->ps_consts = 1;  // fixed-function: TEXTUREFACTOR in c0
     static int nprogs;
     if (getenv("BL_GL_TRACE") || ++nprogs % 100 == 0) plat_log("[gl] %d programs linked", nprogs);
@@ -829,9 +826,8 @@ static int uses_relative(const uint32_t *code)
 
 // --- vertex input --------------------------------------------------------------------------
 
-struct element { uint16_t stream, offset; uint8_t type, method, usage, index; };
 
-static int vertex_elements(struct d3d_state *s, struct element *e, int max)
+int d3d_vertex_elements(struct d3d_state *s, struct element *e, int max)
 {
     int n = 0;
     if (s->vdecl) {
@@ -1031,7 +1027,7 @@ static void apply_state(struct d3d_state *s)
 
 // --- draws ---------------------------------------------------------------------------------
 
-static void mat_mul(const float *a, const float *b, float *out)
+void d3d_mat_mul(const float *a, const float *b, float *out)
 {
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 4; j++) {
@@ -1046,7 +1042,7 @@ static void mat_mul(const float *a, const float *b, float *out)
 struct shader_cache { uint64_t serial; struct d3d_shader_variant v; struct shader_src src; struct shader_cache *next; };
 static struct shader_cache *shader_texts[PROG_BUCKETS];
 
-static const struct shader_src *shader_text(uint64_t serial, const struct d3d_shader_variant *v, const uint32_t *code,
+const struct shader_src *d3d_shader_text(uint64_t serial, const struct d3d_shader_variant *v, const uint32_t *code,
                                             const struct d3d_ff_ps *ffp, const struct d3d_ff_vs *ffv, int pixel)
 {
     uint32_t h = (uint32_t)(serial * 2654435761u) % PROG_BUCKETS;
@@ -1082,17 +1078,35 @@ static unsigned long frames;
 static FILE *dump_file;
 static void dump_draw(struct d3d_state *s, const char *ps_text, const char *vs_text);
 
+// The parsed form of a shader, kept by its serial (never reused): a draw needs both.
+const struct d3d_shader_info *d3d_shader_info_of(int ps, uint64_t serial, const uint32_t *code)
+{
+    static struct { uint64_t serial; struct d3d_shader_info *info; } caches[2][512];
+    unsigned h = serial & 511;
+    __typeof__(caches[0][0]) *cache = caches[ps];
+    if (cache[h].info && cache[h].serial == serial) return cache[h].info;
+    char err[128];
+    struct d3d_shader_info *n = cache[h].info ? cache[h].info : malloc(sizeof *n);
+    if (!n) return NULL;
+    cache[h].info = n, cache[h].serial = serial;
+    if (d3d_shader_parse(code, n, err, sizeof err)) {
+        free(n), cache[h].info = NULL;
+        return NULL;
+    }
+    return n;
+}
+
 static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel, int match[16], uint16_t *bgra_out)
 {
-    struct d3d_shader_info vinfo, pinfo;
+    struct d3d_shader_info vinfo, pinfo;  // the fixed function ones
+    const struct d3d_shader_info *vsi = &vinfo, *psi = &pinfo;
     const uint32_t *vcode = s->vs ? bl_g2h(s->vs->mem) : NULL, *pcode = s->ps ? bl_g2h(s->ps->mem) : NULL;
-    char err[128];
     struct d3d_ff_vs fv;
     struct d3d_ff_ps fp;
     memset(&fv, 0, sizeof fv);
     memset(&fp, 0, sizeof fp);
     if (vcode) {
-        if (d3d_shader_parse(vcode, &vinfo, err, sizeof err)) return NULL;
+        if (!(vsi = d3d_shader_info_of(0, s->vs->serial, vcode))) return NULL;
     } else {
         memset(&vinfo, 0, sizeof vinfo);
         for (int j = 0; j < nel; j++) {
@@ -1108,7 +1122,7 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
                 vinfo.input_mask |= 8u << n, vinfo.input_usage[3 + n] = 5, vinfo.input_index[3 + n] = (uint8_t)n;
     }
     if (pcode) {
-        if (d3d_shader_parse(pcode, &pinfo, err, sizeof err)) return NULL;
+        if (!(psi = d3d_shader_info_of(1, s->ps->serial, pcode))) return NULL;
     } else {
         memset(&pinfo, 0, sizeof pinfo);
         for (int i = 0; i < 8; i++) {
@@ -1126,20 +1140,20 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     }
     struct prog_key k;
     memset(&k, 0, sizeof k);
-    k.vs = vcode ? s->vs->serial : (1ull << 63) | (uint64_t)ff_vs_index(&fv);
-    k.ps = pcode ? s->ps->serial : (1ull << 63) | (uint64_t)ff_ps_index(&fp);
+    k.vs = vcode ? s->vs->serial : (1ull << 63) | (uint64_t)d3d_ff_vs_index(&fv);
+    k.ps = pcode ? s->ps->serial : (1ull << 63) | (uint64_t)d3d_ff_ps_index(&fp);
     for (int i = 0; i < 16; i++) {
         match[i] = -1;
-        if (!(vinfo.input_mask & (1u << i))) continue;
+        if (!(vsi->input_mask & (1u << i))) continue;
         for (int j = 0; j < nel; j++)
-            if (el[j].usage == vinfo.input_usage[i] && el[j].index == vinfo.input_index[i]) match[i] = j;
+            if (el[j].usage == vsi->input_usage[i] && el[j].index == vsi->input_index[i]) match[i] = j;
         if (match[i] >= 0 && el[match[i]].type == 4) k.bgra |= (uint16_t)(1u << i);
     }
     for (uint32_t i = 0; i < 16; i++) {
-        if (!(pinfo.sampler_mask & (1u << i))) continue;
-        k.tex_kind[i] = (uint8_t)(pinfo.sampler_type[i] ? pinfo.sampler_type[i] : tex_kind_of(s->texture[i]));
+        if (!(psi->sampler_mask & (1u << i))) continue;
+        k.tex_kind[i] = (uint8_t)(psi->sampler_type[i] ? psi->sampler_type[i] : tex_kind_of(s->texture[i]));
         if (s->texture[i] && (s->texture[i]->format == 60 || s->texture[i]->format == 63)) k.signed_tex[i] = 1;
-        if (pinfo.major == 1 && i < 8 && (s->tss[i][24] & 256)) k.projected[i] = (uint8_t)((s->tss[i][24] & 255) == 3 ? 3 : 4);
+        if (psi->major == 1 && i < 8 && (s->tss[i][24] & 256)) k.projected[i] = (uint8_t)((s->tss[i][24] & 255) == 3 ? 3 : 4);
     }
     struct d3d_shader_variant vv, pv;
     memset(&vv, 0, sizeof vv);
@@ -1148,8 +1162,8 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     memcpy(pv.projected, k.projected, sizeof pv.projected);
     memcpy(pv.signed_tex, k.signed_tex, sizeof pv.signed_tex);
     vv.input_kind[0] = (uint8_t)(k.bgra & 0xff), vv.input_kind[1] = (uint8_t)(k.bgra >> 8);  // keys the swizzled text
-    const struct shader_src *vsrc = shader_text(k.vs, &vv, vcode, NULL, &fv, 0);
-    const struct shader_src *psrc = shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
+    const struct shader_src *vsrc = d3d_shader_text(k.vs, &vv, vcode, NULL, &fv, 0);
+    const struct shader_src *psrc = d3d_shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
     if (!vsrc->text || !psrc->text) return NULL;
     if (dump_file) dump_draw(s, psrc->text, vsrc->text);
     struct shader_src vsw = *vsrc;
@@ -1157,7 +1171,7 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     struct prog *p = NULL;
     for (p = progs[h]; p && memcmp(&p->key, &k, sizeof k); p = p->next) {}
     if (!p) {
-        vsw.text = swizzle_colors(strdup(vsrc->text), k.bgra);
+        vsw.text = d3d_swizzle_colors(strdup(vsrc->text), k.bgra);
         p = program(&k, &vsw, psrc);
         free(vsw.text);
     }
@@ -1168,16 +1182,16 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     // Vertex constants: the game's, its shader's own on top; fixed-function: the matrix.
     static float vc[256][4];
     memcpy(vc, s->vs_f, sizeof(float) * 4 * (size_t)p->vs_consts);
-    for (int i = 0; i < vinfo.ndefs; i++)
-        if (vinfo.defs[i].reg < 256) memcpy(vc[vinfo.defs[i].reg], vinfo.defs[i].value, 16);
+    for (int i = 0; i < vsi->ndefs; i++)
+        if (vsi->defs[i].reg < 256) memcpy(vc[vsi->defs[i].reg], vsi->defs[i].value, 16);
     if (!vcode) {
         if (fv.positiont) {
             vc[0][0] = (float)s->viewport[0], vc[0][1] = (float)s->viewport[1];
             vc[0][2] = s->viewport[2] ? 1.0f / s->viewport[2] : 0, vc[0][3] = s->viewport[3] ? 1.0f / s->viewport[3] : 0;
         } else {
             float m[16], t[16];
-            mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
-            mat_mul(t, (const float *)s->transform[3], m);
+            d3d_mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
+            d3d_mat_mul(t, (const float *)s->transform[3], m);
             for (int j = 0; j < 4; j++)
                 for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
         }
@@ -1186,15 +1200,15 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     if (p->ci >= 0) {
         int32_t vi[16][4];
         memcpy(vi, s->vs_i, sizeof vi);
-        for (int i = 0; i < vinfo.ndefis; i++)
-            if (vinfo.defis[i].reg < 16) memcpy(vi[vinfo.defis[i].reg], vinfo.defis[i].value, 16);
+        for (int i = 0; i < vsi->ndefis; i++)
+            if (vsi->defis[i].reg < 16) memcpy(vi[vsi->defis[i].reg], vsi->defis[i].value, 16);
         glUniform4iv(p->ci, 16, &vi[0][0]);
     }
     if (p->cb >= 0) {
         GLint vb[16];
         for (int i = 0; i < 16; i++) vb[i] = s->vs_b[i] != 0;
-        for (int i = 0; i < vinfo.ndefbs; i++)
-            if (vinfo.defbs[i].reg < 16) vb[vinfo.defbs[i].reg] = vinfo.defbs[i].value != 0;
+        for (int i = 0; i < vsi->ndefbs; i++)
+            if (vsi->defbs[i].reg < 16) vb[vsi->defbs[i].reg] = vsi->defbs[i].value != 0;
         glUniform1iv(p->cb, 16, vb);
     }
     if (p->vp >= 0) {
@@ -1205,8 +1219,8 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     // Pixel constants.
     static float pc[224][4];
     memcpy(pc, s->ps_f, sizeof(float) * 4 * (size_t)p->ps_consts);
-    for (int i = 0; i < pinfo.ndefs; i++)
-        if (pinfo.defs[i].reg < 224) memcpy(pc[pinfo.defs[i].reg], pinfo.defs[i].value, 16);
+    for (int i = 0; i < psi->ndefs; i++)
+        if (psi->defs[i].reg < 224) memcpy(pc[psi->defs[i].reg], psi->defs[i].value, 16);
     if (!pcode) {
         uint32_t f = s->rs[60];
         pc[0][0] = (f >> 16 & 255) / 255.0f, pc[0][1] = (f >> 8 & 255) / 255.0f;
@@ -1216,8 +1230,8 @@ static struct prog *setup_draw(struct d3d_state *s, struct element *el, int nel,
     if (p->pci >= 0) {
         int32_t pi[16][4];
         memcpy(pi, s->ps_i, sizeof pi);
-        for (int i = 0; i < pinfo.ndefis; i++)
-            if (pinfo.defis[i].reg < 16) memcpy(pi[pinfo.defis[i].reg], pinfo.defis[i].value, 16);
+        for (int i = 0; i < psi->ndefis; i++)
+            if (psi->defis[i].reg < 16) memcpy(pi[psi->defis[i].reg], psi->defis[i].value, 16);
         glUniform4iv(p->pci, 16, &pi[0][0]);
     }
     if (p->pcb >= 0) {
@@ -1344,7 +1358,7 @@ static uint64_t draw_us, swap_us;  // time in our draw calls / in the buffer swa
 static void draw_impl(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,
                       uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1);
 
-void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,
+void gl_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,
                      uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
 {
     uint64_t t0 = plat_us();
@@ -1361,7 +1375,7 @@ static void draw_impl(struct d3d_state *s, uint32_t type, int32_t base_vertex, u
     if (!s->render_target[0]) { skip_no_rt++; return; }
     begin_target(s);
     struct element el[64];
-    int nel = vertex_elements(s, el, 64), match[16];
+    int nel = d3d_vertex_elements(s, el, 64), match[16];
     uint16_t bgra;
     struct prog *p = setup_draw(s, el, nel, match, &bgra);
     if (!p) { skip_no_prog++; return; }
@@ -1373,17 +1387,22 @@ static void draw_impl(struct d3d_state *s, uint32_t type, int32_t base_vertex, u
         if (!b) continue;
         stride[i] = s->stream_stride[i];
         intptr_t off = (intptr_t)s->stream_offset[i] + (intptr_t)((int64_t)base_vertex * stride[i]);
-        if (!b->mem && (vbo[i] = buffer_id(b))) base[i] = (const uint8_t *)off;  // offset into the GL buffer
+        if (d3d_draw_data) {  // queued: its vertices were copied, or are the GPU's
+            if (d3d_draw_data->stream[i]) base[i] = d3d_draw_data->stream[i];
+            else if ((vbo[i] = buffer_id(b))) base[i] = (const uint8_t *)off;
+        } else if (!b->mem && (vbo[i] = buffer_id(b))) base[i] = (const uint8_t *)off;  // offset into the GL buffer
         else if (b->mem) base[i] = (const uint8_t *)bl_g2h(b->mem) + off;
     }
     uint32_t verts;
     GLenum mode = prim_mode(type, count, &verts);
     if (indexed) {
         struct obj *ib = s->indices;
-        GLuint ibo = ib && !ib->mem ? buffer_id(ib) : 0;
-        if (!ib || (!ib->mem && !ibo)) return;
+        if (!ib) return;
         int wide = ib->format == 102;
-        const uint8_t *idx = ib->mem ? (const uint8_t *)bl_g2h(ib->mem) + start * (wide ? 4u : 2u) : NULL;
+        const uint8_t *idx = d3d_draw_data ? d3d_draw_data->indices
+                             : ib->mem ? (const uint8_t *)bl_g2h(ib->mem) + start * (wide ? 4u : 2u) : NULL;
+        GLuint ibo = idx ? 0 : buffer_id(ib);
+        if (!idx && !ibo) return;
         // Client-memory vertices with client indices: a GL client-array draw copies every
         // vertex from 0 up to the highest index, and the UI writes quads further and further
         // into one big dynamic buffer -- each draw copied the whole buffer so far. Rebase to
@@ -1427,7 +1446,7 @@ static void draw_impl(struct d3d_state *s, uint32_t type, int32_t base_vertex, u
 static void draw_up_impl(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
                          uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride);
 
-void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
+void gl_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     uint64_t t0 = plat_us();
@@ -1444,7 +1463,7 @@ static void draw_up_impl(struct d3d_state *s, uint32_t type, uint32_t min_index,
     if (!s->render_target[0]) { skip_no_rt++; return; }
     begin_target(s);
     struct element el[64];
-    int nel = vertex_elements(s, el, 64), match[16];
+    int nel = d3d_vertex_elements(s, el, 64), match[16];
     uint16_t bgra;
     struct prog *p = setup_draw(s, el, nel, match, &bgra);
     if (!p) { skip_no_prog++; return; }
@@ -1464,7 +1483,7 @@ static void draw_up_impl(struct d3d_state *s, uint32_t type, uint32_t min_index,
     check_gl("draw_up");
 }
 
-void d3d_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
+void gl_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
                       uint32_t stencil)
 {
     if (!gl_ready || !s->render_target[0]) return;
@@ -1565,7 +1584,7 @@ static GLuint readable_texture(struct obj *surf)
     return t->tex;
 }
 
-void d3d_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uint32_t dst_rect, uint32_t filter)
+void gl_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uint32_t dst_rect, uint32_t filter)
 {
     if (!gl_ready || !src || !dst || is_depth_format(src->format)) return;
     GLuint tex = readable_texture(src);
@@ -1581,7 +1600,7 @@ void d3d_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uin
     check_gl("stretch");
 }
 
-void d3d_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
+void gl_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
 {
     if (!gl_ready || !surf) return;
     bind_targets(surf, NULL);
@@ -1595,7 +1614,7 @@ void d3d_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
     glDisable(GL_SCISSOR_TEST);
 }
 
-void d3d_render_read_back(struct obj *rt)
+void gl_render_read_back(struct obj *rt)
 {
     if (!gl_ready || !rt || !rt->mem) return;
     bind_targets(rt, NULL);
@@ -1657,7 +1676,7 @@ static void dump_draw(struct d3d_state *s, const char *ps_text, const char *vs_t
     fprintf(dump_file, "--- ps\n%s--- vs (head)\n%.600s\n", ps_text, vs_text);
 }
 
-void d3d_render_present(struct d3d_state *s)
+void gl_render_present(struct d3d_state *s)
 {
     if (!gl_ready) return;
     frames++;
@@ -1694,6 +1713,8 @@ void d3d_render_present(struct d3d_state *s)
             plat_log("[peek] %08lx = %u", a, *(const uint32_t *)(uintptr_t)a);
             p = *end ? end + 1 : end;
         }
+        void bl_heap_arenas_log(void);
+        bl_heap_arenas_log();
         plat_log("[heap] frame %lu: live %u MiB (peak %u), carved %u MiB; D3D images %u MiB, buffers %u MiB", frames,
                  live >> 20, peak >> 20, bump >> 20, (uint32_t)(d3d_image_bytes >> 20), (uint32_t)(d3d_buffer_bytes >> 20));
     }
@@ -1719,11 +1740,11 @@ void d3d_render_present(struct d3d_state *s)
         }
     }
     draws_this_frame = 0, calls_this_frame = 0;
-    pin_frame(hwnd);
+    if (!d3d_render_threaded) pin_frame(hwnd);
 }
 
 // Bink's frames through GDI: straight to the screen.
-void d3d_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int bottom_up, const int32_t src_rect[4],
+void gl_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int bottom_up, const int32_t src_rect[4],
                                const int32_t dst_rect[4])
 {
     (void)src_rect, (void)dst_rect;
@@ -1731,7 +1752,7 @@ void d3d_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int b
     static GLuint tex;
     if (!tex) glGenTextures(1, &tex);
     uint8_t *tmp = malloc((size_t)w * h * 4);
-    for (uint32_t y = 0; y < h; y++) convert_row(21, (const uint8_t *)pixels + (size_t)(bottom_up ? h - 1 - y : y) * w * 4,
+    for (uint32_t y = 0; y < h; y++) d3d_convert_row(21, (const uint8_t *)pixels + (size_t)(bottom_up ? h - 1 - y : y) * w * 4,
                                                  tmp + (size_t)y * w * 4, w);
     for (size_t i = 3; i < (size_t)w * h * 4; i += 4) tmp[i] = 255;
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -1739,10 +1760,10 @@ void d3d_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int b
     free(tmp);
     to_screen(tex, w, h, 1);
     plat_gl_swap();
-    pin_frame(hwnd);
+    if (!d3d_render_threaded) pin_frame(hwnd);
 }
 
-void d3d_render_init(uint32_t window)
+void gl_render_init(uint32_t window)
 {
     hwnd = window;
     render_thread = pthread_self();
@@ -1755,10 +1776,10 @@ void d3d_render_init(uint32_t window)
     plat_log("[gl] renderer up, screen %ux%u", w, h);
 }
 
-void d3d_render_resize(uint32_t width, uint32_t height) { (void)width, (void)height; }
-void d3d_render_windowed(int windowed) { (void)windowed; }
+void gl_render_resize(uint32_t width, uint32_t height) { (void)width, (void)height; }
+void gl_render_windowed(int windowed) { (void)windowed; }
 
-void d3d_image_changed(struct obj *surface)
+void gl_image_changed(struct obj *surface)
 {
     if (!surface) return;
     surface->dirty = 1;
@@ -1769,6 +1790,9 @@ void d3d_image_changed(struct obj *surface)
     if (owner->type != OBJ_TEXTURE && owner->type != OBJ_CUBETEXTURE) return;
     if (owner->usage & 1) return;  // render target
     if (!(owner->pool == 1 || (owner->pool == 0 && !(owner->usage & 0x200)))) return;
+    // Lightmap pages keep their guest copy and get dozens of small locks a frame (flickering lights): one upload
+    // of the page at its next draw, not one for each lock.
+    if (surface->keep_mem && owner->gpu && ((struct gtex *)owner->gpu)->uploaded) return;
     GLint was;
     glGetIntegerv(owner->type == OBJ_CUBETEXTURE ? GL_TEXTURE_BINDING_CUBE_MAP : GL_TEXTURE_BINDING_2D, &was);
     texture_ready(owner);
@@ -1779,7 +1803,7 @@ void d3d_image_changed(struct obj *surface)
 // it, later ones the locked range; the guest copy is dropped in between (a lock gets a
 // zeroed one). BL_BUF_KEEP=1 keeps every buffer in guest memory, drawn as client arrays.
 
-void d3d_buffer_changed(struct obj *b)
+void gl_buffer_changed(struct obj *b)
 {
     static int keep = -1;
     if (keep < 0) keep = getenv("BL_BUF_KEEP") != NULL;
@@ -1807,10 +1831,10 @@ void d3d_buffer_changed(struct obj *b)
     d3d_buffer_bytes -= b->size;
     check_gl("buffer upload");
 }
-void d3d_render_shader_created(struct obj *shader) { (void)shader; }
-void d3d_render_forget(struct obj *o) { (void)o; }
+void gl_render_shader_created(struct obj *shader) { (void)shader; }
+void gl_render_forget(struct obj *o) { (void)o; }
 
-void d3d_render_free(struct obj *o)
+void gl_render_free(struct obj *o)
 {
     if (o->gpu && (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER)) {
         struct gbuf *b = o->gpu;

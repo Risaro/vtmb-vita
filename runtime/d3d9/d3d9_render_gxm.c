@@ -1,0 +1,1570 @@
+// The D3D9 renderer on sceGxm (BL_GXM=1; docs/GXM_PLAN.md). Runs on the render thread (d3d9_render_mt.c).
+//
+// Memory: one CDRAM pool for textures, static buffers and render targets, freed blocks reused once the GPU is past
+// the frames that saw them; a ring of three segments for what a frame writes (uniforms, copied vertices). Shaders:
+// d3d9_glsl.c -> d3d9_cg.c -> vitashark, the result kept on the card by its text's hash.
+//
+// Clip space and rows are the GL renderer's: y negated in the shader, row 0 the top, z in -w..w.
+#ifdef BL_VITA
+#include <psp2/display.h>
+#include <psp2/gxm.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/io/stat.h>
+#include <malloc.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vitashark.h>
+
+#include "bl_vm.h"
+#include "d3d9_cg.h"
+#include "d3d9_objects.h"
+#include "d3d9_render_common.h"
+#include "d3d9_render_mt.h"
+#include "d3d9_state.h"
+#include "plat.h"
+#include "plat_input.h"
+
+#define SCREEN_W 960
+#define SCREEN_H 544
+#define ALIGN(n, a) (((uint32_t)(n) + (a) - 1) & ~((uint32_t)(a) - 1))
+#define FOURCC(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
+#define GXM(f) \
+    do { \
+        int r_ = (f); \
+        static int said_; \
+        if (r_ < 0 && said_++ < 4) plat_log("[gxm] line %d: " #f " -> %08x", __LINE__, r_); \
+    } while (0)
+
+static int ready;
+static uint32_t hwnd;
+static SceGxmContext *ctx;
+static SceGxmShaderPatcher *patcher;
+static uint32_t frame = 3;  // being recorded; the GPU has finished the frames up to *fence
+static volatile unsigned int *fence;
+
+// --- memory ------------------------------------------------------------------------------------
+
+struct blk { uint8_t *at; uint32_t size; int used, ram; struct blk *prev, *next; };
+static uint8_t *pool;
+static uint32_t pool_size[2], pool_used[2];  // CDRAM, and what main memory is left for static buffers
+static struct blk *blocks[2];
+static struct { struct blk *b; uint32_t frame; } *trash;
+static uint32_t ntrash, trash_cap;
+
+static void *map_block(const char *name, uint32_t size, SceKernelMemBlockType type)
+{
+    size = ALIGN(size, type == SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW ? 256u << 10 : 4096);
+    SceUID id = sceKernelAllocMemBlock(name, type, size, NULL);
+    void *p = NULL;
+    if (id < 0 || sceKernelGetMemBlockBase(id, &p) < 0) {
+        plat_log("[gxm] no memory for %s, %u KiB: %08x", name, size >> 10, id);
+        return NULL;
+    }
+    GXM(sceGxmMapMemory(p, size, SCE_GXM_MEMORY_ATTRIB_RW));
+    return p;
+}
+
+static void blk_free(struct blk *b)
+{
+    b->used = 0, pool_used[b->ram] -= b->size;
+    if (b->next && !b->next->used) {
+        struct blk *n = b->next;
+        b->size += n->size, b->next = n->next;
+        if (n->next) n->next->prev = b;
+        free(n);
+    }
+    if (b->prev && !b->prev->used) {
+        struct blk *p = b->prev;
+        p->size += b->size, p->next = b->next;
+        if (b->next) b->next->prev = p;
+        free(b);
+    }
+}
+
+static void take_out_trash(void)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < ntrash; i++) {
+        if ((int32_t)(*fence - trash[i].frame) >= 0) blk_free(trash[i].b);
+        else trash[n++] = trash[i];
+    }
+    ntrash = n;
+}
+
+static void gpu_free(struct blk *b)
+{
+    if (!b) return;
+    if (ntrash == trash_cap) trash = realloc(trash, (trash_cap = trash_cap * 2 + 256) * sizeof *trash);
+    trash[ntrash].b = b, trash[ntrash++].frame = frame;
+}
+
+static struct blk *gpu_try(uint32_t size, int ram)
+{
+    struct blk *best = NULL;
+    for (struct blk *b = blocks[ram]; b; b = b->next)
+        if (!b->used && b->size >= size && (!best || b->size < best->size)) best = b;
+    if (!best) return NULL;
+    if (best->size > size) {
+        struct blk *n = calloc(1, sizeof *n);
+        n->at = best->at + size, n->ram = ram, n->size = best->size - size, n->prev = best, n->next = best->next;
+        if (n->next) n->next->prev = n;
+        best->next = n, best->size = size;
+    }
+    best->used = 1, pool_used[ram] += size;
+    return best;
+}
+
+static struct blk *gpu_alloc_in(uint32_t size, int ram)
+{
+    size = ALIGN(size ? size : 1, 256);
+    struct blk *b = gpu_try(size, ram);
+    if (!b) take_out_trash(), b = gpu_try(size, ram);
+    if (!b) b = gpu_try(size, !ram);
+    if (!b) {
+        static unsigned long fails;
+        if (fails++ < 8 || fails % 500 == 0)
+            plat_log("[gxm] out of GPU memory: %u KiB wanted, %u of %u KiB used (%lu times)", size >> 10, pool_used[0] >> 10,
+                     pool_size[0] >> 10, fails);
+    }
+    return b;
+}
+static struct blk *gpu_alloc(uint32_t size) { return gpu_alloc_in(size, 0); }
+static void *at(struct blk *b) { return b->at; }
+
+#define SEG (2u << 20)
+static uint8_t *ring;
+static uint32_t ring_at;  // in the current frame's segment
+static void flush_all(void);
+static void begin(struct obj *color, struct obj *depth);
+
+static void *scratch(uint32_t size)
+{
+    size = ALIGN(size, 16);
+    if (ring_at + size > SEG) {
+        flush_all();
+        if (size > SEG) return NULL;
+    }
+    void *p = ring + (frame % 3) * SEG + ring_at;
+    ring_at += size;
+    return p;
+}
+
+// --- shaders --------------------------------------------------------------------------------------
+
+struct shader {
+    uint64_t hash;
+    SceGxmProgram *prog;
+    SceGxmShaderPatcherId id;
+    uint32_t ubuf;
+    const SceGxmProgramParameter *c, *ci, *cb, *vp, *bump, *bumpl, *fogc, *fog, *alpha;
+    int8_t attr[16], samp[16];  // register or unit, -1 unused
+    struct shader *next;
+};
+static struct shader *shaders[512];
+static int nshaders, ncompiled;
+
+static void *host_alloc(void *u, SceSize n) { (void)u; return malloc(n); }
+static void host_free(void *u, void *p) { (void)u; free(p); }
+
+static uint64_t hash_text(const char *s)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ull;
+    return h;
+}
+
+static void shark_said(const char *msg, shark_log_level level, int line)
+{
+    if (level == SHARK_LOG_ERROR) plat_log("[shark] line %d: %s", line, msg);
+}
+
+static uint32_t cc_live, cc_peak;
+
+// The compiler wants more than the C heap has left once a map is loaded, and a failed allocation leaves it broken for every
+// later shader. So it has a reserve of its own: a first-fit list of chunks, each with a 16-byte header, neighbours joined.
+#define CC_RESERVE (2u << 20)
+struct cc_chunk { uint32_t n, size, used, pad; };  // n: the bytes asked for, where cc_free looks; size: with the header
+static uint8_t *cc_base;
+static void cc_reserve(void)
+{
+    SceUID id = sceKernelAllocMemBlock("gxm_compiler", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, CC_RESERVE, NULL);
+    void *b = NULL;
+    if (id < 0 || sceKernelGetMemBlockBase(id, &b) < 0 || !b) {
+        plat_log("[gxm] no reserve for the shader compiler: %08x", (unsigned)id);
+        return;
+    }
+    cc_base = b;
+    *(struct cc_chunk *)b = (struct cc_chunk){ 0, CC_RESERVE, 0, 0 };
+}
+static uint32_t *cc_take(size_t n)
+{
+    if (!cc_base || n > CC_RESERVE - 32) return NULL;
+    uint32_t want = ((uint32_t)n + 31) & ~15u;
+    for (uint8_t *q = cc_base, *end = cc_base + CC_RESERVE; q < end;) {
+        struct cc_chunk *c = (struct cc_chunk *)q;
+        while (!c->used && q + c->size < end && !((struct cc_chunk *)(q + c->size))->used) c->size += ((struct cc_chunk *)(q + c->size))->size;
+        if (!c->used && c->size >= want) {
+            if (c->size - want >= 64) *(struct cc_chunk *)(q + want) = (struct cc_chunk){ 0, c->size - want, 0, 0 }, c->size = want;
+            c->used = 1;
+            return (uint32_t *)c;
+        }
+        q += c->size;
+    }
+    return NULL;
+}
+static void *cc_malloc(size_t n)
+{
+    uint32_t *p = cc_take(n);
+    if (!p && n < 0x7FFFFFF0u) p = memalign(16, n + 16);
+    if (!p) {
+        plat_log("[gxm] the shader compiler got no memory for %u bytes (%u in use)", (unsigned)n, cc_live);
+        return NULL;
+    }
+    *p = (uint32_t)n, cc_live += (uint32_t)n;
+    if (cc_live > cc_peak) cc_peak = cc_live;
+    return p + 4;
+}
+static void cc_free(void *p)
+{
+    if (!p) return;
+    uint32_t *h = (uint32_t *)p - 4;
+    cc_live -= h[0];
+    if (cc_base && (uint8_t *)h >= cc_base && (uint8_t *)h < cc_base + CC_RESERVE) ((struct cc_chunk *)h)->used = 0;
+    else free(h);
+}
+
+static struct shader *shader_from_cg(const char *cg, int pixel)
+{
+    uint64_t h = hash_text(cg) * 2 + (uint64_t)pixel;
+    for (struct shader *s = shaders[h % 512]; s; s = s->next)
+        if (s->hash == h) return s;
+    struct shader *s = calloc(1, sizeof *s);
+    s->hash = h, s->next = shaders[h % 512], shaders[h % 512] = s;
+    char path[256];
+    snprintf(path, sizeof path, "%s/shader_cache_gxm/bl1-%016llx.gxp", plat_user_dir(), (unsigned long long)h);
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        rewind(f);
+        s->prog = memalign(16, (size_t)n);
+        if (fread(s->prog, 1, (size_t)n, f) != (size_t)n || sceGxmProgramCheck(s->prog) < 0) free(s->prog), s->prog = NULL;
+        fclose(f);
+    }
+    if (!s->prog) {
+        static int up;
+        if (!up) {  // the two places vitaGL looks in
+            up = 1;
+            shark_set_allocators(cc_malloc, cc_free);
+            int r = shark_init(NULL), r2 = r < 0 ? shark_init("ur0:data/external/libshacccg.suprx") : r;
+            plat_log("[gxm] shader compiler: %08x %08x", r, r2);
+            shark_install_log_cb(shark_said);
+            shark_set_warnings_level(SHARK_WARN_SILENT);
+        }
+        uint32_t size = (uint32_t)strlen(cg);  // in: the text's length, out: the program's
+        SceGxmProgram *p = shark_compile_shader_extended(cg, &size, pixel ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER,
+                                                         SHARK_OPT_FAST, SHARK_ENABLE, SHARK_DISABLE, SHARK_ENABLE);
+        if (p) {
+            s->prog = memalign(16, size);
+            memcpy(s->prog, p, size);
+            if ((f = fopen(path, "wb"))) fwrite(p, 1, size, f), fclose(f);
+        } else {
+            plat_log("[gxm] %s shader %016llx did not compile (compiler memory %u KiB, stack free %d)", pixel ? "pixel" : "vertex",
+                     (unsigned long long)h, cc_peak >> 10, sceKernelGetThreadStackFreeSize(sceKernelGetThreadId()));
+            snprintf(path, sizeof path, "%s/gxm_fail.txt", plat_user_dir());
+            if ((f = fopen(path, "a"))) fprintf(f, "// ==== %016llx\n%s\n", (unsigned long long)h, cg), fclose(f);
+        }
+        shark_clear_output();
+        ncompiled++;
+    }
+    if (!s->prog) return s;
+    nshaders++;
+    GXM(sceGxmShaderPatcherRegisterProgram(patcher, s->prog, &s->id));
+    s->ubuf = sceGxmProgramGetDefaultUniformBufferSize(s->prog);
+#define P(n) sceGxmProgramFindParameterByName(s->prog, n)
+    s->c = P(pixel ? "pc" : "c"), s->ci = P(pixel ? "pci" : "ci"), s->cb = P(pixel ? "pcb" : "cb"), s->vp = P("bl_vp");
+    s->bump = P("bl_bump"), s->bumpl = P("bl_bumpl"), s->fogc = P("bl_fogc"), s->fog = P("bl_fog"), s->alpha = P("bl_alpha");
+    for (int i = 0; i < 16; i++) {
+        char n[8];
+        snprintf(n, sizeof n, "a%d", i);
+        const SceGxmProgramParameter *a = P(n);
+        s->attr[i] = a && sceGxmProgramParameterGetCategory(a) == SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE
+                         ? (int8_t)sceGxmProgramParameterGetResourceIndex(a) : -1;
+        snprintf(n, sizeof n, "s%d", i);
+        a = P(n);
+        s->samp[i] = a && sceGxmProgramParameterGetCategory(a) == SCE_GXM_PARAMETER_CATEGORY_SAMPLER
+                         ? (int8_t)sceGxmProgramParameterGetResourceIndex(a) : -1;
+    }
+    return s;
+}
+
+static struct shader *shader_from_glsl(const char *glsl, int pixel)
+{
+    char *cg = d3d_glsl_to_cg(glsl, pixel);
+    struct shader *s = shader_from_cg(cg, pixel);
+    free(cg);
+    return s;
+}
+
+static void uniform(uint32_t *buf, const SceGxmProgramParameter *p, const float *v, uint32_t floats)
+{
+    if (!p) return;
+    uint32_t room = sceGxmProgramParameterGetArraySize(p) * sceGxmProgramParameterGetComponentCount(p);
+    if (floats > room) floats = room;
+    if (sceGxmProgramParameterGetType(p) == SCE_GXM_PARAMETER_TYPE_F32)
+        memcpy(buf + sceGxmProgramParameterGetResourceIndex(p), v, floats * 4);
+    else GXM(sceGxmSetUniformDataF(buf, p, 0, floats, v));
+}
+
+static void uniform_int(uint32_t *buf, const SceGxmProgramParameter *p, const int32_t *v, uint32_t n)
+{
+    if (!p) return;
+    uint32_t room = sceGxmProgramParameterGetArraySize(p) * sceGxmProgramParameterGetComponentCount(p);
+    memcpy(buf + sceGxmProgramParameterGetResourceIndex(p), v, (n < room ? n : room) * 4);
+}
+
+// Patched programs: a vertex shader with its layout, a pixel shader with its blending.
+struct vprog { const struct shader *vs; uint32_t n; SceGxmVertexAttribute a[16]; SceGxmVertexStream st[17]; uint32_t ns; SceGxmVertexProgram *p; struct vprog *next; };
+struct fprog { const struct shader *ps, *vs; uint32_t blend; int abgr; SceGxmFragmentProgram *p; struct fprog *next; };
+static struct vprog *vprogs[512];
+static struct fprog *fprogs[512];
+
+static SceGxmVertexProgram *vertex_program(const struct shader *vs, const SceGxmVertexAttribute *a, uint32_t n,
+                                           const SceGxmVertexStream *st, uint32_t ns)
+{
+    uint32_t h = (uint32_t)vs->hash;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ ((const uint32_t *)&a[i])[0] ^ ((const uint32_t *)&a[i])[1] * 31) * 16777619u;
+    for (uint32_t i = 0; i < ns; i++) h = (h ^ *(const uint32_t *)&st[i]) * 16777619u;
+    for (struct vprog *v = vprogs[h % 512]; v; v = v->next)
+        if (v->vs == vs && v->n == n && v->ns == ns && !memcmp(v->a, a, n * sizeof *a) && !memcmp(v->st, st, ns * sizeof *st)) return v->p;
+    struct vprog *v = calloc(1, sizeof *v);
+    v->vs = vs, v->n = n, v->ns = ns, v->next = vprogs[h % 512], vprogs[h % 512] = v;
+    memcpy(v->a, a, n * sizeof *a), memcpy(v->st, st, ns * sizeof *st);
+    GXM(sceGxmShaderPatcherCreateVertexProgram(patcher, vs->id, a, n, st, ns, &v->p));
+    return v->p;
+}
+
+static SceGxmFragmentProgram *fragment_program(const struct shader *ps, const struct shader *vs, SceGxmBlendInfo bi, int abgr)
+{
+    uint32_t b, h;
+    memcpy(&b, &bi, 4);
+    h = ((uint32_t)ps->hash ^ b * 2654435761u ^ (uint32_t)(vs->hash >> 7)) + (uint32_t)abgr;
+    for (struct fprog *f = fprogs[h % 512]; f; f = f->next)
+        if (f->ps == ps && f->vs == vs && f->blend == b && f->abgr == abgr) return f->p;
+    struct fprog *f = calloc(1, sizeof *f);
+    f->ps = ps, f->vs = vs, f->blend = b, f->abgr = abgr, f->next = fprogs[h % 512], fprogs[h % 512] = f;
+    int plain = bi.colorMask == SCE_GXM_COLOR_MASK_ALL && bi.colorFunc == SCE_GXM_BLEND_FUNC_NONE;
+    GXM(sceGxmShaderPatcherCreateFragmentProgram(patcher, ps->id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+                                                 SCE_GXM_MULTISAMPLE_NONE, plain ? NULL : &bi, vs->prog, &f->p));
+    return f->p;
+}
+
+// --- textures -------------------------------------------------------------------------------------------
+
+struct gtex {
+    struct blk *mem, *depth;
+    SceGxmTexture t;
+    uint32_t w, h, stride, seen;  // seen: the last frame that drew with it
+    int levels, skip, uploaded, rt, cube, valid, packed;
+};
+struct gbuf { struct blk *mem; uint32_t seen; };
+static struct gtex white, white_cube;
+static uint64_t tex_bytes;
+static uint32_t buf_bytes, rt_bytes, nbufs;
+static unsigned long uploads;
+
+static struct gtex *gtex_of(struct obj *o)
+{
+    if (!o->gpu) o->gpu = calloc(1, sizeof(struct gtex));
+    return o->gpu;
+}
+
+static struct obj *tex_owner(struct obj *o)
+{
+    return o && o->type == OBJ_SURFACE && o->owner && (o->owner->type == OBJ_TEXTURE || o->owner->type == OBJ_CUBETEXTURE)
+               ? o->owner : o;
+}
+
+static int dxt_kind(uint32_t f)
+{
+    switch (f) {
+    case FOURCC('D', 'X', 'T', '1'): return 1;
+    case FOURCC('D', 'X', 'T', '2'): case FOURCC('D', 'X', 'T', '3'): return 3;
+    case FOURCC('D', 'X', 'T', '4'): case FOURCC('D', 'X', 'T', '5'): return 5;
+    }
+    return 0;
+}
+
+static uint32_t spread(uint32_t v)
+{
+    v = (v | v << 8) & 0x00FF00FF, v = (v | v << 4) & 0x0F0F0F0F, v = (v | v << 2) & 0x33333333;
+    return (v | v << 1) & 0x55555555;
+}
+
+// Position of block (x, y) in a swizzled w x h image (powers of two): y in the low bit, squares side by side.
+static uint32_t morton(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+    uint32_t m = w < h ? w : h;
+    return (spread(x & (m - 1)) << 1 | spread(y & (m - 1))) + (w > h ? x / m : y / m) * m * m;
+}
+
+static void put_blocks(uint8_t *dst, const uint8_t *src, uint32_t w, uint32_t h, uint32_t bytes)
+{
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++, src += bytes) memcpy(dst + morton(x, y, w, h) * bytes, src, bytes);
+}
+
+static int pot(uint32_t v) { return v && !(v & (v - 1)); }
+
+// The texels of a surface as rows of 4-byte (or 2/1-byte) pixels at dst; returns the GXM format.
+static uint32_t bytes_per_pixel(uint32_t f) { return f == 28 || f == 50 ? 1 : f == 23 || f == 24 || f == 25 || f == 26 || f == 30 || f == 51 ? 2 : 4; }
+static SceGxmTextureFormat plain_format(uint32_t f)
+{
+    switch (f) {
+    case 21: return SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ARGB;
+    case 22: return SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1RGB;
+    case 23: return SCE_GXM_TEXTURE_FORMAT_U5U6U5_RGB;
+    case 24: return SCE_GXM_TEXTURE_FORMAT_X1U5U5U5_1RGB;
+    case 25: return SCE_GXM_TEXTURE_FORMAT_U1U5U5U5_ARGB;
+    case 26: return SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_ARGB;
+    case 30: return SCE_GXM_TEXTURE_FORMAT_X4U4U4U4_1RGB;
+    case 28: return SCE_GXM_TEXTURE_FORMAT_U8_R000;
+    case 50: return SCE_GXM_TEXTURE_FORMAT_U8_1RRR;
+    case 51: return SCE_GXM_TEXTURE_FORMAT_U8U8_GRRR;
+    default: return SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;  // converted
+    }
+}
+
+static void put_rows(uint8_t *dst, uint32_t stride, struct obj *s, const uint8_t *src)
+{
+    uint32_t f = s->format, bpp = bytes_per_pixel(f);
+    int kind = dxt_kind(f);
+    if (kind) {
+        uint8_t *tmp = malloc((size_t)s->width * s->height * 4);
+        d3d_dxt_decode(src, tmp, s->width, s->height, kind);
+        for (uint32_t y = 0; y < s->height; y++) memcpy(dst + y * stride, tmp + (size_t)y * s->width * 4, s->width * 4);
+        free(tmp);
+        return;
+    }
+    int convert = plain_format(f) == SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+    for (uint32_t y = 0; y < s->height; y++) {
+        if (convert) d3d_convert_row(f, src + y * s->pitch, dst + y * stride, s->width);
+        else memcpy(dst + y * stride, src + y * s->pitch, s->width * bpp);
+    }
+}
+
+// 32-bit pixels with nothing in their alpha (lightmap pages, skies) take 16 bits.
+static int is_opaque(struct obj *s)
+{
+    if (s->format != 21) return s->format == 20 || s->format == 22;
+    const uint8_t *src = bl_g2h(s->mem);
+    for (uint32_t y = 0; y < s->height; y++) {
+        const uint32_t *p = (const uint32_t *)(src + y * s->pitch);
+        for (uint32_t x = 0; x < s->width; x++)
+            if (p[x] < 0xF0000000u) return 0;
+    }
+    return 1;
+}
+
+static void put_rows16(uint8_t *dst, uint32_t stride, struct obj *s, const uint8_t *src)
+{
+    uint32_t n = s->format == 20 ? 3 : 4;
+    for (uint32_t y = 0; y < s->height; y++) {
+        const uint8_t *p = src + y * s->pitch;
+        uint16_t *o = (uint16_t *)(dst + y * stride);
+        for (uint32_t x = 0; x < s->width; x++, p += n) o[x] = (uint16_t)((p[2] >> 3) << 11 | (p[1] >> 2) << 5 | p[0] >> 3);
+    }
+}
+
+static void put_rows4444(uint8_t *dst, uint32_t stride, struct obj *s, const uint8_t *src)
+{
+    for (uint32_t y = 0; y < s->height; y++) {
+        const uint8_t *p = src + y * s->pitch;
+        uint16_t *o = (uint16_t *)(dst + y * stride);
+        for (uint32_t x = 0; x < s->width; x++, p += 4)
+            o[x] = (uint16_t)((p[3] * 15 + 127) / 255 << 12 | (p[2] * 15 + 127) / 255 << 8 | (p[1] * 15 + 127) / 255 << 4 | (p[0] * 15 + 127) / 255);
+    }
+}
+
+static int tex_max(void)
+{
+    static int v = -1;
+    if (v < 0) v = getenv("BL_GXM_TEX_MAX") ? atoi(getenv("BL_GXM_TEX_MAX")) : 128;
+    return v;
+}
+
+// The largest side of a new texture with smaller levels. They come first when a map loads, then its geometry (37 MB in
+// sp_theatre), then what has one size only (lightmap pages of 1 MB in one piece, the interface) and is drawn white without
+// its memory: so they get a budget (mip_bytes), and less when the pools are nearly full.
+static uint32_t mip_bytes;
+
+// What the textures in memory are, by size, format and use: logged the first time one finds no room.
+static struct tkind { uint32_t w, h, format, usage, pool, levels, keep, packed, n, bytes; } tkinds[256];
+static int ntkinds;
+static struct tkind *kind_of(struct obj *o, int packed)
+{
+    uint32_t keep = o->nsubs && o->subs[0] ? (uint32_t)o->subs[0]->keep_mem : 0;
+    for (int i = 0; i < ntkinds; i++) {
+        struct tkind *k = &tkinds[i];
+        if (k->w == o->width && k->h == o->height && k->format == o->format && k->usage == o->usage && k->pool == o->pool &&
+            k->levels == o->levels && k->keep == keep && k->packed == (uint32_t)packed) return k;
+    }
+    if (ntkinds == 256) return &tkinds[255];
+    tkinds[ntkinds] = (struct tkind){ o->width, o->height, o->format, o->usage, o->pool, o->levels, keep, (uint32_t)packed, 0, 0 };
+    return &tkinds[ntkinds++];
+}
+static void list_kinds(void)
+{
+    for (int k = 0; k < 24; k++) {
+        struct tkind *b = NULL;
+        for (int i = 0; i < ntkinds; i++) if (!b || tkinds[i].bytes > b->bytes) b = &tkinds[i];
+        if (!b || !b->bytes) break;
+        plat_log("[gxm] %5u KiB: %u of %ux%u format %u levels %u usage 0x%x pool %u keep %u 16-bit %u", b->bytes >> 10, b->n, b->w, b->h,
+                 b->format, b->levels, b->usage, b->pool, b->keep, b->packed);
+        b->bytes = 0;
+    }
+}
+static uint32_t tex_room(void)
+{
+    uint32_t max = (uint32_t)tex_max(), left = pool_size[0] + pool_size[1] - pool_used[0] - pool_used[1];
+    uint32_t room = mip_bytes > (14u << 20) || left < (8u << 20) ? 16 : mip_bytes > (10u << 20) || left < (12u << 20) ? 32
+                    : mip_bytes > (6u << 20) ? 64 : max;
+    return room < max ? room : max;
+}
+
+static struct gtex *texture_ready(struct obj *o)
+{
+    struct gtex *t = gtex_of(o);
+    if (!t->levels) {
+        t->w = o->width, t->h = o->height, t->levels = (int)(o->levels ? o->levels : 1);
+        t->rt = (o->usage & 1) != 0, t->cube = o->type == OBJ_CUBETEXTURE;
+        if (tex_max() > 0 && !t->rt)
+            while (t->skip + 1 < t->levels && ((t->w >> t->skip) > tex_room() || (t->h >> t->skip) > tex_room())) t->skip++;
+    }
+    if (t->rt) {
+        if (!t->mem) {
+            t->stride = ALIGN(t->w, 64) * 4, t->levels = 1;
+            t->mem = gpu_alloc(t->stride * ALIGN(t->h, 32));
+            if (!t->mem) return &white;
+            memset(at(t->mem), 0, t->stride * t->h), rt_bytes += t->mem->size;
+            GXM(sceGxmTextureInitLinearStrided(&t->t, at(t->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ARGB, t->w, t->h, t->stride));
+            t->uploaded = t->valid = 1;
+        }
+        return t;
+    }
+    int any = !t->uploaded;
+    for (uint32_t i = 0; i < o->nsubs && !any; i++) any = o->subs[i] && o->subs[i]->dirty;
+    if (!any || d3d_no_upload) return t->valid ? t : t->cube ? &white_cube : &white;
+    int faces = t->cube ? 6 : 1, kind = dxt_kind(o->format);
+again:;
+    uint32_t w = t->w >> t->skip, h = t->h >> t->skip;
+    if (!w) w = 1;
+    if (!h) h = 1;
+    int blocks4 = kind && pot(w) && pot(h) && w >= 4 && h >= 4;
+    struct obj *top = (uint32_t)t->skip < o->nsubs ? o->subs[t->skip] : NULL;
+    int packed = !kind && !t->cube && top && top->mem && w * h >= 4096 ? is_opaque(top) : t->packed;
+    // Large pictures with alpha (menus, the interface: 10 MB in sp_theatre) in 4 bits a channel. Not 512x256: the size of the
+    // lightmap pages, where that would show as bands.
+    if (!packed && !kind && !t->cube && o->format == 21 && top && top->mem && !top->keep_mem && w * h >= 65536 && !(w == 512 && h == 256)) packed = 2;
+    uint32_t unit = kind == 1 ? 8 : 16, bpp = kind ? 4 : packed ? 2 : bytes_per_pixel(o->format);
+    int count = t->cube || !blocks4 ? 1 : t->levels - t->skip;
+    // One allocation: the mip levels one after the other (blocks), or a single level of rows. Cube faces follow each other.
+    uint32_t face = 0, off[16];
+    if (count > 16) count = 16;
+    for (int l = 0; l < count; l++) {
+        uint32_t lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1;
+        off[l] = face;
+        face += blocks4 ? ((lw + 3) / 4) * ((lh + 3) / 4) * unit : ALIGN(lw, 8) * bpp * lh;
+    }
+    struct blk *mem = t->mem;
+    // Drawn by a frame the GPU may still be on: the new contents go to a new place.
+    int fresh = !mem || packed != t->packed || (int32_t)(*fence - t->seen) < 0;
+    int complete = 1;
+    for (int f = 0; f < faces; f++)
+        for (int l = 0; l < count; l++) {
+            uint32_t i = (uint32_t)(f * t->levels + l + t->skip);
+            struct obj *s = i < o->nsubs ? o->subs[i] : NULL;
+            if (!s || !s->mem) complete = 0;
+        }
+    if (fresh) {
+        mem = gpu_alloc(face * (uint32_t)faces);
+        // No room for it the first time: half the size, if that level is there.
+        if (!mem && !t->mem && !t->cube && t->skip + 1 < t->levels && (uint32_t)t->skip + 1 < o->nsubs && o->subs[t->skip + 1] &&
+            o->subs[t->skip + 1]->mem) {
+            t->skip++;
+            goto again;
+        }
+        if (!mem) {
+            static int told;
+            if (!told) list_kinds();
+            if (told++ < 20) plat_log("[gxm] no room for a %ux%u texture, format %u, %u levels, %u KiB; with levels %u KiB in all", o->width,
+                                      o->height, o->format, o->levels, face * (uint32_t)faces >> 10, mip_bytes >> 10);
+            return t->valid ? t : t->cube ? &white_cube : &white;
+        }
+        if (t->mem && !complete && packed == t->packed) memcpy(at(mem), at(t->mem), face * (uint32_t)faces);
+        else if (!t->mem) memset(at(mem), 0, face * (uint32_t)faces);
+    }
+    int droppable = (o->pool == 1 || (o->pool == 0 && !(o->usage & 0x200))) && o->type != OBJ_VOLUMETEXTURE;
+    for (int f = 0; f < faces; f++)
+        for (int l = 0; l < t->levels; l++) {
+            uint32_t i = (uint32_t)(f * t->levels + l);
+            struct obj *s = i < o->nsubs ? o->subs[i] : NULL;
+            if (!s) continue;
+            int gl = l - t->skip;
+            if (s->mem && gl >= 0 && gl < count && (s->dirty || !t->uploaded || fresh)) {
+                uint8_t *dst = (uint8_t *)at(mem) + face * (uint32_t)f + off[gl];
+                const uint8_t *src = bl_g2h(s->mem);
+                if (blocks4) put_blocks(dst, src, (s->width + 3) / 4, (s->height + 3) / 4, unit);
+                else if (packed == 2) put_rows4444(dst, ALIGN(s->width, 8) * 2, s, src);
+                else if (packed) put_rows16(dst, ALIGN(s->width, 8) * 2, s, src);
+                else put_rows(dst, ALIGN(s->width, 8) * bpp, s, src);
+                uploads++;
+            }
+            if (s->mem || gl < 0 || gl >= count) s->dirty = 0;
+            if (droppable && !s->keep_mem) d3d_image_drop(s);
+        }
+    if (fresh) {
+        if (t->mem) tex_bytes -= t->mem->size;
+        tex_bytes += mem->size;
+        if (!t->mem) { struct tkind *k = kind_of(o, packed); k->n++, k->bytes += mem->size; }
+        if (t->levels > 1) mip_bytes += mem->size - (t->mem ? t->mem->size : 0);
+        if (t->mem) gpu_free(t->mem);
+        t->mem = mem, t->packed = packed;
+        SceGxmTextureFormat fmt = blocks4 ? (kind == 1 ? SCE_GXM_TEXTURE_FORMAT_UBC1_ABGR : kind == 3 ? SCE_GXM_TEXTURE_FORMAT_UBC2_ABGR
+                                                                                              : SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR)
+                                 : kind ? SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR : packed == 2 ? SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_ARGB : packed ? SCE_GXM_TEXTURE_FORMAT_U5U6U5_RGB : plain_format(o->format);
+        int r = t->cube ? sceGxmTextureInitCube(&t->t, at(mem), fmt, w, h, 1)
+                : blocks4 ? sceGxmTextureInitSwizzled(&t->t, at(mem), fmt, w, h, (unsigned)count)
+                          : sceGxmTextureInitLinear(&t->t, at(mem), fmt, w, h, 1);
+        t->valid = r >= 0;
+        static int said;
+        if (r < 0 && said++ < 8) plat_log("[gxm] texture %ux%u format %u levels %d: %08x", w, h, o->format, count, r);
+    }
+    t->uploaded = 1, t->stride = (uint32_t)count;
+    return t->valid ? t : t->cube ? &white_cube : &white;
+}
+
+static void bind_texture(unsigned unit, struct gtex *t, const uint32_t *ss)
+{
+    SceGxmTexture x = t->t;
+    static const uint8_t mode[6] = { SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_MIRROR,
+                                     SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP };
+    int u = mode[ss[1] < 6 ? ss[1] : 0], v = mode[ss[2] < 6 ? ss[2] : 0];
+    if (t->cube || t->rt || !pot(t->w) || !pot(t->h)) u = v = SCE_GXM_TEXTURE_ADDR_CLAMP;
+    sceGxmTextureSetUAddrMode(&x, u), sceGxmTextureSetVAddrMode(&x, v);
+    sceGxmTextureSetMagFilter(&x, ss[5] != 1 ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT);
+    if (!t->rt) {
+        sceGxmTextureSetMinFilter(&x, ss[6] != 1 ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT);
+        if (t->stride > 1) {
+            if (!ss[7]) sceGxmTextureSetMipmapCount(&x, 1);
+            sceGxmTextureSetMipFilter(&x, ss[7] == 2 ? SCE_GXM_TEXTURE_MIP_FILTER_ENABLED : SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
+        }
+    }
+    t->seen = frame;
+    GXM(sceGxmSetFragmentTexture(ctx, unit, &x));
+}
+
+// --- scenes ---------------------------------------------------------------------------------------------
+
+struct disp { void *base; SceGxmSyncObject *sync; };
+static struct disp disp[2];
+static struct blk *disp_mem[2];
+static int back;
+static struct { uint32_t w, h; SceGxmRenderTarget *rt; } rts[24];
+static int nrts;
+static int in_scene;
+static struct obj *scene_color, *scene_depth;
+static uint32_t scene_w, scene_h, nscenes, ndraws;
+static const struct shader *quad_vs, *clear_ps, *blit_ps;
+static const SceGxmProgramParameter *clear_col;
+
+static SceGxmRenderTarget *render_target(uint32_t w, uint32_t h)
+{
+    for (int i = 0; i < nrts; i++)
+        if (rts[i].w == w && rts[i].h == h) return rts[i].rt;
+    if (nrts == 24) {
+        sceGxmFinish(ctx);
+        for (int i = 0; i < nrts; i++) sceGxmDestroyRenderTarget(rts[i].rt);
+        nrts = 0;
+    }
+    SceGxmRenderTargetParams p;
+    memset(&p, 0, sizeof p);
+    p.width = (uint16_t)w, p.height = (uint16_t)h, p.scenesPerFrame = 4, p.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
+    p.driverMemBlock = -1;
+    SceGxmRenderTarget *rt = NULL;
+    GXM(sceGxmCreateRenderTarget(&p, &rt));
+    if (rt) rts[nrts].w = w, rts[nrts].h = h, rts[nrts++].rt = rt;
+    return rt;
+}
+
+static void end_scene(void)
+{
+    if (!in_scene) return;
+    GXM(sceGxmEndScene(ctx, NULL, NULL));
+    in_scene = 0, scene_color = scene_depth = NULL;
+}
+
+// Everything recorded so far is drawn and the frame's scratch memory is empty again.
+static void flush_all(void)
+{
+    struct obj *c = scene_color, *d = scene_depth;
+    int was = in_scene;
+    end_scene();
+    sceGxmFinish(ctx);
+    ring_at = 0;
+    static unsigned long n;
+    if (n++ < 5) plat_log("[gxm] a frame filled its %u MB of scratch memory", SEG >> 20);
+    if (was) begin(c, d);
+}
+
+static struct gtex *target_of(struct obj *surf)
+{
+    struct obj *o = tex_owner(surf);
+    if (o != surf) return texture_ready(o);
+    struct gtex *t = gtex_of(surf);
+    if (!t->levels) t->rt = 1, t->levels = 1, t->w = surf->width, t->h = surf->height;
+    if (t->mem) return t;
+    t->stride = ALIGN(t->w, 64) * 4;
+    t->mem = gpu_alloc(t->stride * ALIGN(t->h, 32));
+    if (!t->mem) return &white;
+    memset(at(t->mem), 0, t->stride * t->h), rt_bytes += t->mem->size;
+    GXM(sceGxmTextureInitLinearStrided(&t->t, at(t->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ARGB, t->w, t->h, t->stride));
+    t->uploaded = t->valid = 1;
+    return t;
+}
+
+static void begin(struct obj *color, struct obj *depth)
+{
+    if (in_scene && scene_color == color && scene_depth == depth) return;
+    end_scene();
+    struct gtex *t = target_of(color);
+    if (t == &white || !t->mem) return;
+    SceGxmColorSurface cs;
+    GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8R8G8B8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+                               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, t->w, t->h, t->stride / 4, at(t->mem)));
+    SceGxmDepthStencilSurface ds;
+    int has = 0;
+    if (depth && depth->width >= t->w && depth->height >= t->h) {
+        struct gtex *d = gtex_of(depth);
+        uint32_t dw = ALIGN(depth->width, 32), dh = ALIGN(depth->height, 32);
+        if (!d->depth && (d->depth = gpu_alloc(dw * dh * 4))) memset(at(d->depth), 0xFF, dw * dh * 4), rt_bytes += d->depth->size;
+        if (d->depth) {
+            GXM(sceGxmDepthStencilSurfaceInit(&ds, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24, SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, dw, at(d->depth), NULL));
+            sceGxmDepthStencilSurfaceSetForceLoadMode(&ds, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+            sceGxmDepthStencilSurfaceSetForceStoreMode(&ds, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
+            has = 1;
+        }
+    }
+    SceGxmRenderTarget *rt = render_target(t->w, t->h);
+    if (!rt) return;
+    int r = sceGxmBeginScene(ctx, 0, rt, NULL, NULL, NULL, &cs, has ? &ds : NULL);
+    if (r < 0) {
+        GXM(r);
+        return;
+    }
+    t->seen = frame;
+    in_scene = 1, scene_color = color, scene_depth = depth, scene_w = t->w, scene_h = t->h, nscenes++;
+}
+
+static void viewport(float x, float y, float w, float h, float z0, float z1)
+{
+    sceGxmSetViewport(ctx, x + w / 2, w / 2, y + h / 2, h / 2, (z0 + z1) / 2, (z1 - z0) / 2);
+}
+
+static void clip(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+{
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int32_t)scene_w) x1 = (int32_t)scene_w;
+    if (y1 > (int32_t)scene_h) y1 = (int32_t)scene_h;
+    if (x1 <= x0 || y1 <= y0) sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_ALL, 0, 0, 0, 0);
+    else sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_OUTSIDE, (unsigned)x0, (unsigned)y0, (unsigned)x1 - 1, (unsigned)y1 - 1);
+}
+
+static const uint16_t *quad_index;
+
+// A rectangle in clip space with texture coordinates: clears, copies and the screen.
+static void quad(const struct shader *ps, SceGxmBlendInfo bi, int abgr, const float q[4], const float uv[4], float z, const float *color)
+{
+    SceGxmVertexAttribute a[2] = { { 0, 0, SCE_GXM_ATTRIBUTE_FORMAT_F32, 4, (uint16_t)quad_vs->attr[0] },
+                                   { 0, 16, SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, (uint16_t)quad_vs->attr[1] } };
+    SceGxmVertexStream st = { 24, SCE_GXM_INDEX_SOURCE_INDEX_16BIT };
+    SceGxmVertexProgram *vp = vertex_program(quad_vs, a, 2, &st, 1);
+    SceGxmFragmentProgram *fp = fragment_program(ps, quad_vs, bi, abgr);
+    float *v = scratch(4 * 24);
+    if (!vp || !fp || !v) return;
+    for (int i = 0; i < 4; i++) {
+        v[6 * i] = q[i & 1 ? 2 : 0], v[6 * i + 1] = q[i & 2 ? 3 : 1], v[6 * i + 2] = z, v[6 * i + 3] = 1;
+        v[6 * i + 4] = uv[i & 1 ? 2 : 0], v[6 * i + 5] = uv[i & 2 ? 3 : 1];
+    }
+    sceGxmSetVertexProgram(ctx, vp);
+    sceGxmSetFragmentProgram(ctx, fp);
+    if (color) {
+        uint32_t *u = scratch(ps->ubuf ? ps->ubuf : 16);
+        if (!u) return;
+        uniform(u, clear_col, color, 4);
+        GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, u));
+    }
+    sceGxmSetVertexStream(ctx, 0, v);
+    GXM(sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, SCE_GXM_INDEX_FORMAT_U16, quad_index, 4));
+}
+
+static const SceGxmBlendInfo opaque = { SCE_GXM_COLOR_MASK_ALL, SCE_GXM_BLEND_FUNC_NONE, SCE_GXM_BLEND_FUNC_NONE,
+                                        SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ZERO, SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ZERO };
+
+static void plain_state(void)
+{
+    sceGxmSetCullMode(ctx, SCE_GXM_CULL_NONE);
+    sceGxmSetFrontDepthFunc(ctx, SCE_GXM_DEPTH_FUNC_ALWAYS);
+    sceGxmSetFrontDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_DISABLED);
+    sceGxmSetFrontDepthBias(ctx, 0, 0);
+    sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0);
+}
+
+static void clear_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t flags, uint32_t color, float z, uint32_t stencil)
+{
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int32_t)scene_w) x1 = (int32_t)scene_w;
+    if (y1 > (int32_t)scene_h) y1 = (int32_t)scene_h;
+    if (x1 <= x0 || y1 <= y0) return;
+    plain_state();
+    viewport(0, 0, scene_w, scene_h, 0, 1);
+    clip(0, 0, (int32_t)scene_w, (int32_t)scene_h);
+    if (flags & 2) sceGxmSetFrontDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_ENABLED);
+    if (flags & 4) {
+        sceGxmSetFrontStencilRef(ctx, stencil & 255);
+        sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_REPLACE, SCE_GXM_STENCIL_OP_REPLACE, SCE_GXM_STENCIL_OP_REPLACE, 0xFF, 0xFF);
+    }
+    SceGxmBlendInfo bi = opaque;
+    if (!(flags & 1)) bi.colorMask = SCE_GXM_COLOR_MASK_NONE;
+    float w = (float)scene_w, h = (float)scene_h;
+    const float q[4] = { 2 * x0 / w - 1, 2 * y0 / h - 1, 2 * x1 / w - 1, 2 * y1 / h - 1 }, uv[4] = { 0, 0, 1, 1 };
+    const float col[4] = { (color >> 16 & 255) / 255.0f, (color >> 8 & 255) / 255.0f, (color & 255) / 255.0f, (color >> 24) / 255.0f };
+    quad(clear_ps, bi, 0, q, uv, 2 * z - 1, col);
+}
+
+// --- start -------------------------------------------------------------------------------------------------
+
+static void show(const void *data)
+{
+    const struct disp *d = data;
+    SceDisplayFrameBuf fb;
+    memset(&fb, 0, sizeof fb);
+    fb.size = sizeof fb, fb.base = d->base, fb.pitch = SCREEN_W, fb.width = SCREEN_W, fb.height = SCREEN_H;
+    fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+    sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+}
+
+static void white_texture(struct gtex *t, int cube)
+{
+    t->mem = gpu_alloc(8 * 8 * 4 * 6), t->w = t->h = 8, t->levels = 1, t->stride = 1, t->uploaded = t->valid = 1, t->cube = cube;
+    memset(at(t->mem), 255, 8 * 8 * 4 * 6);
+    if (cube) GXM(sceGxmTextureInitCube(&t->t, at(t->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, 8, 8, 1));
+    else GXM(sceGxmTextureInitLinear(&t->t, at(t->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, 8, 8, 1));
+}
+
+static void *usse_block(const char *name, uint32_t size, int pixel, unsigned int *offset)
+{
+    size = ALIGN(size, 4096);
+    SceUID id = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, size, NULL);
+    void *p = NULL;
+    if (id < 0 || sceKernelGetMemBlockBase(id, &p) < 0) bl_fatal("no memory for %s: %08x", name, id);
+    if (pixel) GXM(sceGxmMapFragmentUsseMemory(p, size, offset));
+    else GXM(sceGxmMapVertexUsseMemory(p, size, offset));
+    return p;
+}
+
+void gxm_render_init(uint32_t window)
+{
+    hwnd = window;
+    if (ready) return;
+    char dir[256];
+    snprintf(dir, sizeof dir, "%s/shader_cache_gxm", plat_user_dir());
+    sceIoMkdir(dir, 0777);
+    SceGxmInitializeParams ip;
+    memset(&ip, 0, sizeof ip);
+    ip.displayQueueMaxPendingCount = 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
+    ip.parameterBufferSize = 8u << 20;
+    GXM(sceGxmInitialize(&ip));
+    fence = sceGxmGetNotificationRegion();
+    *fence = 0;
+
+    SceKernelFreeMemorySizeInfo fm;
+    memset(&fm, 0, sizeof fm);
+    fm.size = sizeof fm;
+    sceKernelGetFreeMemorySize(&fm);
+    const SceKernelMemBlockType ram = SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE;
+    SceGxmContextParams cp;
+    memset(&cp, 0, sizeof cp);
+    unsigned int fu;
+    cp.hostMem = malloc(cp.hostMemSize = SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE);
+    cp.vdmRingBufferMem = map_block("gxm_vdm", cp.vdmRingBufferMemSize = 256u << 10, ram);
+    cp.vertexRingBufferMem = map_block("gxm_vtx", cp.vertexRingBufferMemSize = 1u << 20, ram);
+    cp.fragmentRingBufferMem = map_block("gxm_frag", cp.fragmentRingBufferMemSize = 1u << 20, ram);
+    cp.fragmentUsseRingBufferMem = usse_block("gxm_fuse", cp.fragmentUsseRingBufferMemSize = 32u << 10, 1, &fu);
+    cp.fragmentUsseRingBufferOffset = fu;
+    GXM(sceGxmCreateContext(&cp, &ctx));
+    if (!ctx) bl_fatal("no GXM context");
+
+    SceGxmShaderPatcherParams sp;
+    memset(&sp, 0, sizeof sp);
+    sp.hostAllocCallback = host_alloc, sp.hostFreeCallback = host_free;
+    sp.bufferMem = map_block("gxm_patch", sp.bufferMemSize = 512u << 10, ram);
+    sp.vertexUsseMem = usse_block("gxm_vusse", sp.vertexUsseMemSize = 512u << 10, 0, &sp.vertexUsseOffset);
+    sp.fragmentUsseMem = usse_block("gxm_fusse", sp.fragmentUsseMemSize = 1u << 20, 1, &sp.fragmentUsseOffset);
+    GXM(sceGxmShaderPatcherCreate(&sp, &patcher));
+    ring = map_block("gxm_ring", 3 * SEG, ram);
+
+    uint32_t csize = ((uint32_t)fm.size_cdram - (1u << 20)) & ~((256u << 10) - 1);
+    while (!(pool = map_block("gxm_pool", csize, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW)) && csize > (8u << 20)) csize -= 2u << 20;
+    if (!pool || !ring) bl_fatal("no memory for the GXM renderer");
+    blocks[0] = calloc(1, sizeof *blocks[0]);
+    blocks[0]->at = pool, blocks[0]->size = pool_size[0] = csize;
+    cc_reserve();
+    sceKernelGetFreeMemorySize(&fm);
+    uint32_t keep = 5u << 20, rsize = (uint32_t)fm.size_user > keep ? ((uint32_t)fm.size_user - keep) & ~0xFFFFFu : 0;
+    void *rp = rsize ? map_block("gxm_pool_ram", rsize, ram) : NULL;
+    if (rp) blocks[1] = calloc(1, sizeof *blocks[1]), blocks[1]->at = rp, blocks[1]->ram = 1, blocks[1]->size = pool_size[1] = rsize;
+
+    for (int i = 0; i < 2; i++) {
+        disp_mem[i] = gpu_alloc(SCREEN_W * SCREEN_H * 4);
+        disp[i].base = at(disp_mem[i]);
+        memset(disp[i].base, 0, SCREEN_W * SCREEN_H * 4);
+        GXM(sceGxmSyncObjectCreate(&disp[i].sync));
+    }
+    struct blk *qi = gpu_alloc(8);
+    memcpy(at(qi), (const uint16_t[4]){ 0, 1, 2, 3 }, 8);
+    quad_index = at(qi);
+    white_texture(&white, 0), white_texture(&white_cube, 1);
+    quad_vs = shader_from_glsl("precision highp float;\nattribute vec4 a0;\nattribute vec4 a1;\nvarying vec4 v_t0;\n"
+                               "void main() {\n    gl_Position = a0;\n    v_t0 = a1;\n}\n", 0);
+    clear_ps = shader_from_glsl("precision highp float;\nuniform vec4 col;\nvoid main() {\n    gl_FragColor = col;\n}\n", 1);
+    blit_ps = shader_from_glsl("precision highp float;\nvarying vec4 v_t0;\nuniform sampler2D s0;\n"
+                               "void main() {\n    gl_FragColor = texture2D(s0, v_t0.xy);\n}\n", 1);
+    if (!quad_vs->prog || !clear_ps->prog || !blit_ps->prog) bl_fatal("the GXM shader compiler does not work (libshacccg.suprx?)");
+    clear_col = sceGxmProgramFindParameterByName(clear_ps->prog, "col");
+    ready = 1;
+    plat_log("[gxm] renderer up: %u KiB of CDRAM, %u KiB of RAM for buffers", pool_size[0] >> 10, pool_size[1] >> 10);
+}
+
+void gxm_render_resize(uint32_t width, uint32_t height) { (void)width, (void)height; }
+void gxm_render_windowed(int windowed) { (void)windowed; }
+
+// --- draws ------------------------------------------------------------------------------------------------------
+
+static uint8_t blend_factor(uint32_t b)
+{
+    static const uint8_t m[12] = { SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ZERO, SCE_GXM_BLEND_FACTOR_ONE,
+        SCE_GXM_BLEND_FACTOR_SRC_COLOR, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_COLOR, SCE_GXM_BLEND_FACTOR_SRC_ALPHA,
+        SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, SCE_GXM_BLEND_FACTOR_DST_ALPHA, SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
+        SCE_GXM_BLEND_FACTOR_DST_COLOR, SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_COLOR, SCE_GXM_BLEND_FACTOR_SRC_ALPHA_SATURATE };
+    return b < 12 ? m[b] : SCE_GXM_BLEND_FACTOR_ONE;
+}
+
+static uint8_t blend_func(uint32_t op) { return op >= 1 && op <= 5 ? (uint8_t)op : SCE_GXM_BLEND_FUNC_ADD; }
+
+static SceGxmBlendInfo blending(const uint32_t *rs)
+{
+    SceGxmBlendInfo b = opaque;
+    uint32_t wm = rs[168];  // D3D: R 1, G 2, B 4, A 8
+    b.colorMask = (uint8_t)((wm & 1 ? SCE_GXM_COLOR_MASK_R : 0) | (wm & 2 ? SCE_GXM_COLOR_MASK_G : 0) |
+                            (wm & 4 ? SCE_GXM_COLOR_MASK_B : 0) | (wm & 8 ? SCE_GXM_COLOR_MASK_A : 0));
+    if (!rs[27]) return b;
+    uint32_t src = rs[19], dst = rs[20];
+    if (src == 12) src = 5, dst = 6;
+    if (src == 13) src = 6, dst = 5;
+    b.colorFunc = b.alphaFunc = blend_func(rs[171]);
+    b.colorSrc = b.alphaSrc = blend_factor(src), b.colorDst = b.alphaDst = blend_factor(dst);
+    if (rs[206]) b.alphaFunc = blend_func(rs[209]), b.alphaSrc = blend_factor(rs[207]), b.alphaDst = blend_factor(rs[208]);
+    return b;
+}
+
+static void apply_state(struct d3d_state *s)
+{
+    const uint32_t *rs = s->rs;
+    static const uint32_t cmp[9] = { 7, 0, 1, 2, 3, 4, 5, 6, 7 };  // D3DCMP to the GXM order
+    int depth = s->depth_stencil != NULL;
+    sceGxmSetFrontDepthFunc(ctx, depth && rs[7] ? (SceGxmDepthFunc)(cmp[rs[23] < 9 ? rs[23] : 8] << 22) : SCE_GXM_DEPTH_FUNC_ALWAYS);
+    sceGxmSetFrontDepthWriteEnable(ctx, depth && rs[7] && rs[14] ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+    if (depth && rs[52]) {
+        static const uint8_t op[9] = { 0, 0, 1, 2, 3, 4, 5, 6, 7 };
+#define OP(i) ((SceGxmStencilOp)op[rs[i] < 9 ? rs[i] : 0])
+        sceGxmSetFrontStencilRef(ctx, rs[57] & 255);
+        sceGxmSetFrontStencilFunc(ctx, (SceGxmStencilFunc)(cmp[rs[56] < 9 ? rs[56] : 8] << 25), OP(53), OP(54), OP(55), (uint8_t)rs[58], (uint8_t)rs[59]);
+    } else {
+        sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0);
+    }
+    sceGxmSetCullMode(ctx, rs[22] == 2 ? SCE_GXM_CULL_CW : rs[22] == 3 ? SCE_GXM_CULL_CCW : SCE_GXM_CULL_NONE);
+    // The hardware takes -16..15 for both; the game's biases are thousands of depth units.
+    float slope = u2f(rs[175]), bias = u2f(rs[195]) * 16777215.0f;
+    sceGxmSetFrontDepthBias(ctx, slope < -16 ? -16 : slope > 15 ? 15 : (int)slope, bias < -16 ? -16 : bias > 15 ? 15 : (int)bias);
+    float x = (float)s->viewport[0], y = (float)s->viewport[1], w = (float)s->viewport[2], h = (float)s->viewport[3];
+    viewport(x, y, w, h, u2f(s->viewport[4]), u2f(s->viewport[5]));
+    int32_t c[4] = { (int32_t)s->viewport[0], (int32_t)s->viewport[1], (int32_t)(s->viewport[0] + s->viewport[2]), (int32_t)(s->viewport[1] + s->viewport[3]) };
+    if (rs[174]) {
+        const int32_t *r = (const int32_t *)s->scissor;
+        if (r[0] > c[0]) c[0] = r[0];
+        if (r[1] > c[1]) c[1] = r[1];
+        if (r[2] < c[2]) c[2] = r[2];
+        if (r[3] < c[3]) c[3] = r[3];
+    }
+    clip(c[0], c[1], c[2], c[3]);
+}
+
+static int attribute_format(uint8_t type, uint8_t *fmt, uint8_t *n)
+{
+    static const uint8_t f[17][2] = {
+        { SCE_GXM_ATTRIBUTE_FORMAT_F32, 1 }, { SCE_GXM_ATTRIBUTE_FORMAT_F32, 2 }, { SCE_GXM_ATTRIBUTE_FORMAT_F32, 3 },
+        { SCE_GXM_ATTRIBUTE_FORMAT_F32, 4 }, { SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4 }, { SCE_GXM_ATTRIBUTE_FORMAT_U8, 4 },
+        { SCE_GXM_ATTRIBUTE_FORMAT_S16, 2 }, { SCE_GXM_ATTRIBUTE_FORMAT_S16, 4 }, { SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4 },
+        { SCE_GXM_ATTRIBUTE_FORMAT_S16N, 2 }, { SCE_GXM_ATTRIBUTE_FORMAT_S16N, 4 }, { SCE_GXM_ATTRIBUTE_FORMAT_U16N, 2 },
+        { SCE_GXM_ATTRIBUTE_FORMAT_U16N, 4 }, { 0, 0 }, { 0, 0 }, { SCE_GXM_ATTRIBUTE_FORMAT_F16, 2 }, { SCE_GXM_ATTRIBUTE_FORMAT_F16, 4 } };
+    if (type > 16 || !f[type][1]) return 0;
+    *fmt = f[type][0], *n = f[type][1];
+    return 1;
+}
+
+struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra; uint16_t pad[3]; const struct shader *v, *p; int nvc, npc; struct program *next; };
+#define KEY offsetof(struct program, v)
+static struct program *programs[1024];
+
+// Programs, constants, textures and state for a draw; base/stride: its vertex streams. 0: nothing to draw.
+static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint32_t stride[16], int wide)
+{
+    struct element el[64];
+    int nel = d3d_vertex_elements(s, el, 64), match[16];
+    struct d3d_shader_info vinfo, pinfo;
+    const struct d3d_shader_info *vsi = &vinfo, *psi = &pinfo;
+    const uint32_t *vcode = s->vs ? bl_g2h(s->vs->mem) : NULL, *pcode = s->ps ? bl_g2h(s->ps->mem) : NULL;
+    struct d3d_ff_vs fv;
+    struct d3d_ff_ps fp;
+    memset(&fv, 0, sizeof fv), memset(&fp, 0, sizeof fp);
+    if (vcode) {
+        if (!(vsi = d3d_shader_info_of(0, s->vs->serial, vcode))) return 0;
+    } else {
+        memset(&vinfo, 0, sizeof vinfo);
+        for (int j = 0; j < nel; j++) {
+            if (el[j].usage == 9 && el[j].index == 0) fv.positiont = 1;
+            if (el[j].usage == 10 && el[j].index < 2) fv.color[el[j].index] = 1;
+            if (el[j].usage == 5 && el[j].index < 8) fv.tex_mask |= (uint8_t)(1u << el[j].index);
+        }
+        vinfo.input_mask = 1, vinfo.input_usage[0] = fv.positiont ? 9 : 0;
+        for (int c = 0; c < 2; c++)
+            if (fv.color[c]) vinfo.input_mask |= 2u << c, vinfo.input_usage[1 + c] = 10, vinfo.input_index[1 + c] = (uint8_t)c;
+        for (int n = 0; n < 8; n++)
+            if (fv.tex_mask & (1u << n)) vinfo.input_mask |= 8u << n, vinfo.input_usage[3 + n] = 5, vinfo.input_index[3 + n] = (uint8_t)n;
+    }
+    if (pcode) {
+        if (!(psi = d3d_shader_info_of(1, s->ps->serial, pcode))) return 0;
+    } else {
+        memset(&pinfo, 0, sizeof pinfo);
+        for (int i = 0; i < 8; i++) {
+            const uint32_t *t = s->tss[i];
+            fp.colorop[i] = (uint8_t)t[1];
+            if (fp.colorop[i] <= 1) break;
+            fp.colorarg[i][0] = (uint8_t)t[26], fp.colorarg[i][1] = (uint8_t)t[2], fp.colorarg[i][2] = (uint8_t)t[3];
+            fp.alphaop[i] = (uint8_t)t[4];
+            fp.alphaarg[i][0] = (uint8_t)t[27], fp.alphaarg[i][1] = (uint8_t)t[5], fp.alphaarg[i][2] = (uint8_t)t[6];
+            fp.resultarg[i] = (uint8_t)t[28], fp.texcoord[i] = (uint8_t)(t[11] & 7);
+        }
+        fp.specular = s->rs[29] != 0;
+        pinfo.pixel = 1, pinfo.major = 1, pinfo.sampler_mask = d3d_ff_ps_samplers(&fp);
+    }
+    struct program k;
+    memset(&k, 0, sizeof k);
+    k.vs = vcode ? s->vs->serial : (1ull << 63) | (uint64_t)d3d_ff_vs_index(&fv);
+    k.ps = pcode ? s->ps->serial : (1ull << 63) | (uint64_t)d3d_ff_ps_index(&fp);
+    for (int i = 0; i < 16; i++) {
+        match[i] = -1;
+        if (!(vsi->input_mask & (1u << i))) continue;
+        for (int j = 0; j < nel; j++)
+            if (el[j].usage == vsi->input_usage[i] && el[j].index == vsi->input_index[i]) match[i] = j;
+        if (match[i] >= 0 && el[match[i]].type == 4) k.bgra |= (uint16_t)(1u << i);
+    }
+    for (uint32_t i = 0; i < 16; i++) {
+        if (!(psi->sampler_mask & (1u << i))) continue;
+        struct obj *t = s->texture[i];
+        k.tex_kind[i] = (uint8_t)(psi->sampler_type[i] ? psi->sampler_type[i] : t && t->type == OBJ_CUBETEXTURE ? D3D_TEX_CUBE : D3D_TEX_2D);
+        if (t && (t->format == 60 || t->format == 63)) k.signed_tex[i] = 1;
+        if (psi->major == 1 && i < 8 && (s->tss[i][24] & 256)) k.projected[i] = (uint8_t)((s->tss[i][24] & 255) == 3 ? 3 : 4);
+    }
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < KEY / 4; i++) h = (h ^ ((const uint32_t *)&k)[i]) * 16777619u;
+    h = (h ^ h >> 15) % 1024;
+    struct program *p = programs[h];
+    while (p && memcmp(p, &k, KEY)) p = p->next;
+    if (!p) {
+        p = malloc(sizeof *p);
+        *p = k, p->next = programs[h], programs[h] = p;
+        struct d3d_shader_variant vv, pv;
+        memset(&vv, 0, sizeof vv), memset(&pv, 0, sizeof pv);
+        memcpy(pv.tex_kind, k.tex_kind, 16), memcpy(pv.projected, k.projected, 16), memcpy(pv.signed_tex, k.signed_tex, 16);
+        vv.input_kind[0] = (uint8_t)(k.bgra & 0xff), vv.input_kind[1] = (uint8_t)(k.bgra >> 8);
+        const struct shader_src *vt = d3d_shader_text(k.vs, &vv, vcode, NULL, &fv, 0), *pt = d3d_shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
+        if (vt->text && pt->text) {
+            char *text = d3d_swizzle_colors(strdup(vt->text), k.bgra), *vc = d3d_glsl_to_cg(text, 0), *pc = d3d_glsl_to_cg(pt->text, 1);
+            p->v = shader_from_cg(vc, 0), p->p = shader_from_cg(pc, 1);
+            free(text), free(vc), free(pc);
+        }
+        p->nvc = vt->relative ? 256 : d3d_highest_const(&vt->info, 256), p->npc = pt->relative ? 224 : d3d_highest_const(&pt->info, 224);
+        if (p->nvc < 4) p->nvc = 4;
+        if (p->npc < 1) p->npc = 1;
+    }
+    if (!p->v || !p->p || !p->v->prog || !p->p->prog) return 0;
+    const struct shader *vs = p->v, *ps = p->p;
+
+    // The vertex layout: one GXM stream for each D3D stream used, and one of zeros for inputs with nothing bound.
+    SceGxmVertexAttribute a[16];
+    SceGxmVertexStream st[17];
+    const void *data[17];
+    int slot[17];
+    uint32_t na = 0, ns = 0;
+    memset(a, 0, sizeof a), memset(st, 0, sizeof st), memset(slot, -1, sizeof slot);
+    for (int i = 0; i < 16; i++) {
+        if (vs->attr[i] < 0) continue;
+        uint8_t fmt = SCE_GXM_ATTRIBUTE_FORMAT_F32, n = 4;
+        int from = 16;
+        uint16_t off = 0;
+        if (match[i] >= 0 && base[el[match[i]].stream & 15] && attribute_format(el[match[i]].type, &fmt, &n))
+            from = el[match[i]].stream & 15, off = el[match[i]].offset;
+        if (slot[from] < 0) {
+            static const float *zeros;
+            if (from == 16 && !zeros) {
+                struct blk *z = gpu_alloc(64);
+                if (!z) return 0;
+                memset(at(z), 0, 64), zeros = at(z);
+            }
+            slot[from] = (int)ns, st[ns].stride = (uint16_t)(from == 16 ? 0 : stride[from]);
+            st[ns].indexSource = wide ? SCE_GXM_INDEX_SOURCE_INDEX_32BIT : SCE_GXM_INDEX_SOURCE_INDEX_16BIT, data[ns++] = from == 16 ? (const void *)zeros : base[from];
+        }
+        a[na].streamIndex = (uint16_t)slot[from], a[na].offset = off, a[na].format = fmt, a[na].componentCount = n, a[na++].regIndex = (uint16_t)vs->attr[i];
+    }
+    SceGxmVertexProgram *vp = vertex_program(vs, a, na, st, ns);
+    SceGxmFragmentProgram *fpr = fragment_program(ps, vs, blending(s->rs), 0);
+    if (!vp || !fpr) return 0;
+
+    uint32_t *vu = scratch(vs->ubuf ? vs->ubuf : 16), *pu = scratch(ps->ubuf ? ps->ubuf : 16);
+    if (!vu || !pu || !in_scene) return 0;
+    static float vc[256][4], pc[224][4];
+    memcpy(vc, s->vs_f, 16 * (size_t)p->nvc);
+    for (int i = 0; i < vsi->ndefs; i++)
+        if (vsi->defs[i].reg < 256) memcpy(vc[vsi->defs[i].reg], vsi->defs[i].value, 16);
+    float ix = s->viewport[2] ? 1.0f / s->viewport[2] : 0, iy = s->viewport[3] ? 1.0f / s->viewport[3] : 0;
+    if (!vcode) {
+        if (fv.positiont) {
+            vc[0][0] = (float)s->viewport[0], vc[0][1] = (float)s->viewport[1], vc[0][2] = ix, vc[0][3] = iy;
+        } else {
+            float m[16], t[16];
+            d3d_mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
+            d3d_mat_mul(t, (const float *)s->transform[3], m);
+            for (int j = 0; j < 4; j++)
+                for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
+        }
+    }
+    uniform(vu, vs->c, &vc[0][0], 4 * (uint32_t)p->nvc);
+    uniform(vu, vs->vp, (const float[4]){ ix, iy, -1, 0 }, 4);
+    if (vs->ci) {
+        int32_t v[16][4];
+        memcpy(v, s->vs_i, sizeof v);
+        for (int i = 0; i < vsi->ndefis; i++)
+            if (vsi->defis[i].reg < 16) memcpy(v[vsi->defis[i].reg], vsi->defis[i].value, 16);
+        uniform_int(vu, vs->ci, &v[0][0], 64);
+    }
+    if (vs->cb) {
+        float v[16];
+        for (int i = 0; i < 16; i++) v[i] = s->vs_b[i] != 0;
+        for (int i = 0; i < vsi->ndefbs; i++)
+            if (vsi->defbs[i].reg < 16) v[vsi->defbs[i].reg] = vsi->defbs[i].value != 0;
+        uniform(vu, vs->cb, v, 16);
+    }
+    memcpy(pc, s->ps_f, 16 * (size_t)p->npc);
+    for (int i = 0; i < psi->ndefs; i++)
+        if (psi->defs[i].reg < 224) memcpy(pc[psi->defs[i].reg], psi->defs[i].value, 16);
+    const uint32_t *rs = s->rs;
+    if (!pcode) {
+        uint32_t f = rs[60];
+        pc[0][0] = (f >> 16 & 255) / 255.0f, pc[0][1] = (f >> 8 & 255) / 255.0f, pc[0][2] = (f & 255) / 255.0f, pc[0][3] = (f >> 24) / 255.0f;
+    }
+    uniform(pu, ps->c, &pc[0][0], 4 * (uint32_t)p->npc);
+    if (ps->ci) {
+        int32_t v[16][4];
+        memcpy(v, s->ps_i, sizeof v);
+        for (int i = 0; i < psi->ndefis; i++)
+            if (psi->defis[i].reg < 16) memcpy(v[psi->defis[i].reg], psi->defis[i].value, 16);
+        uniform_int(pu, ps->ci, &v[0][0], 64);
+    }
+    if (ps->cb) {
+        float v[16];
+        for (int i = 0; i < 16; i++) v[i] = s->ps_b[i] != 0;
+        uniform(pu, ps->cb, v, 16);
+    }
+    if (ps->bump || ps->bumpl) {
+        float be[8][4], bl[8][4];
+        for (int i = 0; i < 8; i++) {
+            for (int j = 0; j < 4; j++) be[i][j] = u2f(s->tss[i][7 + j]);
+            bl[i][0] = u2f(s->tss[i][22]), bl[i][1] = u2f(s->tss[i][23]), bl[i][2] = bl[i][3] = 0;
+        }
+        uniform(pu, ps->bump, &be[0][0], 32), uniform(pu, ps->bumpl, &bl[0][0], 32);
+    }
+    uniform(pu, ps->alpha, (const float[4]){ (rs[24] & 255) / 255.0f, (float)(rs[15] ? rs[25] : 8), 0, 0 }, 4);
+    if (rs[28]) {
+        uint32_t c = rs[34], table = rs[35];
+        uniform(pu, ps->fogc, (const float[4]){ (c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, 1 }, 4);
+        uniform(pu, ps->fog, (const float[4]){ u2f(rs[36]), u2f(rs[37]), u2f(rs[38]), table == 3 ? 2 : table == 1 ? 3 : table == 2 ? 4 : 1 }, 4);
+    } else {
+        uniform(pu, ps->fogc, (const float[4]){ 0, 0, 0, 0 }, 4), uniform(pu, ps->fog, (const float[4]){ 0, 1, 0, 0 }, 4);
+    }
+    for (int i = 0; i < 16; i++) {
+        if (ps->samp[i] < 0) continue;
+        struct obj *t = s->texture[i];
+        int cube = k.tex_kind[i] == D3D_TEX_CUBE;
+        struct gtex *g = t && (t->type == OBJ_TEXTURE || t->type == OBJ_CUBETEXTURE || t->type == OBJ_VOLUMETEXTURE) ? texture_ready(t) : cube ? &white_cube : &white;
+        if (g->cube != cube) g = cube ? &white_cube : &white;
+        bind_texture((unsigned)ps->samp[i], g, s->ss[i]);
+    }
+    sceGxmSetVertexProgram(ctx, vp);
+    sceGxmSetFragmentProgram(ctx, fpr);
+    if (vs->ubuf) GXM(sceGxmSetVertexDefaultUniformBuffer(ctx, vu));
+    if (ps->ubuf) GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, pu));
+    for (uint32_t i = 0; i < ns; i++) GXM(sceGxmSetVertexStream(ctx, i, data[i]));
+    apply_state(s);
+    return 1;
+}
+
+static SceGxmPrimitiveType prim(uint32_t type, uint32_t count, uint32_t *verts)
+{
+    switch (type) {
+    case 1: *verts = count; return SCE_GXM_PRIMITIVE_POINTS;
+    case 2: *verts = count * 2; return SCE_GXM_PRIMITIVE_LINES;
+    case 5: *verts = count + 2; return SCE_GXM_PRIMITIVE_TRIANGLE_STRIP;
+    case 6: *verts = count + 2; return SCE_GXM_PRIMITIVE_TRIANGLE_FAN;
+    default: *verts = count * 3; return SCE_GXM_PRIMITIVE_TRIANGLES;
+    }
+}
+
+static uint64_t draw_us;
+
+// idx: guest or ring memory (copied), or NULL with ib_gpu; no indices at all: 0, 1, 2...
+static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8_t *const base[16], const uint32_t stride[16],
+                 const uint8_t *idx, const uint8_t *ib_gpu, int wide)
+{
+    uint32_t verts;
+    SceGxmPrimitiveType mode = prim(type, count, &verts);
+    if (type == 3) return;  // line strips: GXM has none, the game draws none
+    if (!setup(s, base, stride, wide)) return;
+    const void *ix = ib_gpu;
+    if (!ix) {
+        uint32_t n = verts * (wide ? 4 : 2);
+        uint8_t *c = scratch(n);
+        if (!c || !in_scene) return;
+        if (idx) memcpy(c, idx, n);
+        else for (uint32_t i = 0; i < verts; i++) ((uint16_t *)c)[i] = (uint16_t)i;
+        ix = c;
+    }
+    // BL_GXM_TRACE=<n>: the first n draws with a world's render state go to trace.txt before they are sent.
+    static int trace = -1;
+    static FILE *tf;
+    if (trace < 0) trace = getenv("BL_GXM_TRACE") ? atoi(getenv("BL_GXM_TRACE")) : 0;
+    if (trace > 0 && s->vs) {
+        char path[256];
+        snprintf(path, sizeof path, "%s/trace.txt", plat_user_dir());
+        if (!tf) tf = fopen(path, "w");
+        if (tf) fprintf(tf, "%u draw %u type %u verts %u wide %d vs %llu ps %llu target %ux%u depth %d ring %u\n", frame, ndraws, type, verts, wide,
+                        (unsigned long long)s->vs->serial, (unsigned long long)(s->ps ? s->ps->serial : 0), scene_w, scene_h, s->depth_stencil != NULL, ring_at), fflush(tf);
+        trace--;
+    }
+    GXM(sceGxmDraw(ctx, mode, wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, ix, verts));
+    ndraws++;
+}
+
+static const uint8_t *copied(const uint8_t *from, uint32_t n)
+{
+    uint8_t *p = scratch(n);
+    if (p) memcpy(p, from, n);
+    return p;
+}
+
+// A draw must not run out of scratch halfway: what flush_all reuses would still be its own.
+static void need(uint32_t bytes) { if (ring_at + bytes + (24u << 10) > SEG) flush_all(); }
+
+void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,
+                     uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
+{
+    (void)unused0, (void)unused1;
+    if (!ready || !count || !s->render_target[0]) return;
+    uint64_t t0 = plat_us();
+    begin(s->render_target[0], s->depth_stencil);
+    if (!in_scene) return;
+    uint32_t verts, first = indexed ? min_index : 0, size = 0;
+    prim(type, count, &verts);
+    uint32_t nv = indexed ? nverts : verts;
+    for (int i = 0; i < 16; i++) size += s->stream[i] ? ALIGN(nv * s->stream_stride[i] + 64, 16) : 0;
+    need(size + verts * 4);
+    const uint8_t *base[16] = { 0 };
+    for (int i = 0; i < 16; i++) {
+        struct obj *b = s->stream[i];
+        if (!b) continue;
+        uint32_t stride = s->stream_stride[i], len = stride ? nv * stride : 64;
+        int64_t off = (int64_t)s->stream_offset[i] + (int64_t)base_vertex * stride;
+        const uint8_t *live = d3d_draw_data ? d3d_draw_data->stream[i] : b->mem ? (const uint8_t *)bl_g2h(b->mem) + off : NULL;
+        if (live) {
+            const uint8_t *c = copied(live + (size_t)first * stride, len);
+            if (!c) return;
+            base[i] = c - (size_t)first * stride;
+        } else if (b->gpu) {
+            struct gbuf *g = b->gpu;
+            int64_t from = off + (int64_t)first * stride;
+            if (from < 0 || (stride && from + (int64_t)(nv - 1) * stride >= (int64_t)b->size)) {
+                static unsigned long bad;
+                if (bad++ < 8) plat_log("[gxm] a draw past its vertex buffer: %lld + %u * %u of %u", (long long)from, nv, stride, b->size);
+                return;
+            }
+            g->seen = frame, base[i] = (const uint8_t *)at(g->mem) + off;
+        }
+    }
+    const uint8_t *idx = NULL, *ibg = NULL;
+    int wide = 0;
+    if (indexed) {
+        struct obj *ib = s->indices;
+        if (!ib) return;
+        wide = ib->format == 102;
+        uint32_t off = start * (wide ? 4u : 2u);
+        idx = d3d_draw_data ? d3d_draw_data->indices : ib->mem ? (const uint8_t *)bl_g2h(ib->mem) + off : NULL;
+        if (!idx) {
+            struct gbuf *g = ib->gpu;
+            if (!g || off + verts * (wide ? 4u : 2u) > ib->size) return;
+            g->seen = frame, ibg = (const uint8_t *)at(g->mem) + off;
+        }
+    }
+    draw(s, type, count, base, s->stream_stride, idx, ibg, wide);
+    draw_us += plat_us() - t0;
+}
+
+void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
+                        uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
+{
+    if (!ready || !count || !s->render_target[0]) return;
+    uint64_t t0 = plat_us();
+    begin(s->render_target[0], s->depth_stencil);
+    if (!in_scene) return;
+    uint32_t verts;
+    prim(type, count, &verts);
+    uint32_t nv = indices ? min_index + nverts : verts;
+    need(nv * stride + verts * 4);
+    const uint8_t *base[16] = { copied(bl_g2h(data), nv * stride) };
+    uint32_t strides[16] = { stride };
+    if (base[0]) draw(s, type, count, base, strides, indices ? bl_g2h(indices) : NULL, NULL, indices && index_format == 102);
+    draw_us += plat_us() - t0;
+}
+
+void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
+                      uint32_t stencil)
+{
+    if (!ready || !s->render_target[0]) return;
+    begin(s->render_target[0], s->depth_stencil);
+    if (!in_scene) return;
+    if (!s->depth_stencil) flags &= 1;
+    if (!(flags & 7)) return;
+    int32_t vx = (int32_t)s->viewport[0], vy = (int32_t)s->viewport[1], vr = vx + (int32_t)s->viewport[2], vb = vy + (int32_t)s->viewport[3];
+    if (!count || !rects) clear_rect(vx, vy, vr, vb, flags, color, z, stencil);
+    else
+        for (uint32_t i = 0; i < count; i++) {
+            const int32_t *r = bl_g2h(rects + 16 * i);
+            clear_rect(r[0] > vx ? r[0] : vx, r[1] > vy ? r[1] : vy, r[2] < vr ? r[2] : vr, r[3] < vb ? r[3] : vb, flags, color, z, stencil);
+        }
+}
+
+void gxm_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
+{
+    if (!ready || !surf) return;
+    begin(surf, NULL);
+    if (!in_scene) return;
+    int32_t r[4] = { 0, 0, (int32_t)surf->width, (int32_t)surf->height };
+    if (rect) memcpy(r, bl_g2h(rect), 16);
+    clear_rect(r[0], r[1], r[2], r[3], 1, color, 0, 0);
+}
+
+static const uint32_t smooth[14] = { 0, 3, 3, 0, 0, 2, 2, 0 }, nearest[14] = { 0, 3, 3, 0, 0, 1, 1, 0 };
+
+void gxm_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uint32_t dst_rect, uint32_t filter)
+{
+    if (!ready || !src || !dst || (src->format >= 70 && src->format <= 83)) return;
+    struct obj *o = tex_owner(src);
+    struct gtex *t = o->type == OBJ_TEXTURE ? texture_ready(o) : target_of(src);
+    if (o == src && src->mem && src->dirty && t->mem && t != &white) {  // a plain surface: its pixels, as the target's rows
+        for (uint32_t y = 0; y < src->height; y++)
+            memcpy((uint8_t *)at(t->mem) + y * t->stride, (const uint8_t *)bl_g2h(src->mem) + y * src->pitch, src->width * 4);
+        src->dirty = 0;
+    }
+    int32_t sr[4] = { 0, 0, (int32_t)src->width, (int32_t)src->height }, dr[4] = { 0, 0, (int32_t)dst->width, (int32_t)dst->height };
+    if (src_rect) memcpy(sr, bl_g2h(src_rect), 16);
+    if (dst_rect) memcpy(dr, bl_g2h(dst_rect), 16);
+    begin(dst, NULL);
+    if (!in_scene) return;
+    float w = (float)dst->width, h = (float)dst->height, sw = (float)src->width, sh = (float)src->height;
+    const float q[4] = { 2 * dr[0] / w - 1, 2 * dr[1] / h - 1, 2 * dr[2] / w - 1, 2 * dr[3] / h - 1 };
+    const float uv[4] = { sr[0] / sw, sr[1] / sh, sr[2] / sw, sr[3] / sh };
+    plain_state();
+    viewport(0, 0, w, h, 0, 1);
+    clip(0, 0, (int32_t)scene_w, (int32_t)scene_h);
+    bind_texture(0, t, filter != 1 ? smooth : nearest);
+    quad(blit_ps, opaque, 0, q, uv, 0, NULL);
+}
+
+void gxm_render_read_back(struct obj *rt)
+{
+    if (!ready || !rt || !rt->mem) return;
+    struct gtex *t = target_of(rt);
+    if (!t->mem || t == &white) return;
+    end_scene();
+    sceGxmFinish(ctx);
+    for (uint32_t y = 0; y < rt->height; y++)
+        memcpy((uint8_t *)bl_g2h(rt->mem) + y * rt->pitch, (const uint8_t *)at(t->mem) + y * t->stride, rt->width * 4);
+}
+
+// --- frame --------------------------------------------------------------------------------------------------------
+
+// BL_GXM_SHOT=<n>: every n'th frame the shown picture goes to shot.raw in the user directory (960x544 RGBA).
+static void shot(void)
+{
+    static int every = -1;
+    if (every < 0) every = getenv("BL_GXM_SHOT") ? atoi(getenv("BL_GXM_SHOT")) : 0;
+    if (!every || frame % (uint32_t)every) return;
+    sceGxmFinish(ctx);
+    char path[256];
+    snprintf(path, sizeof path, "%s/shot.raw", plat_user_dir());
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(disp[back].base, 1, SCREEN_W * SCREEN_H * 4, f);
+    fclose(f);
+}
+
+static void to_screen(struct gtex *t, uint32_t w, uint32_t h)
+{
+    end_scene();
+    SceGxmColorSurface cs;
+    GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+                               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
+    GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
+    in_scene = 1, scene_w = SCREEN_W, scene_h = SCREEN_H;
+    clear_rect(0, 0, SCREEN_W, SCREEN_H, 1, 0xFF000000u, 0, 0);
+    if (t && t->mem) {
+        float sx = (float)SCREEN_W / w, sy = (float)SCREEN_H / h, sc = sx < sy ? sx : sy, x = w * sc / SCREEN_W, y = h * sc / SCREEN_H;
+        const float q[4] = { -x, -y, x, y }, uv[4] = { 0, 0, 1, 1 };
+        bind_texture(0, t, smooth);
+        quad(blit_ps, opaque, 1, q, uv, 0, NULL);
+    }
+    SceGxmNotification done = { fence, frame };
+    GXM(sceGxmEndScene(ctx, NULL, &done));
+    in_scene = 0, scene_color = scene_depth = NULL;
+    sceGxmPadHeartbeat(&cs, disp[back].sync);
+    shot();
+    GXM(sceGxmDisplayQueueAddEntry(disp[back ^ 1].sync, disp[back].sync, &disp[back]));
+    back ^= 1;
+    frame++;
+    // The next frame writes the ring segment frame - 3 used.
+    SceGxmNotification old = { fence, frame - 3 };
+    if ((int32_t)(*fence - old.value) < 0) sceGxmFinish(ctx);
+    ring_at = 0;
+    take_out_trash();
+}
+
+void gxm_render_present(struct d3d_state *s)
+{
+    if (!ready) return;
+    extern volatile uint32_t bl_frame_no;
+    bl_frame_no++;
+    struct obj *bb = s->back_buffer;
+    uint64_t t0 = plat_us();
+    static uint64_t swap_us, last;
+    to_screen(bb ? target_of(bb) : NULL, bb ? bb->width : 1, bb ? bb->height : 1);
+    uint64_t now = plat_us();
+    swap_us += now - t0;
+    static unsigned long frames;
+    if (++frames % 60 == 0 && getenv("BL_FRAME_STATS")) {
+        double ms = last ? (now - last) / 60000.0 : 0;
+        last = now;
+        plat_log("[gxm] frame %lu: %.1f ms/frame (%.1f fps), %.0f draws, %.1f scenes; draw %.1f ms, present %.1f ms; %u + %u KiB used: textures %u, buffers %u (%u), targets %u, waiting %u; "
+                 "%lu uploads, %d shaders (%d compiled now)", frames, ms, ms > 0 ? 1000.0 / ms : 0.0, ndraws / 60.0, nscenes / 60.0, draw_us / 60000.0,
+                 swap_us / 60000.0, pool_used[0] >> 10, pool_used[1] >> 10, (unsigned)(tex_bytes >> 10), buf_bytes >> 10, nbufs, rt_bytes >> 10, ntrash, uploads, nshaders, ncompiled);
+        ndraws = nscenes = 0, draw_us = swap_us = 0, uploads = 0;
+    }
+    if (!d3d_render_threaded) pin_frame(hwnd);
+}
+
+void gxm_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int bottom_up, const int32_t src_rect[4],
+                               const int32_t dst_rect[4])
+{
+    (void)src_rect, (void)dst_rect;
+    if (!ready || !pixels || !w || !h) return;
+    struct gtex t;
+    memset(&t, 0, sizeof t);
+    t.w = w, t.h = h, t.rt = 1, t.stride = ALIGN(w, 8) * 4;
+    if (!(t.mem = gpu_alloc(t.stride * h))) return;
+    for (uint32_t y = 0; y < h; y++)
+        memcpy((uint8_t *)at(t.mem) + y * t.stride, (const uint8_t *)pixels + (size_t)(bottom_up ? h - 1 - y : y) * w * 4, w * 4);
+    GXM(sceGxmTextureInitLinearStrided(&t.t, at(t.mem), SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1RGB, w, h, t.stride));
+    to_screen(&t, w, h);
+    gpu_free(t.mem);
+    if (!d3d_render_threaded) pin_frame(hwnd);
+}
+
+void gxm_image_changed(struct obj *s)
+{
+    if (!s) return;
+    s->dirty = 1;
+    struct obj *o = tex_owner(s);
+    if (!ready || o == s || (o->usage & 1) || !(o->pool == 1 || (o->pool == 0 && !(o->usage & 0x200)))) return;
+    if (s->keep_mem && o->gpu && ((struct gtex *)o->gpu)->uploaded) return;
+    texture_ready(o);
+}
+
+void gxm_buffer_changed(struct obj *b)
+{
+    if (!ready || !b || !b->mem || (b->usage & 0x200) || b->pool == 2) return;
+    struct gbuf *g = b->gpu;
+    const uint8_t *src = bl_g2h(b->mem);
+    if (!g) {
+        struct blk *m = gpu_alloc_in(b->size, 1);
+        if (!m) return;  // stays in guest memory: copied for each draw
+        g = b->gpu = calloc(1, sizeof *g);
+        g->mem = m, buf_bytes += b->size, nbufs++;
+        memcpy(at(m), src, b->size);
+    } else {
+        if ((int32_t)(*fence - g->seen) < 0) {
+            struct blk *m = gpu_alloc_in(b->size, 1);
+            if (m) memcpy(at(m), at(g->mem), b->size), gpu_free(g->mem), g->mem = m;
+        }
+        memcpy((uint8_t *)at(g->mem) + b->lock_off, src + b->lock_off, b->lock_len);
+    }
+    extern uint64_t d3d_buffer_bytes;
+    bl_guest_free(b->mem);
+    b->mem = 0, d3d_buffer_bytes -= b->size;
+}
+
+void gxm_render_free(struct obj *o)
+{
+    if (!o->gpu) return;
+    if (o == scene_color || o == scene_depth || (scene_color && tex_owner(scene_color) == o)) end_scene();
+    if (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER) {
+        gpu_free(((struct gbuf *)o->gpu)->mem), buf_bytes -= o->size, nbufs--;
+    } else if (o->type == OBJ_SURFACE || o->type == OBJ_TEXTURE || o->type == OBJ_CUBETEXTURE || o->type == OBJ_VOLUMETEXTURE) {
+        struct gtex *t = o->gpu;
+        if (t->mem && !t->rt) tex_bytes -= t->mem->size, mip_bytes -= t->levels > 1 ? t->mem->size : 0;
+        if (t->rt && t->mem) rt_bytes -= t->mem->size;
+        if (t->depth) rt_bytes -= t->depth->size;
+        gpu_free(t->mem), gpu_free(t->depth);
+    } else {
+        return;
+    }
+    free(o->gpu);
+    o->gpu = NULL;
+}
+void gxm_render_shader_created(struct obj *shader) { (void)shader; }
+void gxm_render_forget(struct obj *o) { (void)o; }
+#endif

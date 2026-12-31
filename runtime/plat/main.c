@@ -15,6 +15,14 @@ uint32_t bl_k32_GetModuleHandleA_c(uint32_t name);
 static _Thread_local uint64_t thread_number;
 static uint64_t next_thread_number = 1;
 
+#include <pthread.h>
+#include <unistd.h>
+static void *ticker(void *arg)
+{
+    for (unsigned i = 1; i <= 300; i++) sleep(1), plat_log("[tick] %u", i);
+    return arg;
+}
+void bl_prof_frame(void);
 int pthread_threadid_np(pthread_t thread, uint64_t *id)
 {
     (void)thread;
@@ -62,6 +70,12 @@ int bl_main(const char *cmdline_in)
     else
         snprintf(cmdline, sizeof cmdline, "%s", BL_DEFAULT_ARGS + 1);
     plat_log("boot: game %s, user %s, command line \"%s\"", plat_game_dir(), plat_user_dir(), cmdline);
+    // BL_TICK=1: a line each second from a thread of its own; BL_START_DELAY=<s>: nothing else until then.
+    if (getenv("BL_TICK")) {
+        pthread_t tick;
+        pthread_create(&tick, NULL, ticker, NULL);
+    }
+    if (getenv("BL_START_DELAY")) sleep((unsigned)atoi(getenv("BL_START_DELAY")));
     bl_vm_init();
     void *cpu = bl_cpu_new(1u << 20);
     bl_win32_init(plat_game_dir(), cmdline);
@@ -78,6 +92,7 @@ int bl_main(const char *cmdline_in)
         return 1;
     }
     uint32_t args[4] = { bl_k32_GetModuleHandleA_c(0), 0, bl_guest_strdup(cmdline), 1 /* SW_SHOWNORMAL */ };
+    bl_prof_frame();  // BL_PROF: from the start, to see a hang before the first frame
     uint32_t ret = bl_call_guest(cpu, launcher_main, BL_CDECL, 0, 4, args);
     plat_log("boot: LauncherMain returned %u", ret);
     return (int)ret;

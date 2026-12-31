@@ -14,6 +14,13 @@ if [ "$TARGET" = linux32 ]; then
     AR="llvm-ar"
     TRIPLE="i686-pc-linux-gnu"; LLC_FLAGS="-mcpu=pentium4"
     PFLAGS="-DBL_LINUX32=1 -g -I$HERE/third_party/khronos"
+elif [ "$TARGET" = linux64 ]; then
+    # x86_64 stand for gdb debugging: same guest IR, host-only change (no -m32;
+    # Arch here has no multilib, so i686 libc/crt are unavailable).
+    CC="clang"
+    AR="llvm-ar"
+    TRIPLE="x86_64-unknown-linux-gnu"; LLC_FLAGS=""
+    PFLAGS="-DBL_LINUX32=1 -g -I$HERE/third_party/khronos"
 else
     CC="$VITASDK/bin/arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -marm"
     AR="$VITASDK/bin/arm-vita-eabi-ar"
@@ -29,25 +36,24 @@ python3 -I "$REF/tools/gen_com.py" "$HERE/runtime/d3d9/com.def" com.llasm com_ge
 
 CFLAGS="-include bl_compat.h -std=gnu2x -O2 -Wall -Wno-unused-function -Wno-unknown-pragmas -fno-strict-aliasing $PFLAGS -I. -I$HERE/runtime -I$HERE/runtime/d3d9 -I$HERE/runtime/plat -I$SUPPORT"
 PLAT=plat/plat_vita.c
-[ "$TARGET" = linux32 ] && PLAT=plat/plat_linux32.c
+case "$TARGET" in linux32|linux64) PLAT=plat/plat_linux32.c ;; esac
+# One compiler per core; xargs fails if any of them does.
+export CC CFLAGS HERE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
-    case "$f" in /*|com_gen.c) src="$f" ;; *) src="$HERE/runtime/$f" ;; esac
-    $CC $CFLAGS -c "$src" -o "obj/$(basename "$f" .c).o"
-done
+    case "$f" in /*|com_gen.c) echo "$f" ;; *) echo "$HERE/runtime/$f" ;; esac
+done | xargs -P "${JOBS:-4}" -I{} sh -c '$CC $CFLAGS -c "$1" -o "obj/$(basename "$1" .c).o"' sh {}
 
 rm -rf sr-src && mkdir sr-src && cp "$SUPPORT"/llasm_*.c sr-src/
 patch -s -d sr-src -p1 < "$REF/tools/sr-x87-flags.patch"
-for f in sr-src/llasm_*.c; do
-    $CC $CFLAGS -w -c "$f" -o "obj/sr_$(basename "$f" .c).o"
-done
+ls sr-src/llasm_*.c | xargs -P "${JOBS:-4}" -I{} sh -c '$CC $CFLAGS -w -c "$1" -o "obj/sr_$(basename "$1" .c).o"' sh {}
 
 cp "$HERE"/runtime/llasm/*.llasm .
-for f in *.llasm; do
-    b="${f%.llasm}"
-    "$HERE/build/tools/llasm" -O -I "$SUPPORT" -I "$HERE/runtime/llasm" "$f" -o "$b.ll" 2>&1 | grep -v '^Replacing datasegment' || true
+export SUPPORT TRIPLE LLC_FLAGS
+ls *.llasm | xargs -P "${JOBS:-4}" -I{} sh -ec '
+    b="${1%.llasm}"
+    "$HERE/build/tools/llasm" -O -I "$SUPPORT" -I "$HERE/runtime/llasm" "$1" -o "$b.ll" 2>&1 | grep -v "^Replacing datasegment" || true
     opt -O2 -mtriple="$TRIPLE" "$b.ll" -o "$b.bc"
-    llc -O2 -mtriple="$TRIPLE" $LLC_FLAGS -filetype=obj "$b.bc" -o "obj/llasm_$b.o"
-done
+    llc -O2 -mtriple="$TRIPLE" $LLC_FLAGS -filetype=obj "$b.bc" -o "obj/llasm_$b.o"' sh {}
 
 rm -f libbl_runtime.a
 $AR rcs libbl_runtime.a obj/*.o

@@ -14,6 +14,9 @@ SRC="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 NAME="$2"
 OUT="$HERE/build/$NAME"
 LLVM="${LLVM:-/usr/bin}"
+# non-interactive shells (cron/background) don't source ~/.bashrc: fall back to the
+# prebuilt LLVM symlinks in ~/.local/bin when /usr/bin doesn't have them.
+[ -x "$LLVM/llvm-objdump" ] || LLVM="$HOME/.local/bin"
 VITASDK="${VITASDK:-$HOME/vitasdk}"
 export LLVM
 # TARGET=vita (default): ARMv7 objects <name>.o; TARGET=linux32: i686 objects <name>.x86.o
@@ -21,6 +24,8 @@ export LLVM
 TARGET="${TARGET:-vita}"
 if [ "$TARGET" = linux32 ]; then
     TRIPLE="i686-pc-linux-gnu"; CPU_FLAGS="-mcpu=pentium4"; SUF=".x86"
+elif [ "$TARGET" = linux64 ]; then
+    TRIPLE="x86_64-unknown-linux-gnu"; CPU_FLAGS=""; SUF=".x64"
 else
     TRIPLE="armv7a-none-eabihf"; CPU_FLAGS="-mcpu=cortex-a9 -mattr=+neon,+vfp3,-thumb-mode -float-abi=hard"; SUF=""
 fi
@@ -102,9 +107,17 @@ PARTS=${PARTS:-$JOBS}
 if [ "$(stat -c %s "$NAME.ll")" -gt 125829120 ]; then JOBS=${LLC_JOBS:-2}; PARTS=${PARTS_BIG:-12}; fi
 rm -f "$NAME".part*
 "$LLVM/llvm-split" -j "$PARTS" -o "$NAME.part" "$NAME.ll"
-# The console: -Os (smaller code is faster on the A9's 32 KB I-cache and leaves RAM).
+# The console: smaller code is faster on the A9's 32 KB I-cache and leaves RAM.
+# LLVM 23 dropped `opt -Os`; the documented equivalent is -O2 with the optsize
+# attribute on every function (measured -14% text on zlib1).
 OPT_LEVEL=${OPT_LEVEL:--O2}
-[ "$TARGET" = vita ] && OPT_LEVEL=${OPT_LEVEL_VITA:--Os}
+if [ "$TARGET" = vita ]; then
+    OPT_LEVEL=${OPT_LEVEL_VITA:--O2}
+    if ! grep -q 'optsize {$' "$NAME.ll"; then
+        sed '/^define /s/[ ]*{[ ]*$/ optsize {/' "$NAME.ll" > "$NAME.ll.tmp" &&
+            mv "$NAME.ll.tmp" "$NAME.ll"
+    fi
+fi
 export LLVM TRIPLE CPU_FLAGS OPT_LEVEL
 ls "$NAME".part* | xargs -P "$JOBS" -I{} sh -c '
     "$LLVM/opt" $OPT_LEVEL -mtriple="$TRIPLE" "$1" -o "$1.bc" &&
@@ -117,11 +130,11 @@ ls "$NAME".part* | xargs -P "$JOBS" -I{} sh -c '
   cat global_aliases*.sci 2>/dev/null | grep -v ',recmp_' | sed -n 's/^loc_[0-9A-Fa-f]*,\([A-Za-z_][A-Za-z0-9_]*\).*/\1\nc_\1/p'; } > keep-global.txt
 "$LLVM/llvm-objcopy" --wildcard --keep-global-symbols=keep-global.txt "$NAME$SUF.o"
 rm -f "$NAME".part*
-if [ "$TARGET" = linux32 ]; then
-    CC_EXP="clang -m32 -std=gnu2x"
-else
-    CC_EXP="$VITASDK/bin/arm-vita-eabi-gcc -std=gnu2x -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -marm"
-fi
+case "$TARGET" in
+    linux32) CC_EXP="clang -m32 -std=gnu2x" ;;
+    linux64) CC_EXP="clang -std=gnu2x" ;;
+    *)       CC_EXP="$VITASDK/bin/arm-vita-eabi-gcc -std=gnu2x -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -marm" ;;
+esac
 $CC_EXP -O2 -Wall -I"$HERE/runtime" -I"$REF/third_party/SR/SR/llasm-support" \
     -c "${NAME}_exports.c" -o "${NAME}_exports$SUF.o"
 echo "PROGRESS 100 $OUT/$NAME$SUF.o"

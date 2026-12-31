@@ -14,6 +14,14 @@ bl_registry.c
 bl_seh.c
 bl_shaderapi.c
 bl_special.c
+bl_native.c
+bl_prof.c
+bl_sendtable.c
+bl_dsp.c
+bl_hud.c
+bl_studio.c
+bl_precache.c
+bl_mp3.c
 bl_subtitle.c
 bl_thread.c
 bl_user32.c
@@ -32,6 +40,9 @@ d3d9/dsound.c
 d3d9/d3d9_glsl.c
 d3d9/d3d9_cg.c
 d3d9/d3d9_render_gl.c
+d3d9/d3d9_render_sel.c
+d3d9/d3d9_render_mt.c
+d3d9/d3d9_render_gxm.c
 plat/main.c
 plat/input.c
 plat/stubs.c

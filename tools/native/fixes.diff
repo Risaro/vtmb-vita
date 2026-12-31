@@ -1,0 +1,22 @@
+--- a/src/dlls/util.cpp
++++ b/src/dlls/util.cpp
+@@ -57,10 +57,17 @@
+ const char *__cdecl sub_101d3730(const char *pszFormat, ...);
+ void sub_101cf3c0(CModelEntX *pEntity, const Vector *pMins, const Vector *pMaxs, int bNotify);
+ 
++#include "string_t.h"
++string_t sub_1042bff0(const char *psz);	// the game's string pool
++
++// vtmb-vita: the original kept pszValue itself. An item's model name is in a buffer that is freed later: the name
++// became whatever was there next, in the baselines (la_chantry_1 did not load) and in saves.
+ inline int AllocPooledString(const char *pszValue)
+ {
+-	if (pszValue && *pszValue)
+-		return (int)pszValue;
++	if (pszValue && *pszValue) {
++		string_t s = sub_1042bff0(pszValue);
++		return *(int *)&s;
++	}
+ 	return 0;
+ }
+ 

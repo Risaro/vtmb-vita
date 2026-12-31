@@ -21,6 +21,7 @@
 #include <psp2/power.h>
 #include <psp2/touch.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -30,13 +31,41 @@
 
 #include "plat.h"
 #include "plat_input.h"
+#include "bl_vm.h"
+#include "llasm_cpu.h"
 
 int bl_main(const char *cmdline);
+
+// vitasdk has only signal(), no sigcontext: dump the guest _cpu and the guest stack
+// around esp (the system dump gives the native PC; the truncated .dmp has no stack).
+static void plat_crash_handler(int sig)
+{
+    _cpu *cpu = bl_thread_cpu;
+    plat_log("[crash] sig %d", sig);
+    if (cpu) {
+        plat_log("[crash] eax %08x ecx %08x edx %08x ebx %08x",
+                 cpu->_eax, cpu->_ecx, cpu->_edx, cpu->_ebx);
+        plat_log("[crash] esp %08x ebp %08x esi %08x edi %08x eflags %08x st_top %u",
+                 cpu->_esp, cpu->_ebp, cpu->_esi, cpu->_edi, cpu->_eflags, cpu->_st_top);
+        uintptr_t sp = cpu->_esp;
+        if (sp >= (uintptr_t)cpu->stack_bottom && sp < (uintptr_t)cpu->stack_top) {
+            for (int i = 0; i < 24; i++)
+                plat_log("[crash] sp+%02x %08x", i * 4, ((const uint32_t *)sp)[i]);
+        } else {
+            plat_log("[crash] esp outside the guest stack [%p,%p)",
+                     cpu->stack_bottom, cpu->stack_top);
+        }
+    } else {
+        plat_log("[crash] no cpu on this thread");
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
 
 // RAM: the executable (~100 MB), newlib's heap for the runtime and vitaGL's own small
 // allocations, then the guest heap as memory blocks sized to what is free (keeping
 // RESERVE_MB for thread stacks and vitaGL's RAM pool), then vitaGL, created after it.
-int _newlib_heap_size_user = 16 * 1024 * 1024;  // peak use on hardware: 6 MB
+int _newlib_heap_size_user = 22 * 1024 * 1024;  // sp_theatre uses 14 MB with vitaGL; 16 ran out with GXM
 unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
 #define RESERVE_MB 40  // stacks + vitaGL's RAM pool (textures spill there once CDRAM is full)
 #define PHYCONT_KEEP_MB 4
@@ -85,7 +114,12 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
         }
     }
     for (; size >= (16u << 20); size -= 4u << 20) {
-        SceUID b = sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
+        // 1 MB alignment lets the kernel map it with large pages, which the A9's small TLB needs. BL_HEAP_ALIGN=0: off.
+        SceKernelAllocMemBlockOpt opt = { .size = sizeof opt, .attr = 4 /* has alignment */, .alignment = 1u << 20 };
+        const char *al = getenv("BL_HEAP_ALIGN");
+        SceUID b = al && !atoi(al) ? -1 : sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, &opt);
+        if (b >= 0) plat_log("[mem] heap block aligned to 1 MB");
+        if (b < 0) b = sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
         if (b < 0) continue;
         void *p = NULL;
         sceKernelGetMemBlockBase(b, &p);
@@ -223,6 +257,19 @@ void plat_gl_swap(void)
     upload_scratch = 0, upload_oom = 0;
 }
 
+// vglMemFree walks every block of the pools (in uncached memory): with a map loaded the calls for two
+// lightmap uploads a frame took ~26 ms. Measured again after 2 MB of uploads or when what is left looks tight.
+static uint32_t gpu_free_est, gpu_since;
+static uint32_t gpu_free_bytes(void);
+static uint32_t gpu_free_about(uint32_t bytes)
+{
+    if (!gpu_free_est || gpu_since + bytes > (2u << 20) || gpu_free_est < gpu_since + bytes + (8u << 20)) {
+        gpu_free_est = gpu_free_bytes(), gpu_since = 0;
+    }
+    gpu_since += bytes;
+    return gpu_free_est - (gpu_since < gpu_free_est ? gpu_since : gpu_free_est);
+}
+
 static uint32_t gpu_free_bytes(void)
 {
     return (uint32_t)(vglMemFree(VGL_MEM_VRAM) + vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_PHYCONT));
@@ -233,14 +280,14 @@ int plat_gl_upload_guard(uint32_t bytes, int compressed)
     if (upload_oom) return 0;
     uint32_t need = bytes + UPLOAD_MIN_FREE;
     int scratch_full = compressed && upload_scratch + bytes > UPLOAD_FLUSH_BYTES;
-    if (scratch_full || gpu_free_bytes() < need + (compressed ? bytes : 0)) {
+    if (scratch_full || gpu_free_about(bytes) < need + (compressed ? bytes : 0)) {
         for (int i = 0; i < UPLOAD_FLUSH_SWAPS; i++) vglSwapBuffers(GL_FALSE);
-        upload_scratch = 0;
+        upload_scratch = 0, gpu_free_est = 0;
         if (++upload_flushes <= 8 || upload_flushes % 100 == 0)
             plat_log("[gl] upload flush #%lu (%s): GPU pools free %u MB", upload_flushes,
                      scratch_full ? "scratch" : "low memory", gpu_free_bytes() >> 20);
     }
-    if (gpu_free_bytes() < need + (compressed ? bytes : 0)) {
+    if (gpu_free_about(0) < need + (compressed ? bytes : 0)) {
         if (++upload_skips <= 16 || upload_skips % 100 == 0) {
             plat_log("[gl] out of GPU memory: skipped a %u KB level (#%lu), free %u KB", bytes >> 10, upload_skips,
                      gpu_free_bytes() >> 10);
@@ -399,6 +446,7 @@ int main(int argc, char **argv)
     }
     plat_log("vtmb-vita starting (%s)", title[0] ? title : "?");
     read_config();
+    signal(SIGSEGV, plat_crash_handler);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 
@@ -411,3 +459,7 @@ int main(int argc, char **argv)
 // pthreads-embedded's default stack for threads created without a size (vitasdk's newlib
 // asks for it): 1 MB.
 unsigned int _pthread_stack_default_user = 1 * 1024 * 1024;
+
+// vita-elf-create puts about 4 KB of its own after the read-only segment, and fails ("segment 1 overlaps") when that happens to
+// end just below a 64 KB boundary. If a link stops there, change this size.
+__attribute__((used)) static const char link_room[8192] = "room";

@@ -1,5 +1,7 @@
 #!/bin/sh
-# Build SRW (llasm output, with the reference project's patches) and llasm on Linux into build/tools.
+# Build SRW (llasm output, with the reference project's patches), llasm and llasm-ix
+# (llasm + tools/llasm-inline-x87-flags.diff, for recompile_module.sh INLINE_FLOAT=1)
+# on Linux into build/tools.
 set -e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 REF="$HERE/reference/Bloodlines-MacOS-Metal"
@@ -28,4 +30,13 @@ cd ..
 clang++ -o SRW srw-obj/*.o
 
 "$LDC2" -O2 "$SR/llasm/llasm.d" --of=llasm --od=llasm-obj
-echo "built: $OUT/SRW $OUT/llasm"
+
+# llasm-ix: same llasm with the inline-x87 C0-C3 fix (store the current condition
+# code instead of 0 on non-compare instructions), so -inline-float keeps flags like
+# the hardware does. recompile_module.sh INLINE_FLOAT=1 picks it up.
+rm -rf llasm-ix-src llasm-ix-obj
+cp -R "$SR/llasm" llasm-ix-src
+patch -s llasm-ix-src/llasm.d < "$HERE/tools/llasm-inline-x87-flags.diff"
+"$LDC2" -O2 llasm-ix-src/llasm.d --of=llasm-ix --od=llasm-ix-obj
+
+echo "built: $OUT/SRW $OUT/llasm $OUT/llasm-ix"

@@ -53,6 +53,17 @@ funcv bl_engine_ShowConsole $
 funcv bl_engine_ClientCmd $
 funcv bl_engine_CacheAlloc $
 funcv bl_engine_CacheFree $
+funcv bl_engine_PackEntity $
+funcv bl_engine_Mix16 $
+funcv bl_engine_VGuiPaint $
+funcv bl_studio_DrawModel $
+funcv bl_engine_PrecacheModel $
+funcv bl_mssmp3_Synth $
+funcv bl_mssmp3_Fetch $
+funcv bl_mssmp3_Decode $
+funcv bl_mssmp3_Close $
+funcv bl_mssmp3_Seek $
+funcv bl_vaudio_CloseStream $
 funcv bl_engine_CacheCheck $
 funcv bl_engine_CacheFlush $
 funcv bl_GameUI_FrameVisible $

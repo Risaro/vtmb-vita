@@ -1,0 +1,673 @@
+// Drawing on another core. The game's thread writes its draws to a ring: the state changed since the last command and
+// a copy of the vertices and indices that live in guest memory (dynamic buffers, "UP" draws). The render thread runs
+// the backend (be_*, d3d9_render_sel.c) on its own copy of the state.
+//
+// Only draws, clears, copies between render targets and the present are queued. Whatever reads or frees guest
+// memory (texture and buffer uploads, reading back, freeing an object) waits for the queue to empty and runs on the
+// render thread while the game's thread waits. BL_RENDER_THREAD=0: no thread, everything in place.
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "bl_prof.h"
+#include "bl_vm.h"
+#include "d3d9_objects.h"
+#include "d3d9_render_mt.h"
+#include "plat.h"
+#include "plat_input.h"
+#ifdef BL_VITA
+#include <psp2/kernel/threadmgr.h>
+#endif
+
+static void mark_end(uint32_t *was) { bl_prof_mark(*was); }
+#define MARK(id) __attribute__((cleanup(mark_end), unused)) uint32_t was_ = bl_prof_mark(id)
+
+void bl_crash_thread_init(void);
+
+const struct d3d_draw_data *d3d_draw_data;
+int d3d_render_threaded, d3d_no_upload;
+
+#define RING (1u << 20)
+#define MAX_DATA (RING / 4)
+
+enum op { OP_PAD, OP_STATE, OP_DRAW, OP_DRAW_UP, OP_CLEAR, OP_STRETCH, OP_PRESENT, OP_CALL, OP_IMAGE };
+struct cmd { uint32_t size; uint32_t op; };
+struct cmd_draw {
+    struct cmd h;
+    uint32_t type, min_index, nverts, start, count, index_format, stride;
+    int32_t base_vertex;
+    int indexed;
+    uint32_t data, indices;  // offsets into the ring, 0 none
+    uint32_t streams;        // which have copied vertices
+    int64_t at[16];          // ring offset of vertex 0: may lie before the copy
+};
+struct cmd_misc {
+    struct cmd h;
+    uint32_t count, flags, color, stencil, filter, has[2];
+    float z;
+    struct obj *src, *dst;
+    uint32_t rects;  // ring offset
+};
+struct cmd_image { struct cmd h; struct obj *tex; uint32_t mem; };
+struct cmd_call { struct cmd h; void (*fn)(void *); void *arg; };
+
+static uint8_t *ring;
+static _Atomic uint32_t head, tail;  // bytes written and done, ever
+static _Atomic int worker_asleep, game_waits;
+static _Atomic uint32_t presented;
+static uint32_t presents, window_;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t work = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
+static pthread_t game_thread;
+static struct d3d_state mine;  // the render thread's copy
+extern struct d3d_state st;
+static unsigned long nsync, nqueued;
+// Why the game waited, since the last statistics line: calls and microseconds.
+enum { W_DRAW, W_IMAGE, W_BUFFER, W_FREE, W_FREE_IDLE, W_STRETCH, W_FRAME, W_OTHER, W_N };
+static struct { unsigned long n, us; } waits[W_N];
+static const char *const wait_name[W_N] = { "draw", "image", "buffer", "free", "free-idle", "stretch", "frame", "other" };
+static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (unsigned long)(plat_us() - from); }
+
+// --- render thread ------------------------------------------------------------------------
+
+static void run(struct cmd *c)
+{
+    struct cmd_draw *d = (struct cmd_draw *)c;
+    struct cmd_misc *m = (struct cmd_misc *)c;
+    switch (c->op) {
+    case OP_STATE:
+        for (uint8_t *p = (uint8_t *)(c + 1), *e = (uint8_t *)c + c->size; p + 8 <= e;) {
+            uint32_t off = ((uint32_t *)p)[0], n = ((uint32_t *)p)[1];
+            if (!n) break;
+            memcpy((uint8_t *)&mine + off, p + 8, n);
+            p += 8 + ((n + 7) & ~7u);
+        }
+        break;
+    case OP_DRAW: {
+        struct d3d_draw_data dd;
+        for (int i = 0; i < 16; i++) dd.stream[i] = d->streams >> i & 1 ? (const uint8_t *)((intptr_t)ring + (intptr_t)d->at[i]) : NULL;
+        dd.indices = d->indices ? ring + d->indices : NULL;
+        d3d_draw_data = &dd, d3d_no_upload = 1;
+        be_draw(&mine, d->type, d->base_vertex, d->min_index, d->nverts, d->start, d->count, d->indexed, 0, 0);
+        d3d_draw_data = NULL, d3d_no_upload = 0;
+        break;
+    }
+    case OP_DRAW_UP:
+        d3d_no_upload = 1;
+        be_draw_up(&mine, d->type, d->min_index, d->nverts, d->count, d->indices ? bl_h2g(ring + d->indices) : 0,
+                   d->index_format, bl_h2g(ring + d->data), d->stride);
+        d3d_no_upload = 0;
+        break;
+    case OP_CLEAR:
+        be_clear(&mine, m->count, m->count ? bl_h2g(ring + m->rects) : 0, m->flags, m->color, m->z, m->stencil);
+        break;
+    case OP_STRETCH:
+        be_stretch(m->src, m->has[0] ? bl_h2g(ring + m->rects) : 0, m->dst, m->has[1] ? bl_h2g(ring + m->rects + 16) : 0, m->filter);
+        break;
+    case OP_PRESENT:
+        be_present(&mine);
+        atomic_fetch_add(&presented, 1);
+        break;
+    case OP_IMAGE: {
+        // Stand-ins for the texture and its level, holding the pixels: the game may be locking the real ones by now.
+        struct cmd_image *q = (struct cmd_image *)c;
+        struct obj tex = *q->tex, level = *q->tex->subs[0], *one = &level;
+        tex.subs = &one, level.owner = &tex, level.mem = q->mem, level.keep_mem = 0;
+        be_image_changed(&level);
+        if (level.mem) d3d_image_drop(&level);  // not sent: no GPU memory
+        break;
+    }
+    case OP_CALL:
+        ((struct cmd_call *)c)->fn(((struct cmd_call *)c)->arg);
+        break;
+    }
+}
+
+// The process is leaving: the render thread stops between two commands, before the exit handlers free what it uses.
+static _Atomic int quitting, stopped;
+static void stop_at_exit(void)
+{
+    if (pthread_equal(pthread_self(), game_thread)) {
+        atomic_store(&quitting, 1);
+        pthread_mutex_lock(&lock);
+        pthread_cond_signal(&work);
+        pthread_mutex_unlock(&lock);
+        for (int i = 0; i < 500 && !atomic_load(&stopped); i++) usleep(1000);
+    }
+}
+
+static void *render_main(void *arg)
+{
+    (void)arg;
+#ifdef BL_VITA
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+#endif
+    bl_crash_thread_init();
+    for (;;) {
+        if (atomic_load(&quitting)) {
+            atomic_store(&stopped, 1);
+            return NULL;
+        }
+        uint32_t t = atomic_load(&tail);
+        if (t == atomic_load(&head)) {
+            pthread_mutex_lock(&lock);
+            atomic_store(&worker_asleep, 1);
+            while (t == atomic_load(&head) && !atomic_load(&quitting)) pthread_cond_wait(&work, &lock);
+            atomic_store(&worker_asleep, 0);
+            pthread_mutex_unlock(&lock);
+            continue;
+        }
+        struct cmd *c = (struct cmd *)(ring + t % RING);
+        uint32_t n = c->size;
+        run(c);
+        atomic_store(&tail, t + n);
+        if (atomic_load(&game_waits)) {
+            pthread_mutex_lock(&lock);
+            pthread_cond_signal(&done);
+            pthread_mutex_unlock(&lock);
+        }
+    }
+    return NULL;
+}
+
+// --- the game's side -----------------------------------------------------------------------
+
+static void kick(void)
+{
+    if (!atomic_load(&worker_asleep)) return;
+    pthread_mutex_lock(&lock);
+    pthread_cond_signal(&work);
+    pthread_mutex_unlock(&lock);
+}
+
+#define WAIT_WHILE(cond) do { \
+        if (cond) { \
+            kick(); \
+            pthread_mutex_lock(&lock); \
+            atomic_store(&game_waits, 1); \
+            while (cond) pthread_cond_wait(&done, &lock); \
+            atomic_store(&game_waits, 0); \
+            pthread_mutex_unlock(&lock); \
+        } \
+    } while (0)
+
+static void drain(void) { WAIT_WHILE(atomic_load(&tail) != atomic_load(&head)); }
+
+// Room for a command of n bytes (a multiple of 16), all of it in one piece.
+static void *room(uint32_t n)
+{
+    uint32_t h = atomic_load(&head), left = RING - h % RING;
+    if (left < n) {
+        WAIT_WHILE(h + left - atomic_load(&tail) > RING);
+        struct cmd *pad = (struct cmd *)(ring + h % RING);
+        pad->size = left, pad->op = OP_PAD;
+        atomic_store(&head, h += left);
+    }
+    WAIT_WHILE(h + n - atomic_load(&tail) > RING);
+    return ring + h % RING;
+}
+
+// The interface's commands, kept to be drawn again in the next frame without running the code that paints it.
+static struct { uint8_t *mem; uint32_t n, cap; int on, good; } tape;
+
+static void keep_command(const struct cmd *c)
+{
+    if (c->op == OP_CALL || c->op == OP_IMAGE || c->op == OP_PRESENT) {  // something had to be uploaded: not a frame to repeat
+        tape.good = 0;
+        return;
+    }
+    if (tape.n + c->size + 16 > tape.cap) {
+        tape.cap = (tape.n + c->size + 16) * 2;
+        tape.mem = realloc(tape.mem, tape.cap);
+        if (!tape.mem) bl_fatal("no memory for the interface's commands");
+    }
+    uint32_t *at = (uint32_t *)(tape.mem + tape.n);
+    at[0] = (uint32_t)((const uint8_t *)c - ring), at[1] = at[2] = at[3] = 0;
+    memcpy(at + 4, c, c->size);
+    tape.n += 16 + c->size;
+}
+
+static void post(void *cmd, uint32_t op, uint32_t n)
+{
+    ((struct cmd *)cmd)->size = n, ((struct cmd *)cmd)->op = op;
+    if (tape.on) keep_command(cmd);
+    atomic_fetch_add(&head, n);
+    kick();
+}
+#define ALIGN(n) (((uint32_t)(n) + 15) & ~15u)
+
+static int on_game_thread(void) { return pthread_equal(pthread_self(), game_thread); }
+
+static int why_of(void (*fn)(void *));
+// Runs fn on the render thread after everything queued, and waits for it.
+static void call(void (*fn)(void *), void *arg)
+{
+    if (!d3d_render_threaded) {
+        fn(arg);
+        return;
+    }
+    struct cmd_call *c = room(ALIGN(sizeof *c));
+    c->fn = fn, c->arg = arg;
+    post(c, OP_CALL, ALIGN(sizeof *c));
+    nsync++;
+    uint64_t from = plat_us();
+    drain();
+    waited(why_of(fn), from);
+}
+
+#define TOUCHES 192
+static struct { uint32_t off, n; } touched[TOUCHES];
+static int ntouched, touched_all = 1;
+
+void d3d_touch(const void *p, uint32_t bytes)
+{
+    uint32_t off = (uint32_t)((const uint8_t *)p - (const uint8_t *)&st);
+    if (touched_all || !bytes) return;
+    if (ntouched && off <= touched[ntouched - 1].off + touched[ntouched - 1].n && off >= touched[ntouched - 1].off) {
+        uint32_t end = off + bytes - touched[ntouched - 1].off;
+        if (end > touched[ntouched - 1].n) touched[ntouched - 1].n = end;
+        return;
+    }
+    for (int i = 0; i < ntouched; i++)
+        if (touched[i].off == off && touched[i].n >= bytes) return;
+    if (ntouched == TOUCHES) {
+        touched_all = 1;
+        return;
+    }
+    touched[ntouched].off = off, touched[ntouched++].n = bytes;
+}
+
+static void send_state(void)
+{
+    if (touched_all) touched[0].off = 0, touched[0].n = sizeof st, ntouched = 1;
+    if (!ntouched) return;
+    uint32_t n = sizeof(struct cmd) + 8;
+    for (int i = 0; i < ntouched; i++) n += 8 + ((touched[i].n + 7) & ~7u);
+    n = ALIGN(n);
+    uint8_t *c = room(n), *p = c + sizeof(struct cmd);
+    for (int i = 0; i < ntouched; i++) {
+        ((uint32_t *)p)[0] = touched[i].off, ((uint32_t *)p)[1] = touched[i].n;
+        memcpy(p + 8, (const uint8_t *)&st + touched[i].off, touched[i].n);
+        p += 8 + ((touched[i].n + 7) & ~7u);
+    }
+    if (p + 8 <= c + n) ((uint32_t *)p)[0] = ((uint32_t *)p)[1] = 0;
+    post(c, OP_STATE, n);
+    ntouched = 0, touched_all = 0;
+}
+
+void d3d_tape_begin(void)
+{
+    if (!d3d_render_threaded) return;
+    tape.n = 0, tape.on = tape.good = 1;
+    touched_all = 1;  // the commands start from a whole state: they are repeated after another one
+}
+
+void d3d_tape_end(void) { tape.on = 0; }
+
+// Draws what was kept; 0: there is nothing that can be repeated.
+int d3d_tape_play(void)
+{
+    if (!d3d_render_threaded || !tape.good || !tape.n) return 0;
+    for (uint32_t i = 0; i < tape.n;) {
+        const uint32_t *at = (const uint32_t *)(tape.mem + i);
+        const struct cmd *k = (const struct cmd *)(at + 4);
+        uint32_t n = k->size, op = k->op;
+        uint8_t *c = room(n);
+        memcpy(c, k, n);
+        int32_t moved = (int32_t)((uint32_t)(c - ring) - at[0]);
+        if (op == OP_DRAW || op == OP_DRAW_UP) {
+            struct cmd_draw *d = (struct cmd_draw *)c;
+            if (op == OP_DRAW_UP) d->data += (uint32_t)moved;
+            if (d->indices) d->indices += (uint32_t)moved;
+            if (op == OP_DRAW)
+                for (int s = 0; s < 16; s++)
+                    if (d->streams >> s & 1) d->at[s] += moved;
+        } else if (op == OP_CLEAR || op == OP_STRETCH) {
+            ((struct cmd_misc *)c)->rects += (uint32_t)moved;
+        }
+        post(c, op, n);
+        i += 16 + n;
+    }
+    touched_all = 1;  // the game's state, not the interface's, for what comes next
+    return 1;
+}
+
+static uint32_t prim_verts(uint32_t type, uint32_t count)
+{
+    return type == 1 ? count : type == 2 ? 2 * count : type == 3 ? count + 1 : type == 5 || type == 6 ? count + 2 : 3 * count;
+}
+
+// A bound texture still has to be uploaded.
+static int textures_pending(void)
+{
+    for (int i = 0; i < 16; i++) {
+        struct obj *t = st.texture[i];
+        if (!t || t->clean || (t->usage & 1)) continue;
+        if (!t->gpu) return 1;
+        if (t->stuck && presents - t->stuck < 30) continue;  // tried lately: waiting for each draw would not help
+        for (uint32_t k = 0; k < t->nsubs; k++)
+            if (t->subs[k] && t->subs[k]->dirty) return 1;
+        t->clean = 1;
+    }
+    return 0;
+}
+
+// After a draw that waited: textures it still could not send whole are left alone for a while (or until they change).
+static void note_stuck(void)
+{
+    for (int i = 0; i < 16; i++) {
+        struct obj *t = st.texture[i];
+        if (!t || (t->usage & 1)) continue;
+        t->stuck = 0;
+        for (uint32_t k = 0; k < t->nsubs; k++)
+            if (t->subs[k] && t->subs[k]->dirty) t->stuck = presents ? presents : 1;
+    }
+}
+
+struct draw_args { uint32_t a[10]; int32_t base; int up; };
+static void draw_now(void *arg)
+{
+    struct draw_args *d = arg;
+    if (d->up) be_draw_up(&mine, d->a[0], d->a[1], d->a[2], d->a[3], d->a[4], d->a[5], d->a[6], d->a[7]);
+    else be_draw(&mine, d->a[0], d->base, d->a[1], d->a[2], d->a[3], d->a[4], (int)d->a[5], 0, 0);
+}
+
+void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,
+                     uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
+{
+    MARK(PROF_DRAW);
+    if (!d3d_render_threaded) {
+        be_draw(s, type, base_vertex, min_index, nverts, start, count, indexed, unused0, unused1);
+        return;
+    }
+    if (!count) return;
+    send_state();
+    uint32_t verts = prim_verts(type, count), n = ALIGN(sizeof(struct cmd_draw));
+    uint32_t first = indexed ? min_index : 0, nv = indexed ? nverts : verts, copy[16][2], streams = 0, isize = 0, ioff = 0;
+    int now = textures_pending() || (indexed && !nverts) || (indexed && !s->indices);
+    for (int i = 0; i < 16 && !now; i++) {
+        struct obj *b = s->stream[i];
+        if (!b || !b->mem) continue;
+        int64_t from = (int64_t)s->stream_offset[i] + ((int64_t)base_vertex + first) * s->stream_stride[i];
+        int64_t len = s->stream_stride[i] ? (int64_t)nv * s->stream_stride[i] : 64;
+        if (from < 0 || from >= b->size) {
+            now = 1;
+            break;
+        }
+        if (from + len > b->size) len = b->size - from;
+        copy[i][0] = (uint32_t)from, copy[i][1] = (uint32_t)len, streams |= 1u << i, n += ALIGN(len);
+    }
+    if (!now && indexed && s->indices->mem) {
+        uint32_t w = s->indices->format == 102 ? 4 : 2;
+        ioff = start * w, isize = verts * w;
+        if ((uint64_t)ioff + isize > s->indices->size) now = 1;
+        n += ALIGN(isize);
+    }
+    if (now || n > MAX_DATA) {
+        struct draw_args d = { { type, min_index, nverts, start, count, (uint32_t)indexed }, base_vertex, 0 };
+        call(draw_now, &d);
+        note_stuck();
+        return;
+    }
+    struct cmd_draw *c = room(n);
+    uint8_t *p = (uint8_t *)c + ALIGN(sizeof *c);
+    c->type = type, c->base_vertex = base_vertex, c->min_index = min_index, c->nverts = nverts, c->start = start;
+    c->count = count, c->indexed = indexed, c->streams = streams, c->indices = 0;
+    for (int i = 0; i < 16; i++) {
+        if (!(streams >> i & 1)) continue;
+        memcpy(p, (const uint8_t *)bl_g2h(s->stream[i]->mem) + copy[i][0], copy[i][1]);
+        c->at[i] = (int64_t)(p - ring) - (int64_t)first * s->stream_stride[i];
+        p += ALIGN(copy[i][1]);
+    }
+    if (isize) memcpy(p, (const uint8_t *)bl_g2h(s->indices->mem) + ioff, isize), c->indices = (uint32_t)(p - ring);
+    post(c, OP_DRAW, n);
+    nqueued++;
+}
+
+void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
+                        uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
+{
+    MARK(PROF_DRAW_UP);
+    if (!d3d_render_threaded) {
+        be_draw_up(s, type, min_index, nverts, count, indices, index_format, data, stride);
+        return;
+    }
+    if (!count) return;
+    send_state();
+    uint32_t verts = prim_verts(type, count), nv = indices ? min_index + nverts : verts;
+    uint32_t vsize = nv * stride, isize = indices ? verts * (index_format == 102 ? 4 : 2) : 0;
+    uint32_t n = ALIGN(sizeof(struct cmd_draw)) + ALIGN(vsize) + ALIGN(isize);
+    if (textures_pending() || n > MAX_DATA || (indices && !nverts)) {
+        struct draw_args d = { { type, min_index, nverts, count, indices, index_format, data, stride }, 0, 1 };
+        call(draw_now, &d);
+        note_stuck();
+        return;
+    }
+    struct cmd_draw *c = room(n);
+    uint8_t *p = (uint8_t *)c + ALIGN(sizeof *c);
+    c->type = type, c->min_index = min_index, c->nverts = nverts, c->count = count, c->index_format = index_format;
+    c->stride = stride, c->indices = 0;
+    memcpy(p, bl_g2h(data), vsize), c->data = (uint32_t)(p - ring), p += ALIGN(vsize);
+    if (isize) memcpy(p, bl_g2h(indices), isize), c->indices = (uint32_t)(p - ring);
+    post(c, OP_DRAW_UP, n);
+    nqueued++;
+}
+
+void d3d_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
+                      uint32_t stencil)
+{
+    MARK(PROF_CLEAR);
+    if (!d3d_render_threaded) {
+        be_clear(s, count, rects, flags, color, z, stencil);
+        return;
+    }
+    send_state();
+    if (!rects || count > 1024) count = 0;
+    uint32_t n = ALIGN(sizeof(struct cmd_misc)) + 16 * count;
+    struct cmd_misc *c = room(n);
+    c->count = count, c->flags = flags, c->color = color, c->z = z, c->stencil = stencil;
+    c->rects = (uint32_t)((uint8_t *)c - ring) + ALIGN(sizeof *c);
+    if (count) memcpy(ring + c->rects, bl_g2h(rects), 16 * count);
+    post(c, OP_CLEAR, n);
+}
+
+struct stretch_args { struct obj *src, *dst; uint32_t sr, dr, filter; };
+static void stretch_now(void *arg)
+{
+    struct stretch_args *a = arg;
+    be_stretch(a->src, a->sr, a->dst, a->dr, a->filter);
+}
+
+static int on_gpu(struct obj *o)
+{
+    return o && ((o->owner && (o->owner->usage & 1)) || (o->usage & 1) || o == st.back_buffer);
+}
+
+void d3d_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uint32_t dst_rect, uint32_t filter)
+{
+    MARK(PROF_STRETCH);
+    if (!d3d_render_threaded || !on_gpu(src) || !on_gpu(dst)) {
+        struct stretch_args a = { src, dst, src_rect, dst_rect, filter };
+        call(stretch_now, &a);
+        return;
+    }
+    uint32_t n = ALIGN(sizeof(struct cmd_misc)) + 32;
+    struct cmd_misc *c = room(n);
+    c->src = src, c->dst = dst, c->filter = filter, c->has[0] = src_rect != 0, c->has[1] = dst_rect != 0;
+    c->rects = (uint32_t)((uint8_t *)c - ring) + ALIGN(sizeof *c);
+    if (src_rect) memcpy(ring + c->rects, bl_g2h(src_rect), 16);
+    if (dst_rect) memcpy(ring + c->rects + 16, bl_g2h(dst_rect), 16);
+    post(c, OP_STRETCH, n);
+}
+
+// The engine's own clock readings of its frame (_Host_RunFrame, 20B42E60): where the game thread's time goes.
+// Present happens inside "screen", so the last three phases are the frame before.
+extern double loc_20B42E60[] __attribute__((weak));
+static void phases(void)
+{
+    static const char *name[] = { "wait+input", NULL, "server", "client", "screen", "sound1", "sound", "sound2", "tail" };
+    static double sum[9];
+    static unsigned n;
+    if (!loc_20B42E60) return;
+    const double *t = loc_20B42E60;
+    double at[10] = { t[0], t[0], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9] };
+    static double old[10];
+    if (old[0] && t[0] > old[0]) {
+        sum[0] += t[2] - t[0], sum[2] += t[3] - t[2], sum[3] += t[4] - t[3];
+        sum[4] += at[5] - old[4];  // written after Present: the frame before
+        for (int i = 5; i < 9; i++) sum[i] += at[i + 1] - at[i];
+        n++;
+    }
+    memcpy(old, at, sizeof old);
+    if (n < 300) return;
+    char line[256];
+    int k = 0;
+    for (int i = 0; i < 9; i++)
+        if (name[i]) k += snprintf(line + k, sizeof line - (size_t)k, " %s %.1f", name[i], sum[i] * 1000 / n);
+    plat_log("[phase] ms:%s", line);
+    memset(sum, 0, sizeof sum), n = 0;
+}
+
+void d3d_render_present(struct d3d_state *s)
+{
+    MARK(PROF_PRESENT);
+    bl_prof_frame();
+    if (!d3d_render_threaded) {
+        be_present(s);
+        return;
+    }
+    send_state();
+    struct cmd *c = room(16);
+    post(c, OP_PRESENT, 16);
+    presents++;
+    uint64_t from = plat_us();
+    WAIT_WHILE(presents - atomic_load(&presented) > 1);  // at most one frame behind
+    waited(W_FRAME, from);
+    pin_frame(window_);
+    static int stats = -1;
+    if (stats < 0) stats = getenv("BL_FRAME_STATS") != NULL;
+    if (stats) phases();
+    if (stats && presents % 600 == 0) {
+        plat_log("[mt] per frame: %.1f draws queued, %.1f waits for the render thread", nqueued / 600.0, nsync / 600.0);
+        char line[320];
+        int at = 0;
+        for (int i = 0; i < W_N; i++)
+            at += snprintf(line + at, sizeof line - (size_t)at, " %s %.1f/%.2f", wait_name[i], waits[i].n / 600.0, waits[i].us / 600000.0);
+        plat_log("[mt] waits per frame, count/ms:%s", line);
+        memset(waits, 0, sizeof waits);
+        nqueued = nsync = 0;
+    }
+}
+
+// --- waiting calls ----------------------------------------------------------------------------
+
+static void init_now(void *w) { be_init((uint32_t)(uintptr_t)w); }
+static void size_now(void *a) { be_resize(((uint32_t *)a)[0], ((uint32_t *)a)[1]); }
+static void windowed_now(void *a) { be_windowed(*(int *)a); }
+static void fill_now(void *a) { uint32_t *u = ((void **)a)[1]; be_color_fill(((void **)a)[0], u[0], u[1]); }
+static void read_now(void *o) { be_read_back(o); }
+static void image_now(void *o) { be_image_changed(o); }
+static void buffer_now(void *o) { be_buffer_changed(o); }
+static void free_now(void *o) { be_free(o); }
+
+static int why_of(void (*fn)(void *))
+{
+    return fn == draw_now ? W_DRAW : fn == image_now ? W_IMAGE : fn == buffer_now ? W_BUFFER : fn == free_now ? W_FREE
+           : fn == stretch_now ? W_STRETCH : W_OTHER;
+}
+
+void d3d_render_init(uint32_t window)
+{
+    window_ = window;
+    if (!ring) {
+        const char *e = getenv("BL_RENDER_THREAD");
+        game_thread = pthread_self();
+        uint32_t g = 0;
+        if ((!e || atoi(e)) && be_threads()) g = bl_guest_malloc(RING + 64);
+        if (g) {
+            ring = bl_g2h((g + 63) & ~63u);
+            pthread_t t;
+            pthread_attr_t a;
+            pthread_attr_init(&a);
+            pthread_attr_setstacksize(&a, 2u << 20);
+            if (!pthread_create(&t, &a, render_main, NULL)) d3d_render_threaded = 1;
+            pthread_attr_destroy(&a);
+        }
+        plat_log("[mt] drawing on %s", d3d_render_threaded ? "its own thread" : "the game's thread");
+    }
+    call(init_now, (void *)(uintptr_t)window);
+    // After the driver has registered its own handlers: they run in reverse, and the thread must stop before them.
+    static int once;
+    if (d3d_render_threaded && !once++) atexit(stop_at_exit);
+}
+
+void d3d_render_resize(uint32_t width, uint32_t height) { uint32_t a[2] = { width, height }; call(size_now, a); }
+void d3d_render_windowed(int windowed) { call(windowed_now, &windowed); }
+
+void d3d_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
+{
+    uint32_t u[2] = { rect, color };
+    void *a[2] = { surf, u };
+    call(fill_now, a);
+}
+
+struct pixels_args { const void *p; uint32_t w, h; int up; const int32_t *s, *d; };
+static void pixels_now(void *arg) { struct pixels_args *a = arg; be_present_pixels(a->p, a->w, a->h, a->up, a->s, a->d); }
+
+void d3d_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int bottom_up, const int32_t src_rect[4],
+                               const int32_t dst_rect[4])
+{
+    struct pixels_args a = { pixels, w, h, bottom_up, src_rect, dst_rect };
+    call(pixels_now, &a);
+    if (d3d_render_threaded) pin_frame(window_);
+}
+
+void d3d_render_read_back(struct obj *rt) { call(read_now, rt); }
+
+void d3d_image_changed(struct obj *s)
+{
+    MARK(PROF_IMAGE);
+    if (!s) return;
+    struct obj *o = s->owner;
+    if (o) o->stuck = 0, o->clean = 0;
+    // As gl_image_changed: what is not uploaded at once is only marked, and a draw that needs it waits for it.
+    int later = !o || (o->type != OBJ_TEXTURE && o->type != OBJ_CUBETEXTURE) || (o->usage & 1) ||
+                !(o->pool == 1 || (o->pool == 0 && !(o->usage & 0x200))) || (s->keep_mem && o->gpu);
+    if (d3d_render_threaded && (later || !on_game_thread())) {
+        s->dirty = 1;
+        if (o) o->clean = 0;  // again: another thread may have looked in between
+        return;
+    }
+    // The only level of a texture that was drawn before (small pictures the game writes every frame): the pixels go along
+    // with the command, nobody waits.
+    if (d3d_render_threaded && o->type == OBJ_TEXTURE && o->nsubs == 1 && o->gpu && s->mem && !s->keep_mem) {
+        struct cmd_image *c = room(ALIGN(sizeof *c));
+        c->tex = o, c->mem = s->mem;
+        s->mem = 0, s->dirty = 0;
+        post(c, OP_IMAGE, ALIGN(sizeof *c));
+        return;
+    }
+    call(image_now, s);
+}
+
+void d3d_buffer_changed(struct obj *b)
+{
+    MARK(PROF_BUFFER);
+    if (d3d_render_threaded && (!b || !b->mem || (b->usage & 0x200) || b->pool == 2 || !on_game_thread())) return;
+    call(buffer_now, b);
+}
+
+void d3d_render_free(struct obj *o)
+{
+    if (o->type >= OBJ_DINPUT) return;
+    tape.good = 0;  // it may name this object
+    if (o->gpu) call(free_now, o);
+    else if (d3d_render_threaded && on_game_thread()) {  // a queued draw may still name it
+        uint64_t from = plat_us();
+        drain();
+        waited(W_FREE_IDLE, from);
+    }
+}

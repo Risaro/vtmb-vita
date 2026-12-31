@@ -15,6 +15,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef BL_VITA
+#include <psp2/rtc.h>
+#endif
 
 #include "bl_cocoa.h"
 #include "bl_win32.h"
@@ -618,6 +621,21 @@ static int find_next(struct find *f, uint32_t data)
     int all = !strcmp(f->pattern, "*.*") || !strcmp(f->pattern, "*");  // "*.*" also matches names without a dot
     while ((de = readdir(f->dir))) {
         if (!all && !bl_wild_match(f->pattern, de->d_name)) continue;
+#ifdef BL_VITA
+        // The directory entry has it all; a stat by path per file made listing the game's folders most of a map load.
+        memset(G(data), 0, 320);
+        const SceIoStat *ds = &de->d_stat;
+        time_t tc = 0, ta = 0, tm = 0;
+        sceRtcGetTime_t(&ds->st_ctime, &tc), sceRtcGetTime_t(&ds->st_atime, &ta), sceRtcGetTime_t(&ds->st_mtime, &tm);
+        U32(data) = SCE_S_ISDIR(ds->st_mode) ? 0x10 : 0x80;  // DIRECTORY / NORMAL
+        put_filetime(data + 4, unix_to_filetime(tc, 0));
+        put_filetime(data + 12, unix_to_filetime(ta, 0));
+        put_filetime(data + 20, unix_to_filetime(tm, 0));
+        U32(data + 28) = (uint32_t)((uint64_t)ds->st_size >> 32);
+        U32(data + 32) = (uint32_t)ds->st_size;
+        put_str(data + 44, 260, de->d_name);
+        return 1;
+#else
         char path[2048];
         struct stat st;
         snprintf(path, sizeof path, "%s/%s", f->dir_path, de->d_name);
@@ -631,6 +649,7 @@ static int find_next(struct find *f, uint32_t data)
         U32(data + 32) = (uint32_t)st.st_size;
         put_str(data + 44, 260, de->d_name);
         return 1;
+#endif
     }
     return 0;
 }
@@ -666,7 +685,19 @@ uint32_t bl_k32_FindFirstFileA_c(uint32_t name, uint32_t data)
         return BL_INVALID_HANDLE;
     }
     snprintf(f->dir_path, sizeof f->dir_path, "%s", host);
-    if (!find_next(f, data)) {
+    int found = find_next(f, data);
+    // Miles looks for its codecs (mssmp3.asi) in the game's root; some installs only have them in Bin, and
+    // without them the first MP3 calls a null function.
+    if (!found && !strcasecmp(f->pattern, "*.asi")) {
+        snprintf(f->dir_path, sizeof f->dir_path, "%.1000s/Bin", host);
+        DIR *bin = opendir(f->dir_path);
+        if (bin) {
+            closedir(f->dir);
+            f->dir = bin;
+            found = find_next(f, data);
+        }
+    }
+    if (!found) {
         closedir(f->dir);
         free(f);
         bl_set_last_error(BL_ERROR_FILE_NOT_FOUND);

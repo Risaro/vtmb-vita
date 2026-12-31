@@ -159,6 +159,26 @@ void bl_guest_heap_usage(uint32_t *used, uint32_t *total)
     *total = (uint32_t)t;
 }
 
+// One line per arena: how much of the slow CDRAM one (grow) is in use.
+void bl_heap_arenas_log(void)
+{
+    pthread_mutex_lock(&heap_lock);
+    for (int i = 0; i < narenas; i++) {
+        struct mallinfo mi = mspace_mallinfo(arenas[i].ms);
+        plat_log("[heap] arena %d%s: %u of %u KiB in use", i, i == grow_arena ? " (grow)" : i == small_arena ? " (small)" : "",
+                 (unsigned)(mi.uordblks >> 10), (unsigned)((arenas[i].end - arenas[i].base) >> 10));
+    }
+    pthread_mutex_unlock(&heap_lock);
+}
+
+int bl_heap_arena(int i, uint32_t *base, uint32_t *size)
+{
+    if (i < 0 || i >= narenas) return -1;
+    *base = bl_h2g(arenas[i].base);
+    *size = (uint32_t)(arenas[i].end - arenas[i].base);
+    return 0;
+}
+
 void bl_guest_heap_stats(uint32_t *live, uint32_t *peak, uint32_t *bump)
 {
     uint32_t total;

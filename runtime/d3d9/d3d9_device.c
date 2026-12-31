@@ -22,7 +22,9 @@ uint32_t d3d_create_state_block(uint32_t out);
 uint32_t d3d_guest(void);
 void d3d_fill_caps(uint32_t caps);
 
+#include "d3d9_render_mt.h"
 struct d3d_state st;
+#define TOUCH(f) d3d_touch(&(f), sizeof(f))
 static struct obj *device, *swapchain;
 
 uint32_t d3d_device_guest(void) { return device->guest; }
@@ -31,9 +33,12 @@ uint32_t d3d_viewport_word(int i) { return st.viewport[i]; }
 static void hold(struct obj **slot, uint32_t guest)
 {
     struct obj *o = obj_of(guest);
+    if (*slot == o) return;
     if (o) obj_addref(o);
-    if (*slot) obj_release(*slot);
+    struct obj *was = *slot;
     *slot = o;
+    d3d_touch(slot, sizeof *slot);
+    if (was) obj_release(was);
 }
 
 static void give(uint32_t out, struct obj *o)
@@ -74,6 +79,7 @@ static void make_back_buffers(void)
     st.viewport[0] = 0, st.viewport[1] = 0, st.viewport[2] = st.pp[0], st.viewport[3] = st.pp[1];
     st.viewport[4] = f2u(0.0f), st.viewport[5] = f2u(1.0f);
     st.scissor[0] = 0, st.scissor[1] = 0, st.scissor[2] = st.pp[0], st.scissor[3] = st.pp[1];
+    TOUCH(st);
     d3d_render_resize(st.pp[0], st.pp[1]);
     d3d_render_windowed(st.pp[8] != 0);
 }
@@ -184,7 +190,7 @@ uint32_t bl_IDirect3DDevice9_SetDialogBoxMode_c(DEV, uint32_t on) { UNUSED, (voi
 uint32_t bl_IDirect3DDevice9_SetGammaRamp_c(DEV, uint32_t chain, uint32_t flags, uint32_t ramp)
 {
     UNUSED, (void)chain, (void)flags;
-    memcpy(st.gamma, bl_g2h(ramp), sizeof st.gamma);
+    memcpy(st.gamma, bl_g2h(ramp), sizeof st.gamma), TOUCH(st.gamma);
     return 0;
 }
 
@@ -312,6 +318,7 @@ uint32_t bl_IDirect3DDevice9_SetRenderTarget_c(DEV, uint32_t i, uint32_t surf)
         st.viewport[0] = 0, st.viewport[1] = 0, st.viewport[2] = s->width, st.viewport[3] = s->height;
         st.viewport[4] = f2u(0.0f), st.viewport[5] = f2u(1.0f);
         st.scissor[0] = 0, st.scissor[1] = 0, st.scissor[2] = s->width, st.scissor[3] = s->height;
+        TOUCH(st.viewport), TOUCH(st.scissor);
     }
     return D3D_OK;
 }
@@ -356,7 +363,7 @@ uint32_t bl_IDirect3DDevice9_SetTransform_c(DEV, uint32_t state, uint32_t m)
 {
     UNUSED;
     uint32_t *t = transform(state);
-    if (t) memcpy(t, bl_g2h(m), 64);
+    if (t) memcpy(t, bl_g2h(m), 64), d3d_touch(t, 64);
     return D3D_OK;
 }
 
@@ -381,14 +388,14 @@ uint32_t bl_IDirect3DDevice9_MultiplyTransform_c(DEV, uint32_t state, uint32_t m
             r[4 * i + j] = 0;
             for (int k = 0; k < 4; k++) r[4 * i + j] += b[4 * i + k] * a[4 * k + j];  // D3D: M * current
         }
-    memcpy(t, r, 64);
+    memcpy(t, r, 64), d3d_touch(t, 64);
     return D3D_OK;
 }
 
 uint32_t bl_IDirect3DDevice9_SetViewport_c(DEV, uint32_t vp)
 {
     UNUSED;
-    memcpy(st.viewport, bl_g2h(vp), 24);
+    memcpy(st.viewport, bl_g2h(vp), 24), TOUCH(st.viewport);
     static int trace = -1;
     if (trace < 0) trace = getenv("BL_D3D_TRACE") != NULL;
     if (trace)
@@ -436,7 +443,7 @@ uint32_t bl_IDirect3DDevice9_GetClipPlane_c(DEV, uint32_t i, uint32_t p)
     return D3D_OK;
 }
 
-uint32_t bl_IDirect3DDevice9_SetRenderState_c(DEV, uint32_t s, uint32_t v) { UNUSED; if (s < 256) st.rs[s] = v; return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetRenderState_c(DEV, uint32_t s, uint32_t v) { UNUSED; if (s < 256 && st.rs[s] != v) st.rs[s] = v, TOUCH(st.rs[s]); return D3D_OK; }
 
 uint32_t bl_IDirect3DDevice9_GetRenderState_c(DEV, uint32_t s, uint32_t v)
 {
@@ -486,7 +493,7 @@ uint32_t bl_IDirect3DDevice9_GetTextureStageState_c(DEV, uint32_t stage, uint32_
 uint32_t bl_IDirect3DDevice9_SetTextureStageState_c(DEV, uint32_t stage, uint32_t type, uint32_t v)
 {
     UNUSED;
-    if (stage < 8 && type < 33) st.tss[stage][type] = v;
+    if (stage < 8 && type < 33 && st.tss[stage][type] != v) st.tss[stage][type] = v, TOUCH(st.tss[stage][type]);
     return D3D_OK;
 }
 
@@ -502,7 +509,7 @@ uint32_t bl_IDirect3DDevice9_SetSamplerState_c(DEV, uint32_t s, uint32_t type, u
 {
     UNUSED;
     int i = sampler_index(s);
-    if (i >= 0 && type < 14) st.ss[i][type] = v;
+    if (i >= 0 && type < 14 && st.ss[i][type] != v) st.ss[i][type] = v, TOUCH(st.ss[i][type]);
     return D3D_OK;
 }
 
@@ -511,7 +518,7 @@ uint32_t bl_IDirect3DDevice9_SetPaletteEntries_c(DEV, uint32_t n, uint32_t e) { 
 uint32_t bl_IDirect3DDevice9_GetPaletteEntries_c(DEV, uint32_t n, uint32_t e) { UNUSED, (void)n, (void)e; return D3DERR_INVALIDCALL; }
 uint32_t bl_IDirect3DDevice9_SetCurrentTexturePalette_c(DEV, uint32_t n) { UNUSED, (void)n; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetCurrentTexturePalette_c(DEV, uint32_t n) { UNUSED; G32(n) = 0; return D3D_OK; }
-uint32_t bl_IDirect3DDevice9_SetScissorRect_c(DEV, uint32_t r) { UNUSED; memcpy(st.scissor, bl_g2h(r), 16); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetScissorRect_c(DEV, uint32_t r) { UNUSED; memcpy(st.scissor, bl_g2h(r), 16), TOUCH(st.scissor); return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetScissorRect_c(DEV, uint32_t r) { UNUSED; memcpy(bl_g2h(r), st.scissor, 16); return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_SetSoftwareVertexProcessing_c(DEV, uint32_t on) { UNUSED, (void)on; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetSoftwareVertexProcessing_c(DEV) { UNUSED; return 0; }
@@ -540,6 +547,7 @@ uint32_t bl_IDirect3DDevice9_DrawPrimitiveUP_c(DEV, uint32_t type, uint32_t coun
     UNUSED;
     hold(&st.stream[0], 0);
     st.stream_offset[0] = 0, st.stream_stride[0] = 0;
+    TOUCH(st.stream_offset[0]), TOUCH(st.stream_stride[0]);
     d3d_render_draw_up(&st, type, 0, 0, count, 0, 0, data, stride);
     return D3D_OK;
 }
@@ -550,6 +558,7 @@ uint32_t bl_IDirect3DDevice9_DrawIndexedPrimitiveUP_c(DEV, uint32_t type, uint32
     UNUSED;
     hold(&st.stream[0], 0);
     st.stream_offset[0] = 0, st.stream_stride[0] = 0;
+    TOUCH(st.stream_offset[0]), TOUCH(st.stream_stride[0]);
     hold(&st.indices, 0);
     d3d_render_draw_up(&st, type, min, nverts, count, indices, ifmt, data, stride);
     return D3D_OK;
@@ -564,13 +573,13 @@ uint32_t bl_IDirect3DDevice9_ProcessVertices_c(DEV, uint32_t src, uint32_t dst, 
 }
 
 uint32_t bl_IDirect3DDevice9_CreateVertexDeclaration_c(DEV, uint32_t e, uint32_t out) { UNUSED; return d3d_create_vertex_declaration(e, out); }
-uint32_t bl_IDirect3DDevice9_SetVertexDeclaration_c(DEV, uint32_t d) { UNUSED; hold(&st.vdecl, d); if (d) st.fvf = 0; return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetVertexDeclaration_c(DEV, uint32_t d) { UNUSED; hold(&st.vdecl, d); if (d) st.fvf = 0, TOUCH(st.fvf); return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetVertexDeclaration_c(DEV, uint32_t out) { UNUSED; give(out, st.vdecl); return D3D_OK; }
 
 uint32_t bl_IDirect3DDevice9_SetFVF_c(DEV, uint32_t fvf)
 {
     UNUSED;
-    st.fvf = fvf;
+    st.fvf = fvf, TOUCH(st.fvf);
     if (fvf) hold(&st.vdecl, 0);
     return D3D_OK;
 }
@@ -585,7 +594,7 @@ static uint32_t consts(void *bank, uint32_t nregs, uint32_t regsize, uint32_t st
 {
     if (start > nregs || count > nregs - start) return D3DERR_INVALIDCALL;  // no wrap past 4 GB
     char *b = (char *)bank + start * regsize;
-    if (set) memcpy(b, bl_g2h(data), count * regsize);
+    if (set) memcpy(b, bl_g2h(data), count * regsize), d3d_touch(b, count * regsize);
     else memcpy(bl_g2h(data), b, count * regsize);
     return D3D_OK;
 }
@@ -602,8 +611,8 @@ uint32_t bl_IDirect3DDevice9_SetStreamSource_c(DEV, uint32_t i, uint32_t vb, uin
     UNUSED;
     if (i >= 16) return D3DERR_INVALIDCALL;
     hold(&st.stream[i], vb);
-    st.stream_offset[i] = offset;
-    st.stream_stride[i] = stride;
+    if (st.stream_offset[i] != offset) st.stream_offset[i] = offset, TOUCH(st.stream_offset[i]);
+    if (st.stream_stride[i] != stride) st.stream_stride[i] = stride, TOUCH(st.stream_stride[i]);
     return D3D_OK;
 }
 
