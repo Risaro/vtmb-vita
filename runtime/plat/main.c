@@ -7,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "bl_vm.h"
 #include "bl_win32.h"
 #include "plat.h"
 
@@ -31,13 +32,6 @@ int pthread_threadid_np(pthread_t thread, uint64_t *id)
     *id = thread_number;
     return 0;
 }
-
-// The console: a 102 MB hunk (the model cache crashes on maps like sm_hub_1 below that) (the engine takes 200 MB by default).
-#ifdef BL_VITA
-#define BL_DEFAULT_ARGS " -heapsize 24576"
-#else
-#define BL_DEFAULT_ARGS " "
-#endif
 
 uint32_t bl_reg_get_dword(const char *path, const char *name, uint32_t def);
 void bl_reg_set_dword(const char *path, const char *name, uint32_t value);
@@ -72,6 +66,14 @@ static void video_option(char *cmd, size_t cap, const char *name, const char *en
 int bl_main(const char *cmdline_in)
 {
     seed_video_mode();
+    bl_vm_init();
+    // With models outside the level hunk, compact GXM heaps can return
+    // 4 MiB to the shared allocator. Explicit launch arguments still win.
+#ifdef BL_VITA
+    const char *defaults = bl_heap_compact() ? " -heapsize 20480" : " -heapsize 24576";
+#else
+    const char *defaults = " ";
+#endif
     char cmdline[512];
     char up[1024];
     struct stat st;
@@ -81,9 +83,9 @@ int bl_main(const char *cmdline_in)
     if (cmdline_in && *cmdline_in)
         snprintf(cmdline, sizeof cmdline, "%s", cmdline_in);
     else if (stat(up, &st) == 0 && S_ISDIR(st.st_mode))
-        snprintf(cmdline, sizeof cmdline, "-game %s" BL_DEFAULT_ARGS, mod);
+        snprintf(cmdline, sizeof cmdline, "-game %s%s", mod, defaults);
     else
-        snprintf(cmdline, sizeof cmdline, "%s", BL_DEFAULT_ARGS + 1);
+        snprintf(cmdline, sizeof cmdline, "%s", defaults + 1);
     video_option(cmdline, sizeof cmdline, "r_dynamic", "BL_DYNAMIC_LIGHTS", '1');
     video_option(cmdline, sizeof cmdline, "cl_v_shadows", "BL_SHADOW_LEVEL", '3');
     plat_log("boot: game %s, user %s, command line \"%s\"", plat_game_dir(), plat_user_dir(), cmdline);
@@ -93,7 +95,6 @@ int bl_main(const char *cmdline_in)
         pthread_create(&tick, NULL, ticker, NULL);
     }
     if (getenv("BL_START_DELAY")) sleep((unsigned)atoi(getenv("BL_START_DELAY")));
-    bl_vm_init();
     void *cpu = bl_cpu_new(1u << 20);
     bl_win32_init(plat_game_dir(), cmdline);
     bl_loader_init();

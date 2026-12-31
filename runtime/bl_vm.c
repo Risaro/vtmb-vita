@@ -20,6 +20,8 @@ uint32_t X86_InterruptFlag;  // used by llasm_pushx.c (pushfd/popfd)
 #define MAX_ARENAS 32
 static struct { uint8_t *base, *end; mspace ms; } arenas[MAX_ARENAS];
 static int narenas;
+static int compact_heap;
+int bl_heap_compact(void) { return compact_heap; }
 #define HDR 16
 #define MAGIC 0xB10C4EA9u
 
@@ -106,7 +108,11 @@ void bl_vm_init(void)
     // BL_SMALL_MB: small allocations get an arena of their own. Mixed with the big ones
     // (models, the hunk, textures' RAM copies) they leave the big blocks' holes peppered,
     // and a 3 MB model no longer fits with 20 MB free in a thousand pieces.
-    uint32_t small_mb = BL_SMALL_MB_DEFAULT;
+    // A compact GXM heap needs room for level transitions while the
+    // previous scene is still live. Leave larger GameOS heaps unchanged.
+    const char *gxm = getenv("BL_GXM");
+    compact_heap = gxm && atoi(gxm) && total >= (256u << 20) && total < (280u << 20);
+    uint32_t small_mb = compact_heap ? 34 : BL_SMALL_MB_DEFAULT;
     const char *se = getenv("BL_SMALL_MB");
     if (se) {
         unsigned long value = strtoul(se, NULL, 10);
@@ -122,7 +128,7 @@ void bl_vm_init(void)
     // remains available to ordinary requests after cold cache entries are
     // reclaimed. Carve this from an existing block, never from GPU memory.
     const char *le = getenv("BL_LARGE_MB");
-    unsigned long large_mb = le ? strtoul(le, NULL, 10) : 0;
+    unsigned long large_mb = le ? strtoul(le, NULL, 10) : compact_heap ? 9 : 0;
     if (large_mb > 8 && large_mb <= 64 && narenas < MAX_ARENAS &&
         (size_t)(arenas[0].end - arenas[0].base) > ((large_mb + 64u) << 20)) {
         arenas[narenas].base = arenas[0].end - (large_mb << 20);
@@ -135,6 +141,8 @@ void bl_vm_init(void)
         if (!arenas[i].ms) bl_fatal("could not set up guest heap block %d", i);
     }
     plat_log("[heap] %d blocks, %u MiB", narenas, total >> 20);
+    if (compact_heap) plat_log("[heap] compact GXM, small %u MiB, large %lu MiB",
+                               small_arena >= 0 ? small_mb : 0, large_arena >= 0 ? large_mb : 0ul);
 #ifdef BL_GAMEOS
     if (plat_gameos_active)
         plat_log("[gameos] guest RAM %u MiB, grow %u MiB in %s",

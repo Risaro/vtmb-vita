@@ -63,11 +63,11 @@ static void scratch_test(void)
     assert(n < (budget >> 20) - (cold_requests && !deny_cold ? 0 : 39));
     // Every ordinary arena is full. Large assets still fit without any
     // eviction or loan from the arena for growing allocations.
-    uint32_t base, length;
+    uint32_t base, length, reserve = (bl_heap_compact() ? 9u : 10u) << 20;
     int i = 0;
-    while (bl_heap_arena(i, &base, &length) == 0 && length != (10u << 20)) i++;
-    assert(length == (10u << 20));
-    uint32_t asset = bl_guest_malloc(9u << 20);
+    while (bl_heap_arena(i, &base, &length) == 0 && length != reserve) i++;
+    assert(length == reserve);
+    uint32_t asset = bl_guest_malloc(9300669);
     assert(asset >= base && asset - base < length);
     bl_guest_free(asset);
     while (n) bl_scratch_free(blocks[--n]);
@@ -97,12 +97,21 @@ int main(int argc, char **argv)
     assert(argc == 2);
     int large = !strcmp(argv[1], "large");
     deny_cold = !strcmp(argv[1], "denied");
-    assert(large || deny_cold || !strcmp(argv[1], "small"));
+    int stock = !strcmp(argv[1], "stock");
+    int compact = stock || !strcmp(argv[1], "compact");
+    assert(large || deny_cold || compact || !strcmp(argv[1], "small"));
     budget = large ? sizeof ram : 240u << 20;
     unsetenv("BL_HEAP_MB");
     setenv("BL_GROW_MB", "40", 1);
-    setenv("BL_SMALL_MB", "40", 1);
-    setenv("BL_LARGE_MB", "10", 1);
+    setenv("BL_GXM", "1", 1);
+    if (compact) {
+        budget = (stock ? 221u : 233u) << 20;
+        unsetenv("BL_SMALL_MB");
+        unsetenv("BL_LARGE_MB");
+    } else {
+        setenv("BL_SMALL_MB", "40", 1);
+        setenv("BL_LARGE_MB", "10", 1);
+    }
     assert(bl_g2h(bl_h2g(si)) == si && bl_g2h(bl_h2g(ms)) == ms);
     bl_k32_GetSystemInfo_c(bl_h2g(si));
     bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));
@@ -116,6 +125,11 @@ int main(int argc, char **argv)
     }
     bl_vm_init();
     assert(cold_requests == !large);
+    assert(bl_heap_compact() == compact);
+    if (compact) {
+        uint32_t base, size;
+        assert(!bl_heap_arena(2, &base, &size) && size == (34u << 20));
+    }
     scratch_test();
     uint32_t used, total;
     bl_guest_heap_usage(&used, &total);
