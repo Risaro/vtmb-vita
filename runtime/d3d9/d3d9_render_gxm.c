@@ -21,6 +21,7 @@
 
 #include "bl_vm.h"
 #include "bl_mspace.h"
+#include "bl_texture_detail.h"
 #include "bl_frame_times.h"
 #include "d3d9_cg.h"
 #include "d3d9_objects.h"
@@ -525,11 +526,26 @@ static void list_kinds(void)
         b->bytes = 0;
     }
 }
-static uint32_t tex_room(void)
+static uint32_t tex_room(const struct obj *o)
 {
     uint32_t max = (uint32_t)tex_max(), left = pool_size[0] + pool_size[1] - pool_used[0] - pool_used[1];
-    uint32_t room = mip_bytes > (14u << 20) || left < (8u << 20) ? 16 : mip_bytes > (10u << 20) || left < (12u << 20) ? 32
-                    : mip_bytes > (6u << 20) ? 64 : max;
+    // Keep room for the geometry and single-level lightmaps. Spend only a
+    // fraction of larger GameOS pools on more detail, with a separate ceiling
+    // for faces. BL_GXM_TEX_MAX remains an explicit hard cap.
+    const uint32_t mb = 1u << 20;
+    uint32_t extra = pool_size[0] > 64 * mb ? (pool_size[0] - 64 * mb) / 2 : 0;
+    uint32_t room = mip_bytes > 13 * mb + extra || left < 8 * mb ? 16
+                  : mip_bytes > 9 * mb + extra || left < 12 * mb ? 32
+                  : mip_bytes > 5 * mb + extra / 2 ? 64 : max;
+    if (o->detail && left >= 6 * mb && mip_bytes < 16 * mb + extra && !(o->usage & 1)) {
+        uint32_t want = o->detail == BL_DETAIL_FACE ? (extra >= 12 * mb ? 512 : 256)
+                      : o->detail == BL_DETAIL_MODEL ? (mip_bytes < 10 * mb + extra ? 128 : 64)
+                      : o->width >= 8 * o->height || o->height >= 8 * o->width ? 1024
+                      : o->width >= 4 * o->height || o->height >= 4 * o->width ? 512
+                      : extra ? 256 : 128;
+        if (room < want) room = want;
+        if (!getenv("BL_GXM_TEX_MAX") && want > max) max = want;
+    }
     return room < max ? room : max;
 }
 
@@ -539,8 +555,12 @@ static struct gtex *texture_ready(struct obj *o)
     if (!t->levels) {
         t->w = o->width, t->h = o->height, t->levels = (int)(o->levels ? o->levels : 1);
         t->rt = (o->usage & 1) != 0, t->cube = o->type == OBJ_CUBETEXTURE;
-        if (tex_max() > 0 && !t->rt)
-            while (t->skip + 1 < t->levels && ((t->w >> t->skip) > tex_room() || (t->h >> t->skip) > tex_room())) t->skip++;
+        if (tex_max() > 0 && !t->rt) {
+            uint32_t room = tex_room(o);
+            while (t->skip + 1 < t->levels && ((t->w >> t->skip) > room || (t->h >> t->skip) > room)) t->skip++;
+            if (frame_stats && o->detail && t->levels > 1)
+                plat_log("[detail] class %u %ux%u -> %ux%u", o->detail, t->w, t->h, t->w >> t->skip, t->h >> t->skip);
+        }
     }
     if (t->rt) {
         if (!t->mem) {
@@ -569,7 +589,7 @@ again:;
     // lightmap pages, where that would show as bands.
     if (!packed && !kind && !t->cube && o->format == 21 && top && top->mem && !top->keep_mem && w * h >= 65536 && !(w == 512 && h == 256)) packed = 2;
     uint32_t unit = kind == 1 ? 8 : 16, bpp = kind ? 4 : packed ? 2 : bytes_per_pixel(o->format);
-    int count = t->cube || !blocks4 ? 1 : t->levels - t->skip;
+    int count = t->cube || !blocks4 || o->detail == BL_DETAIL_UI ? 1 : t->levels - t->skip;
     // One allocation: the mip levels one after the other (blocks), or a single level of rows. Cube faces follow each other.
     uint32_t face = 0, off[16];
     if (count > 16) count = 16;
@@ -797,7 +817,12 @@ static void clip(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
     else sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_OUTSIDE, (unsigned)x0, (unsigned)y0, (unsigned)x1 - 1, (unsigned)y1 - 1);
 }
 
-static const uint16_t *quad_index;
+// Reuse the prefix for all small non-indexed draws. Even the old
+// four-index quad needed one 256-byte GPU allocation.
+#define IDENTITY_COUNT 128u
+static const uint16_t *identity_index;
+static uint32_t reused_indices, reused_programs;
+static int reuse_draw_state;
 
 // A rectangle in clip space with texture coordinates: clears, copies and the screen.
 static void quad(const struct shader *ps, SceGxmBlendInfo bi, int abgr, const float q[4], const float uv[4], float z, const float *color)
@@ -822,7 +847,7 @@ static void quad(const struct shader *ps, SceGxmBlendInfo bi, int abgr, const fl
         GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, u));
     }
     sceGxmSetVertexStream(ctx, 0, v);
-    GXM(sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, SCE_GXM_INDEX_FORMAT_U16, quad_index, 4));
+    GXM(sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, SCE_GXM_INDEX_FORMAT_U16, identity_index, 4));
 }
 
 static const SceGxmBlendInfo opaque = { SCE_GXM_COLOR_MASK_ALL, SCE_GXM_BLEND_FUNC_NONE, SCE_GXM_BLEND_FUNC_NONE,
@@ -961,9 +986,12 @@ void gxm_render_init(uint32_t window)
         memset(disp[i].base, 0, SCREEN_W * SCREEN_H * 4);
         GXM(sceGxmSyncObjectCreate(&disp[i].sync));
     }
-    struct blk *qi = gpu_alloc(8);
-    memcpy(at(qi), (const uint16_t[4]){ 0, 1, 2, 3 }, 8);
-    quad_index = at(qi);
+    struct blk *qi = gpu_alloc(IDENTITY_COUNT * sizeof(uint16_t));
+    if (!qi) bl_fatal("no memory for GXM identity indices");
+    for (unsigned i = 0; i < IDENTITY_COUNT; i++) ((uint16_t *)at(qi))[i] = (uint16_t)i;
+    const char *reuse = getenv("BL_GXM_REUSE");
+    reuse_draw_state = !reuse || atoi(reuse) != 0;
+    identity_index = at(qi);
     white_texture(&white, 0), white_texture(&white_cube, 1);
     quad_vs = shader_from_glsl("precision highp float;\nattribute vec4 a0;\nattribute vec4 a1;\nvarying vec4 v_t0;\n"
                                "void main() {\n    gl_Position = a0;\n    v_t0 = a1;\n}\n", 0);
@@ -1265,8 +1293,10 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         if (g->cube != cube) g = cube ? &white_cube : &white;
         bind_texture((unsigned)ps->samp[i], g, s->ss[i]);
     }
-    sceGxmSetVertexProgram(ctx, vp);
-    sceGxmSetFragmentProgram(ctx, fpr);
+    if (!reuse_draw_state || gxm_programs_changed(&state_cache, vp, fpr)) {
+        sceGxmSetVertexProgram(ctx, vp);
+        sceGxmSetFragmentProgram(ctx, fpr);
+    } else if (frame_stats) reused_programs++;
     if (vs->ubuf) GXM(sceGxmSetVertexDefaultUniformBuffer(ctx, vu));
     if (ps->ubuf) GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, pu));
     for (uint32_t i = 0; i < ns; i++) GXM(sceGxmSetVertexStream(ctx, i, data[i]));
@@ -1296,6 +1326,10 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     if (type == 3) return;  // line strips: GXM has none, the game draws none
     if (!setup(s, base, stride, wide)) return;
     const void *ix = ib_gpu;
+    if (reuse_draw_state && !ix && !idx && !wide && verts <= IDENTITY_COUNT) {
+        ix = identity_index;
+        if (frame_stats) reused_indices++;
+    }
     if (!ix) {
         uint32_t n = verts * (wide ? 4 : 2);
         uint8_t *c = scratch(n);
@@ -1478,7 +1512,12 @@ static void shot(void)
     snprintf(path, sizeof path, "%s/shot.raw", plat_user_dir());
     FILE *f = fopen(path, "wb");
     if (!f) return;
-    fwrite(disp[back].base, 1, SCREEN_W * SCREEN_H * 4, f);
+    // Some I/O implementations cannot read directly from mapped CDRAM.
+    uint8_t rows[SCREEN_W * 4 * 4];
+    for (unsigned y = 0; y < SCREEN_H; y += 4) {
+        memcpy(rows, (uint8_t *)disp[back].base + y * SCREEN_W * 4, sizeof rows);
+        if (fwrite(rows, 1, sizeof rows, f) != sizeof rows) break;
+    }
     fclose(f);
 }
 
@@ -1531,6 +1570,15 @@ void gxm_render_present(struct d3d_state *s)
         plat_log("[gxm] frame %lu: %.1f ms/frame (%.1f fps), %.0f draws, %.1f scenes; draw %.1f ms, present %.1f ms; %u + %u KiB used: textures %u, buffers %u (%u), targets %u, waiting %u; "
                  "%lu uploads, %d shaders (%d compiled now)", frames, ms, ms > 0 ? 1000.0 / ms : 0.0, ndraws / 60.0, nscenes / 60.0, draw_us / 60000.0,
                  swap_us / 60000.0, pool_used[0] >> 10, pool_used[1] >> 10, (unsigned)(tex_bytes >> 10), buf_bytes >> 10, nbufs, rt_bytes >> 10, ntrash, uploads, nshaders, ncompiled);
+        plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);
+        if (frames % 600 == 0) {
+            SceKernelFreeMemorySizeInfo fm = { .size = sizeof fm };
+            if (sceKernelGetFreeMemorySize(&fm) >= 0)
+                plat_log("[mem] newlib used %u KiB, kernel free user %u KiB, CDRAM %u KiB, phycont %u KiB",
+                         (unsigned)(mallinfo().uordblks >> 10), (unsigned)(fm.size_user >> 10),
+                         (unsigned)(fm.size_cdram >> 10), (unsigned)(fm.size_phycont >> 10));
+        }
+        reused_indices = reused_programs = 0;
         ndraws = nscenes = 0, draw_us = swap_us = 0, uploads = 0;
     }
     if (!d3d_render_threaded) pin_frame(hwnd);

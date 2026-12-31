@@ -24,6 +24,8 @@
 #include "plat.h"
 #ifdef BL_VITA
 #include "bl_asset_probe.h"
+#include "bl_texture_detail.h"
+_Thread_local uint8_t bl_texture_hint;
 #else
 static void assets_changed(void) {}
 #endif
@@ -377,6 +379,7 @@ uint32_t bl_k32_CreateFileA_c(uint32_t name, uint32_t access, uint32_t share, ui
     int existed = 0;
 #ifdef BL_VITA
     if (!wr && disposition == 3) {
+        bl_texture_probe(host);
         unsigned error = asset_probe(game_dir, host, &st, &existed);
         if (error) {
             bl_set_last_error(error);

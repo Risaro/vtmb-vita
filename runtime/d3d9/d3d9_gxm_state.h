@@ -6,9 +6,20 @@
 
 struct gxm_state_cache {
     int valid;
+    const void *vertex, *fragment;
     uint32_t depth, z, write, func, stencil[8], cull, slope, bias;
     uint32_t viewport[6], scissor[4], clip;
 };
+
+// Both programs are immutable for the life of the patcher. Use the
+// existing scene invalidation, including the clear and blit paths.
+static inline int gxm_programs_changed(struct gxm_state_cache *c, const void *vp, const void *fp)
+{
+    if (c->valid && c->vertex == vp && c->fragment == fp) return 0;
+    c->vertex = vp;
+    c->fragment = fp;
+    return 1;
+}
 
 enum {
     GXM_UPDATE_DEPTH = 1, GXM_UPDATE_STENCIL = 2, GXM_UPDATE_CULL = 4,

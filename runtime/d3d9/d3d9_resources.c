@@ -7,6 +7,7 @@
 
 #include "com_gen.h"
 #include "d3d9_objects.h"
+#include "bl_texture_detail.h"
 
 _Noreturn void bl_com_unimplemented(const char *method);
 
@@ -61,6 +62,9 @@ static struct obj *new_texture(enum obj_type type, uint32_t vtbl, uint32_t w, ui
                                uint32_t levels, uint32_t usage, uint32_t format, uint32_t pool, uint32_t faces)
 {
     struct obj *t = obj_new(type, vtbl);
+#ifdef BL_VITA
+    t->detail = bl_take_texture_hint();
+#endif
     t->width = w, t->height = h, t->depth = d;
     t->format = format, t->usage = usage, t->pool = pool;
     t->levels = (usage & 0x400) ? 1 : mip_levels(w, h, type == OBJ_VOLUMETEXTURE ? d : 1, levels);  // AUTOGENMIPMAP

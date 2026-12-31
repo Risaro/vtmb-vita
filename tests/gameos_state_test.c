@@ -6,6 +6,14 @@ int main(void)
     struct gxm_state_cache cache = {0};
     struct d3d_state s = {0};
     struct obj depth = {0};
+    int a, b, c;
+    assert(gxm_programs_changed(&cache, &a, &b));
+    assert(gxm_state_changes(&cache, &s) == 63);
+    assert(!gxm_programs_changed(&cache, &a, &b));
+    assert(gxm_programs_changed(&cache, &a, &c));
+    assert(gxm_programs_changed(&cache, &b, &c));
+    cache.valid = 0;
+    assert(gxm_programs_changed(&cache, &b, &c));
     assert(gxm_state_changes(&cache, &s) == 63);
     assert(!gxm_state_changes(&cache, &s));
     s.depth_stencil = &depth;
