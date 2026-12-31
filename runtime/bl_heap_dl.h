@@ -5,3 +5,5 @@ struct mallinfo {
     size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost;
 };
 struct mallinfo mspace_mallinfo(mspace msp);
+// Caller owns the arena lock. Includes holes below the high-water mark.
+size_t bl_mspace_largest(mspace space);

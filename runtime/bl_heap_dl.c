@@ -19,3 +19,19 @@
 void bl_fatal(const char *fmt, ...) __attribute__((noreturn));
 static void bl_heap_abort(void) { bl_fatal("guest heap corrupted (dlmalloc)"); }
 #include "../third_party/dlmalloc/malloc.c"
+
+// Largest payload a fixed arena could serve now. Only for diagnostics on
+// allocation failure. dlmalloc must retain a nonempty top after a split.
+size_t bl_mspace_largest(mspace space)
+{
+    mstate arena = (mstate)space;
+    size_t largest = arena->topsize ? (arena->topsize - 1) & ~CHUNK_ALIGN_MASK : 0;
+    for (msegmentptr seg = &arena->seg; seg; seg = seg->next) {
+        mchunkptr chunk = align_as_chunk(seg->base);
+        while (segment_holds(seg, chunk) && chunk != arena->top && chunk->head != FENCEPOST_HEAD) {
+            if (!is_inuse(chunk) && chunksize(chunk) > largest) largest = chunksize(chunk);
+            chunk = next_chunk(chunk);
+        }
+    }
+    return largest >= MIN_CHUNK_SIZE ? largest - CHUNK_OVERHEAD : 0;
+}

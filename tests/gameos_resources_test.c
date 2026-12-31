@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bl_vm.h"
+#include "bl_heap_dl.h"
 #include "plat.h"
 
 uint32_t bl_k32_GetSystemInfo_c(uint32_t si);
@@ -60,6 +61,15 @@ static void scratch_test(void)
     unsigned n = 0;
     while ((blocks[n] = bl_scratch_alloc(1u << 20))) assert(++n < 1024);
     assert(n < (budget >> 20) - (cold_requests && !deny_cold ? 0 : 39));
+    // Every ordinary arena is full. Large assets still fit without any
+    // eviction or loan from the arena for growing allocations.
+    uint32_t base, length;
+    int i = 0;
+    while (bl_heap_arena(i, &base, &length) == 0 && length != (10u << 20)) i++;
+    assert(length == (10u << 20));
+    uint32_t asset = bl_guest_malloc(9u << 20);
+    assert(asset >= base && asset - base < length);
+    bl_guest_free(asset);
     while (n) bl_scratch_free(blocks[--n]);
     bl_guest_ram_usage(&used, &total);
     assert(used == before && total == budget);
@@ -68,6 +78,22 @@ static void scratch_test(void)
 
 int main(int argc, char **argv)
 {
+    static _Alignas(16) unsigned char storage[65536];
+    mspace pool = create_mspace_with_base(storage, sizeof storage, 0);
+    size_t capacity = bl_mspace_largest(pool);
+    assert(capacity && !mspace_malloc(pool, capacity + 1));
+    void *first = mspace_malloc(pool, 40960);
+    void *second = mspace_malloc(pool, 16384);
+    assert(first && second && bl_mspace_largest(pool) < 16384);
+    mspace_free(pool, first);
+    size_t hole = bl_mspace_largest(pool);
+    assert(hole >= 40960 && !mspace_malloc(pool, hole + 1));
+    assert(mspace_malloc(pool, hole) == first);
+    mspace_free(pool, first);
+    mspace_free(pool, second);
+    assert(bl_mspace_largest(pool) == capacity);
+    assert(mspace_malloc(pool, capacity));
+
     assert(argc == 2);
     int large = !strcmp(argv[1], "large");
     deny_cold = !strcmp(argv[1], "denied");
@@ -76,6 +102,7 @@ int main(int argc, char **argv)
     unsetenv("BL_HEAP_MB");
     setenv("BL_GROW_MB", "40", 1);
     setenv("BL_SMALL_MB", "40", 1);
+    setenv("BL_LARGE_MB", "10", 1);
     assert(bl_g2h(bl_h2g(si)) == si && bl_g2h(bl_h2g(ms)) == ms);
     bl_k32_GetSystemInfo_c(bl_h2g(si));
     bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));
@@ -101,6 +128,13 @@ int main(int argc, char **argv)
     assert(block);
     bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));
     assert(ms[3] <= before - (8u << 20) && ms[1] == 100 - (uint64_t)ms[3] * 100 / budget);
+    memset(bl_g2h(block), 0x7b, 1u << 20);
+    assert(bl_guest_realloc(block, 1u << 20) == block);
+    assert(!bl_guest_fits(block, 8u << 20));
+    assert(!bl_guest_realloc(block, UINT32_MAX));
+    assert(((unsigned char *)bl_g2h(block))[(1u << 20) - 1] == 0x7b);
+    bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));
+    assert(ms[3] > before - (2u << 20));
     bl_guest_free(block);
     bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));
     assert(ms[3] == before);

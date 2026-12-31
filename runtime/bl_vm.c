@@ -53,7 +53,8 @@ static int grow_arena = -1, cdram_arena = -1;
 #define BL_SMALL_MB_DEFAULT 0
 #endif
 #define SMALL_MAX (256u << 10)  // allocations below this go to the small arena first
-static int small_arena = -1;
+static int small_arena = -1, large_arena = -1;
+#define LARGE_MIN (8u << 20)
 
 void bl_vm_init(void)
 {
@@ -107,12 +108,27 @@ void bl_vm_init(void)
     // and a 3 MB model no longer fits with 20 MB free in a thousand pieces.
     uint32_t small_mb = BL_SMALL_MB_DEFAULT;
     const char *se = getenv("BL_SMALL_MB");
-    if (se) small_mb = (uint32_t)atoi(se);
+    if (se) {
+        unsigned long value = strtoul(se, NULL, 10);
+        if (value <= (UINT32_MAX >> 20) - 32u) small_mb = (uint32_t)value;
+    }
     if (small_mb && narenas < MAX_ARENAS && (uint32_t)(arenas[0].end - arenas[0].base) > ((small_mb + 32u) << 20)) {
         arenas[narenas].base = arenas[0].end - ((size_t)small_mb << 20);
         arenas[narenas].end = arenas[0].end;
         arenas[0].end = arenas[narenas].base;
         small_arena = narenas++;
+    }
+    // Keep a contiguous extent for large assets across scene changes. It
+    // remains available to ordinary requests after cold cache entries are
+    // reclaimed. Carve this from an existing block, never from GPU memory.
+    const char *le = getenv("BL_LARGE_MB");
+    unsigned long large_mb = le ? strtoul(le, NULL, 10) : 0;
+    if (large_mb > 8 && large_mb <= 64 && narenas < MAX_ARENAS &&
+        (size_t)(arenas[0].end - arenas[0].base) > ((large_mb + 64u) << 20)) {
+        arenas[narenas].base = arenas[0].end - (large_mb << 20);
+        arenas[narenas].end = arenas[0].end;
+        arenas[0].end = arenas[narenas].base;
+        large_arena = narenas++;
     }
     for (int i = 0; i < narenas; i++) {
         arenas[i].ms = create_mspace_with_base(arenas[i].base, (size_t)(arenas[i].end - arenas[i].base), 0);
@@ -173,7 +189,7 @@ void *bl_scratch_alloc(size_t bytes)
     void *p = NULL;
     pthread_mutex_lock(&heap_lock);
     for (int i = 0; i < narenas && !p; i++)
-        if (i != grow_arena && i != small_arena) p = mspace_malloc(arenas[i].ms, bytes);
+        if (i != grow_arena && i != small_arena && i != large_arena) p = mspace_malloc(arenas[i].ms, bytes);
     if (!p && small_arena >= 0) p = mspace_malloc(arenas[small_arena].ms, bytes);
     pthread_mutex_unlock(&heap_lock);
     return p;
@@ -220,7 +236,7 @@ void bl_heap_arenas_log(void)
     pthread_mutex_lock(&heap_lock);
     for (int i = 0; i < narenas; i++) {
         struct mallinfo mi = mspace_mallinfo(arenas[i].ms);
-        plat_log("[heap] arena %d%s: %u of %u KiB in use", i, i == grow_arena ? " (grow)" : i == small_arena ? " (small)" : "",
+        plat_log("[heap] arena %d%s: %u of %u KiB in use", i, i == grow_arena ? " (grow)" : i == small_arena ? " (small)" : i == large_arena ? " (large)" : "",
                  (unsigned)(mi.uordblks >> 10), (unsigned)((arenas[i].end - arenas[i].base) >> 10));
     }
     pthread_mutex_unlock(&heap_lock);
@@ -246,14 +262,16 @@ void bl_guest_heap_stats(uint32_t *live, uint32_t *peak, uint32_t *bump)
 static void bl_guest_free_unlocked(uint32_t addr);
 
 // Small blocks: the small arena, then the rest. Big ones: the shared arenas, the grow
-// arena, the small arena last.
+// arena and then the small arena. The reserved extent is available to
+// large assets first and to other allocations as a last resort.
 static uint8_t *arena_alloc(uint32_t size)
 {
     size_t n = (size_t)size + HDR;
     uint8_t *block = NULL;
     if (small_arena >= 0 && size < SMALL_MAX) block = mspace_malloc(arenas[small_arena].ms, n);
     for (int i = 0; i < narenas && !block; i++)
-        if (i != grow_arena && i != small_arena) block = mspace_malloc(arenas[i].ms, n);
+        if (i != grow_arena && i != small_arena && i != large_arena) block = mspace_malloc(arenas[i].ms, n);
+    if (!block && large_arena >= 0 && size >= LARGE_MIN) block = mspace_malloc(arenas[large_arena].ms, n);
     if (!block && grow_arena >= 0) block = mspace_malloc(arenas[grow_arena].ms, n);
     if (!block && small_arena >= 0 && size >= SMALL_MAX) block = mspace_malloc(arenas[small_arena].ms, n);
     return block;
@@ -269,16 +287,19 @@ static uint32_t bl_guest_malloc_unlocked(uint32_t size)
         bl_guest_free_unlocked(victim);
         block = arena_alloc(size);
     }
+    if (!block && large_arena >= 0 && size < LARGE_MIN)
+        block = mspace_malloc(arenas[large_arena].ms, (size_t)size + HDR);
     if (!block) {
         uint32_t used, total;
         bl_guest_heap_usage(&used, &total);
         plat_log("[heap] full asking %u bytes: %u of %u MiB in use", size, used >> 20, total >> 20);
         for (int i = 0; i < narenas; i++) {
             struct mallinfo mi = mspace_mallinfo(arenas[i].ms);
-            plat_log("[heap]   arena %d%s: %u MiB, used %u MiB, free %u MiB in %u chunks, top %u KiB", i,
-                     i == grow_arena ? " (grow)" : i == small_arena ? " (small)" : "", (unsigned)((arenas[i].end - arenas[i].base) >> 20),
+            size_t largest = bl_mspace_largest(arenas[i].ms);
+            plat_log("[heap]   arena %d%s: %u MiB, used %u MiB, free %u MiB in %u chunks, largest %u KiB", i,
+                     i == grow_arena ? " (grow)" : i == small_arena ? " (small)" : i == large_arena ? " (large)" : "", (unsigned)((arenas[i].end - arenas[i].base) >> 20),
                      (unsigned)(mi.uordblks >> 20), (unsigned)(mi.fordblks >> 20), (unsigned)mi.ordblks,
-                     (unsigned)(mi.keepcost >> 10));
+                     (unsigned)(largest > HDR ? (largest - HDR) >> 10 : 0));
         }
         static int reported;
         if (!reported++ && getenv("BL_HEAP_BIG")) heap_report_unlocked();
@@ -364,8 +385,13 @@ static uint32_t bl_guest_realloc_unlocked(uint32_t addr, uint32_t size)
     uint8_t *block = (uint8_t *)bl_g2h(addr) - HDR;
     uint32_t old = *(uint32_t *)(block + 8);
     int a = arena_of(block);
-    if (size + (uint64_t)HDR <= mspace_usable_size(block) ||
-        (a >= 0 && mspace_realloc_in_place(arenas[a].ms, block, (size_t)size + HDR))) {
+    if (size > 0x7fffffffu - HDR) return 0;
+    size_t need = (size_t)size + HDR, capacity = mspace_usable_size(block);
+    // Keep small amounts of slack for frequent resizes. Return large tails
+    // to the owning arena so neighbouring free chunks can coalesce.
+    if (a >= 0 && need <= capacity && capacity - need >= 4096)
+        (void)mspace_realloc_in_place(arenas[a].ms, block, need);
+    if (need <= capacity || (a >= 0 && mspace_realloc_in_place(arenas[a].ms, block, need))) {
         live_bytes += (uint64_t)size - old;
         *(uint32_t *)(block + 8) = size;
         return addr;
