@@ -15,6 +15,7 @@
 #include <psp2/audioout.h>
 #include <psp2/ctrl.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/cpu.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -83,23 +84,42 @@ static void shark_log(const char *msg, shark_log_level level, int line)
 }
 static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 
+// The guest uses bits 0..3, VitaSDK uses bits 16..19. Only GameOS requests CPU3.
+unsigned plat_vita_affinity(const char *role, unsigned mask)
+{
+    SceUID tid = sceKernelGetThreadId();
+    int rc = sceKernelChangeThreadCpuAffinityMask(tid, mask * SCE_KERNEL_CPU_MASK_USER_0);
+    int current = sceKernelGetThreadCpuAffinityMask(tid);
+    unsigned actual = current < 0 ? 0 : ((unsigned)current / SCE_KERNEL_CPU_MASK_USER_0) & 15u;
+    if (rc < 0 || current < 0 || actual != mask)
+        plat_log("[cpu] %s requested %#x, got %#x (set %#x, read %#x)", role, mask, actual,
+                 (unsigned)rc, (unsigned)current);
+    else if (strcmp(role, "worker"))
+        plat_log("[cpu] %s mask %#x", role, actual);
+    return rc < 0 ? 0 : actual;
+}
+
 void *plat_heap_block(uint32_t want, uint32_t *got)
 {
     SceKernelFreeMemorySizeInfo info = { .size = sizeof info };
-    if (sceKernelGetFreeMemorySize(&info) < 0) {
+    if (sceKernelGetFreeMemorySize(&info) < 0 || info.size_user < 0) {
         plat_log("[mem] cannot query free memory");
         return NULL;
     }
     uint32_t free_ram = (uint32_t)info.size_user, reserve = RESERVE_MB << 20;
-    uint32_t size = want;
-    if (free_ram < reserve + (16u << 20)) size = 0;
+    uint32_t size = want, minimum = 16u << 20;
+#ifdef BL_GAMEOS
+    // Keep smaller fragments usable when the main allocation could not fit in one block.
+    if (plat_gameos_active) minimum = 4u << 20;
+#endif
+    if (free_ram < reserve + minimum) size = 0;
     else if (size > free_ram - reserve) size = (free_ram - reserve) & ~((1u << 20) - 1);
     plat_log("[mem] free user RAM %u MB, CDRAM %u MB, phycont %u MB; guest heap block %u MB", free_ram >> 20,
              (uint32_t)info.size_cdram >> 20, (uint32_t)info.size_phycont >> 20, size >> 20);
     // Main RAM used up: the cached physically contiguous pool (~26 MB, which only
     // vitaGL's fallback would use) becomes another arena, keeping PHYCONT_KEEP_MB.
     static int phycont_done;
-    if (size < (16u << 20) && !phycont_done) {
+    if (size < minimum && !phycont_done) {
         phycont_done = 1;
         uint32_t pc = (uint32_t)info.size_phycont;
         if (pc > (PHYCONT_KEEP_MB << 20) + (8u << 20)) {
@@ -124,7 +144,7 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
         size &= ~((4u << 20) - 1);
     }
 #endif
-    for (; size >= (16u << 20); size -= 4u << 20) {
+    for (; size >= minimum; size -= 4u << 20) {
         // 1 MB alignment lets the kernel map it with large pages, which the A9's small TLB needs. BL_HEAP_ALIGN=0: off.
         SceKernelAllocMemBlockOpt opt = { .size = sizeof opt, .attr = 4 /* has alignment */, .alignment = 1u << 20 };
         SceUID b = align ? sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, &opt) : -1;
@@ -132,7 +152,11 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
         if (b < 0) b = sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
         if (b < 0) continue;
         void *p = NULL;
-        sceKernelGetMemBlockBase(b, &p);
+        if (sceKernelGetMemBlockBase(b, &p) < 0 || !p) {
+            sceKernelFreeMemBlock(b);
+            continue;
+        }
+        plat_log("[mem] allocated %u MiB main RAM for guest", size >> 20);
         *got = size;
         return p;
     }
@@ -385,11 +409,7 @@ static int audio_thread(SceSize args, void *argp)
 {
     (void)args, (void)argp;
 #ifdef BL_GAMEOS
-    // GameOS unlocks CPU3. The MP3 decoder and renderer already use CPU1 and CPU2.
-    if (plat_gameos_fast) {
-        int rc = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_SYSTEM);
-        if (rc < 0) plat_log("[audio] CPU3 unavailable (0x%08x), keeping default affinity", (unsigned)rc);
-    }
+    if (plat_gameos_active && (plat_gameos_cpus & 8)) plat_vita_affinity("audio", 8);
 #endif
     int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, AUDIO_FRAMES, 44100, SCE_AUDIO_OUT_MODE_STEREO);
     if (port < 0) {

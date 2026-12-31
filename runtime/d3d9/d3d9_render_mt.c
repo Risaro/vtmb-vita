@@ -144,7 +144,7 @@ static void *render_main(void *arg)
 {
     (void)arg;
 #ifdef BL_VITA
-    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+    plat_vita_affinity("render", 4);
 #endif
     bl_crash_thread_init();
     for (;;) {

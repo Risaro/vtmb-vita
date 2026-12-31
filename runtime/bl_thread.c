@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "bl_win32.h"
+#include "plat.h"
 
 #define U32(addr) (*(uint32_t *)bl_g2h(addr))
 #define WAIT_OBJECT_0 0
@@ -479,6 +480,10 @@ static _Thread_local struct waitable *current_thread;
 
 static void *thread_main(void *arg)
 {
+#ifdef BL_GAMEOS
+    // Do not inherit the main thread's single-core placement for guest workers.
+    if (plat_gameos_active) plat_vita_affinity("worker", plat_gameos_cpus);
+#endif
     struct waitable *t = arg;
     current_thread = t;
     thread_id = t->id;

@@ -1054,8 +1054,12 @@ uint32_t bl_k32_GetSystemInfo_c(uint32_t si)
     U32(si + 4) = 4096;
     U32(si + 8) = 0x10000;
     U32(si + 12) = 0x7ffeffff;
-    U32(si + 16) = 1;
-    U32(si + 20) = 1;
+    uint32_t mask = 1;
+#ifdef BL_GAMEOS
+    if (plat_gameos_active) mask = plat_gameos_cpus;
+#endif
+    U32(si + 16) = mask;
+    U32(si + 20) = (uint32_t)__builtin_popcount(mask);
     U32(si + 24) = 586;  // PROCESSOR_INTEL_PENTIUM
     U32(si + 28) = 0x10000;
     U16(si + 32) = 15;
@@ -1559,6 +1563,15 @@ uint32_t bl_k32_GlobalMemoryStatus_c(uint32_t ms)
 {
     uint32_t v[8] = { 32, 10, 1u << 30, 1u << 29, 2u << 30, 1u << 30, 2u << 30, 1u << 30 };
     v[7] = (2u << 30) - (256u << 20);
+#ifdef BL_GAMEOS
+    if (plat_gameos_active && plat_gameos_main_bytes) {
+        // The guest can only allocate from its arenas. There is no swap on Vita.
+        uint32_t available = bl_guest_heap_free();
+        v[2] = v[4] = plat_gameos_main_bytes;
+        v[3] = v[5] = available < v[2] ? available : v[2];
+        v[1] = 100 - (uint32_t)((uint64_t)v[3] * 100 / v[2]);
+    }
+#endif
     memcpy(G(ms), v, sizeof v);
     return 0;
 }

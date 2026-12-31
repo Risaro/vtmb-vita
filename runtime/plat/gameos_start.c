@@ -6,6 +6,8 @@
 
 int plat_gameos_active;
 int plat_gameos_fast;
+unsigned plat_gameos_cpus = 1;
+uint32_t plat_gameos_main_bytes;
 
 void plat_gameos_start(void)
 {
@@ -14,6 +16,18 @@ void plat_gameos_start(void)
     const char *fast = getenv("BL_GAMEOS_FAST");
     plat_gameos_fast = plat_gameos_active && (!fast || atoi(fast));
     if (plat_gameos_active) {
+        GameosSdkProfileInfo profile;
+        if (gameosSdkGetProfileInfo(GAMEOS_PROFILE_DEFAULT, &profile) == GAMEOS_SDK_OK) {
+            plat_gameos_main_bytes = profile.main_mib << 20;
+            plat_log("[gameos] Default budget: main %u MiB, CDRAM %u MiB",
+                     (unsigned)profile.main_mib, (unsigned)profile.cdram_mib);
+        }
+        // Check the permitted set before narrowing the main thread to CPU0.
+        // An older kernel may reject CPU3 or silently mask it out.
+        plat_gameos_cpus = plat_vita_affinity("available", 0xf);
+        if (!plat_gameos_cpus) plat_gameos_cpus = plat_vita_affinity("fallback", 0x7);
+        if (!plat_gameos_cpus) plat_gameos_cpus = 1;
+        if (plat_gameos_cpus & 1) plat_vita_affinity("game", 1);
         if (plat_gameos_fast) {
             setenv("BL_GXM", "1", 0);
             setenv("BL_RENDER_BATCH", "16", 0);

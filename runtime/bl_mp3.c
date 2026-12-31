@@ -85,7 +85,7 @@ static void *worker(void *arg)
 {
     (void)arg;
 #ifdef BL_VITA
-    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
+    plat_vita_affinity("mp3", 2);
 #endif
     bl_crash_thread_init();
     _cpu *cpu = bl_cpu_new(256u << 10);

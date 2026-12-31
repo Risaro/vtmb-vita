@@ -6,6 +6,21 @@
 
 static GameosSdkInstallStatus status;
 static int boots, result, bundled, offers;
+static unsigned available = 15, affinity;
+
+unsigned plat_vita_affinity(const char *role, unsigned mask)
+{
+    assert(role);
+    affinity = mask;
+    return (mask & available) == mask ? mask : 0;
+}
+
+int gameosSdkGetProfileInfo(GameosProfile profile, GameosSdkProfileInfo *out)
+{
+    assert(profile == GAMEOS_PROFILE_DEFAULT);
+    *out = (GameosSdkProfileInfo){ .main_mib = 482, .cdram_mib = 128 };
+    return GAMEOS_SDK_OK;
+}
 
 GameosSdkInstallStatus gameosSdkCheckInstallStatus(GameosProfile profile)
 {
@@ -73,6 +88,7 @@ int main(void)
     plat_gameos_start();
     assert(boots == 2 && !plat_gameos_active);
     assert(!getenv("BL_GXM") && !getenv("BL_RENDER_BATCH"));
+    assert(!affinity);
     status = GAMEOS_SDK_STATUS_IN_GAMEOS;
     setenv("BL_GAMEOS_FAST", "0", 1);
     plat_gameos_start();
@@ -83,5 +99,12 @@ int main(void)
     assert(offers == 3 && boots == 2 && plat_gameos_active);
     assert(plat_gameos_fast && !strcmp(getenv("BL_GXM"), "0") && !strcmp(getenv("BL_RENDER_BATCH"), "16"));
     assert(!strcmp(getenv("BL_DYNAMIC_LIGHTS"), "0"));
+    assert(plat_gameos_cpus == 15 && affinity == 1 && plat_gameos_main_bytes == (482u << 20));
+    available = 7;
+    plat_gameos_start();
+    assert(plat_gameos_cpus == 7 && affinity == 1);
+    available = 1;
+    plat_gameos_start();
+    assert(plat_gameos_cpus == 1);
     return 0;
 }

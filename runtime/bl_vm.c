@@ -163,6 +163,15 @@ void bl_guest_heap_usage(uint32_t *used, uint32_t *total)
     *total = (uint32_t)t;
 }
 
+uint32_t bl_guest_heap_free(void)
+{
+    uint32_t used, total;
+    pthread_mutex_lock(&heap_lock);
+    bl_guest_heap_usage(&used, &total);
+    pthread_mutex_unlock(&heap_lock);
+    return used < total ? total - used : 0;
+}
+
 // One line per arena: how much of the slow CDRAM one (grow) is in use.
 void bl_heap_arenas_log(void)
 {

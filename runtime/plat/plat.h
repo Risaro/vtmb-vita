@@ -4,10 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(BL_VITA) || defined(BL_GAMEOS)
+unsigned plat_vita_affinity(const char *role, unsigned mask);
+#endif
+
 #ifdef BL_GAMEOS
 void plat_gameos_start(void);
 extern int plat_gameos_active;
 extern int plat_gameos_fast;
+extern unsigned plat_gameos_cpus;
+extern uint32_t plat_gameos_main_bytes;
 #endif
 
 // Memory for the guest heap: one block of up to `want` bytes (16-byte aligned);
