@@ -20,6 +20,7 @@
 #include <vitashark.h>
 
 #include "bl_vm.h"
+#include "bl_frame_times.h"
 #include "d3d9_cg.h"
 #include "d3d9_objects.h"
 #include "d3d9_pack.h"
@@ -1491,6 +1492,7 @@ void gxm_render_present(struct d3d_state *s)
     static uint64_t swap_us, last;
     to_screen(bb ? target_of(bb) : NULL, bb ? bb->width : 1, bb ? bb->height : 1);
     uint64_t now = frame_stats ? plat_us() : 0;
+    if (frame_stats) bl_frame_sample("gxm", now);
     swap_us += now - t0;
     static unsigned long frames;
     if (frame_stats && ++frames % 60 == 0) {

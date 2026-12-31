@@ -1,0 +1,9 @@
+cpu warm
+wait 238
+cpu low
+cl_v_shadows 3
+wait 237
+cpu high
+cl_v_shadows 1
+wait 237
+cpu lowagain

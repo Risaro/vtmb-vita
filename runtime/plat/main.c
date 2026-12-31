@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include "bl_win32.h"
@@ -54,6 +55,20 @@ static void seed_video_mode(void)
     bl_reg_set_dword(key, "ScreenWindowed", 0);
 }
 
+// Performance defaults accept one digit only. An explicit console command
+// takes precedence, including when the player uses mixed case.
+static void video_option(char *cmd, size_t cap, const char *name, const char *env, char max)
+{
+    const char *value = getenv(env);
+    if (!value || value[0] < '0' || value[0] > max || value[1]) return;
+    size_t n = strlen(name);
+    for (const char *p = cmd; (p = strchr(p, '+')); p++)
+        if (!strncasecmp(p + 1, name, n) && (!p[n + 1] || p[n + 1] == ' ' || p[n + 1] == '\t')) return;
+    size_t used = strlen(cmd);
+    if (cap - used >= n + 5) snprintf(cmd + used, cap - used, " +%s %s", name, value);
+    else plat_log("[boot] command line too long to set %s", name);
+}
+
 int bl_main(const char *cmdline_in)
 {
     seed_video_mode();
@@ -69,15 +84,8 @@ int bl_main(const char *cmdline_in)
         snprintf(cmdline, sizeof cmdline, "-game %s" BL_DEFAULT_ARGS, mod);
     else
         snprintf(cmdline, sizeof cmdline, "%s", BL_DEFAULT_ARGS + 1);
-    // On maps with flickering lights the engine rebuilds and uploads entire lightmap
-    // pages each frame. Keep an explicit console setting in BL_CMDLINE authoritative.
-    const char *lights = getenv("BL_DYNAMIC_LIGHTS");
-    if (lights && !strstr(cmdline, "+r_dynamic") && (!strcmp(lights, "0") || !strcmp(lights, "1"))) {
-        size_t used = strlen(cmdline);
-        if (sizeof cmdline - used >= sizeof " +r_dynamic 0")
-            snprintf(cmdline + used, sizeof cmdline - used, " +r_dynamic %s", lights);
-        else plat_log("[boot] command line too long to set r_dynamic");
-    }
+    video_option(cmdline, sizeof cmdline, "r_dynamic", "BL_DYNAMIC_LIGHTS", '1');
+    video_option(cmdline, sizeof cmdline, "cl_v_shadows", "BL_SHADOW_LEVEL", '3');
     plat_log("boot: game %s, user %s, command line \"%s\"", plat_game_dir(), plat_user_dir(), cmdline);
     // BL_TICK=1: a line each second from a thread of its own; BL_START_DELAY=<s>: nothing else until then.
     if (getenv("BL_TICK")) {

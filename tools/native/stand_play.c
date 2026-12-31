@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "bl_vm.h"
+#include "bl_frame_times.h"
 extern char engine_ClientCmdOrig[], client_sec_data[];
 void __real_pin_frame(uint32_t w);
 
@@ -18,6 +19,7 @@ void __wrap_pin_frame(uint32_t w)
     static long frames;
     frames++;
     __real_pin_frame(w);
+    if (frames >= 401) bl_frame_sample("stand", plat_us());
     if (hold < 0) {
         hold = 400;  // the map is up by then
         if (getenv("PLAY")) f = fopen(getenv("PLAY"), "r");
@@ -53,6 +55,6 @@ void __wrap_pin_frame(uint32_t w)
     else if (*line) {
         uint32_t ec = *(uint32_t *)(client_sec_data + (0x104A57D4 - 0x1026E000)), a = (uint32_t)(uintptr_t)line;
         fprintf(stderr, "[play] %s\n", line);
-        if (ec) bl_call_guest((void *)0x580003d0, (uint32_t)(uintptr_t)engine_ClientCmdOrig, BL_THISCALL, ec, 1, &a);
+        if (ec && bl_thread_cpu) bl_call_guest(bl_thread_cpu, (uint32_t)(uintptr_t)engine_ClientCmdOrig, BL_THISCALL, ec, 1, &a);
     }
 }

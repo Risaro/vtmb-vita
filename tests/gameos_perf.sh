@@ -9,6 +9,16 @@ compile_test() {
         -Ireference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support \
         "tests/gameos_${1}_test.c" "runtime/$2.c" -o "build/gameos/${1}_test"
 }
+support=reference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support
+for op in movs stos cmps; do
+    "${CC:-cc}" -O2 -fno-strict-aliasing -Dx86_rep_movsd=bl_scalar_movsd -Dx86_rep_stosd=bl_scalar_stosd \
+        -Dx86_repe_cmpsb=bl_scalar_cmpsb -c "$support/llasm_$op.c" -o "build/gameos/ref_$op.o"
+done
+"${CC:-cc}" -O2 -Wall -Werror -no-pie -I"$support" tests/gameos_rep_test.c runtime/bl_rep.c \
+    build/gameos/ref_movs.o build/gameos/ref_stos.o build/gameos/ref_cmps.o -o build/gameos/rep_test
+build/gameos/rep_test
+"${CC:-cc}" -O2 -Wall -Werror -Iruntime tests/gameos_frame_times_test.c -o build/gameos/frame_times_test
+build/gameos/frame_times_test
 compile_test pack d3d9/d3d9_pack
 for mask in 1 7 13 15; do timeout 20 build/gameos/pack_test "$mask"; done
 compile_test queue d3d9/d3d9_render_mt
@@ -18,4 +28,4 @@ for batch in 1 16 64; do timeout 20 build/gameos/queue_test "$batch"; done
 build/gameos/state_test
 compile_test cache bl_cache
 timeout 20 build/gameos/cache_test
-echo 'GameOS texture, render queue, GXM state and cache tests passed'
+echo 'GameOS memory, frame timing, texture, render queue, GXM state and cache tests passed'

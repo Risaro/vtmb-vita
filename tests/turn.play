@@ -1,0 +1,9 @@
+cpu warm
+wait 238
+cpu idle
++left
+wait 237
+-left
+cpu turn
+wait 237
+cpu settled

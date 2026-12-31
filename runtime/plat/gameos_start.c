@@ -26,6 +26,7 @@ void plat_gameos_start(void)
             setenv("BL_GXM", "1", 0);
             setenv("BL_RENDER_BATCH", "16", 0);
             setenv("BL_DYNAMIC_LIGHTS", "0", 0);
+            setenv("BL_SHADOW_LEVEL", "1", 0);
         }
         plat_log("[gameos] active, performance defaults %s", plat_gameos_fast ? "on" : "off");
         return;

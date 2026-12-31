@@ -248,7 +248,7 @@ The "19 waits a frame" are the loading of the map inside the first 600-frame ave
 
 ## GameOS performance profile
 
-The PC stand uses Mesa llvmpipe here. Measure the main thread with `CLOCK_THREAD_CPUTIME_ID`
+Check the GL renderer in each run’s startup log. Measure the main thread with `CLOCK_THREAD_CPUTIME_ID`
 after loading the map. GPU timings and wall-clock FPS from this setup do not predict Vita FPS.
 
 | Map | Original lighting | `r_dynamic 0` | Restored |
@@ -346,8 +346,9 @@ group of commands visible to the render thread with one atomic store.
 | `sm_pier_1` | 256835 | 1797845 | 77276 |
 | `sp_theatre` | 35520 | 248640 | 9600 |
 
-In a separate run without the probe or frame stats, `LP_NUM_THREADS=1` limited the
-Mesa software rasterizer to one worker. The game thread used the following CPU time
+A separate run without the probe or frame stats set `LP_NUM_THREADS=1`. The logged
+renderer was NVIDIA GeForce GTX 950M, so that Mesa setting had no effect on it.
+The game thread used the following CPU time
 in ms/frame over 242 frames after warmup. The baseline was `b2d4b2f` with its wake
 batch of 16. The three following columns use the new queue publication limit.
 
@@ -358,3 +359,68 @@ batch of 16. The three following columns use the new queue publication limit.
 
 The small differences do not establish a game thread speedup. Measuring the effect
 of fewer state setters on frame rate requires running the GXM backend on Vita.
+
+### Shadow level, guest memory operations and frame timing
+
+On `sm_pier_1`, changing `cl_v_shadows` from the default 3 to 1 reduced the draw
+count near the initial camera from about 1070 to 912. Level 0 gave 905 draws with
+similar game thread CPU time, so the GameOS performance profile uses level 1.
+Set `BL_SHADOW_LEVEL=3` for the original setting. Geometry detail stays unchanged.
+
+The runtime now copies and fills forward runs of 32-bit words with NEON on ARM.
+Backward runs and overlapping copies retain the scalar SR code. The byte comparison
+helper skips equal aligned words and preserves the final byte pair for guest flags.
+Run `sh tests/gameos_perf.sh` to compare memory, registers and results with SR and
+check the frame statistics against known intervals.
+
+In the Linux stand with x87d, the GameOS CPU mask simulation, audio disabled,
+dynamic lighting off and `+fps_max 1000`, game thread CPU time in ms/frame over
+242 frames after warmup was as follows. The Linux build uses host memcpy for the
+bulk copy. These numbers cannot measure the NEON implementation on Vita.
+
+| Map | f0d4120 | New helpers | Helpers and level 1 | f0d4120 again |
+|---|---:|---:|---:|---:|
+| `sm_pier_1` | 15.34 | 14.87 | 13.33 | 15.61 |
+| `sp_theatre` | 4.16 | 4.23 | 4.17 | 4.26 |
+
+For wall-clock timings, use the stand linked with `stand_play.c` and
+`-Wl,--wrap=pin_frame`. The stand reads its actual thread-local guest CPU
+when sending console commands. This also works with a relocated guest heap.
+
+```sh
+BL_SHADOW_LEVEL=1 BL_DYNAMIC_LIGHTS=0 BL_SKIP_INTRO=1 BL_AUDIO=0 BL_RENDER_BATCH=16 \
+    PLAY="$PWD/tests/turn.play" build/linux64/vtmb game \
+    "-game Unofficial_Patch -heapsize 24576 +fps_max 1000 +map sm_pier_1"
+```
+
+The `[budget] stand` windows start after frame 401. Each contains 240 consecutive
+intervals. `turn.play` measures idle, turning left and the resulting camera.
+`shadows.play` compares level 1, level 3 and level 1 again. On Vita enable
+`BL_FRAME_STATS=1` and compare `[budget] gxm` after loading at the same camera.
+GXM measures render-thread submissions. The stand measures the game thread's
+present cadence. Neither counts physical display refreshes.
+
+The second camera run on the NVIDIA GeForce GTX 950M had the following results.
+Averages include late frames. The first run had isolated 90.90 ms and 106.43 ms
+intervals during the turns on the pier and in the theatre respectively. Those
+stalls did not repeat in the second run. The two runs can end at different views
+because the turn lasts for a fixed number of frames.
+
+| Map | Window | FPS | p95 ms | Intervals over 1/60 s |
+|---|---|---:|---:|---:|
+| `sm_pier_1` | Initial view | 74.3 | 16.14 | 6/240 |
+| `sm_pier_1` | Turning | 116.9 | 14.05 | 1/240 |
+| `sm_pier_1` | Final view | 112.3 | 10.64 | 0/240 |
+| `sp_theatre` | Initial view | 246.6 | 4.82 | 0/240 |
+| `sp_theatre` | Turning | 212.7 | 6.60 | 0/240 |
+| `sp_theatre` | Final view | 305.6 | 3.93 | 0/240 |
+
+In the separate shadow test on the pier the sequence of late intervals was
+16/240, 28/240, 2/240. All three windows in the theatre had zero late intervals.
+
+A follow-up GL trace with a fresh NVIDIA shader cache recorded three
+`glLinkProgram` calls at frames 647–648 taking 38.1, 30.6 and 25.2 ms during the
+first turn on the pier. A fourth at frame 731 took 43.9 ms. With the same cache
+on a second launch, no link took over 1 ms after warmup. This diagnostic ran
+alongside a build during the first pass, so avoid comparing its overall frame
+times. Vita uses a different compiler and a separate GXM cache.

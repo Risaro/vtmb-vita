@@ -16,6 +16,7 @@ bl_shaderapi.c
 bl_special.c
 bl_native.c
 bl_prof.c
+bl_rep.c
 bl_sendtable.c
 bl_dsp.c
 bl_hud.c

@@ -59,7 +59,9 @@ done | xargs -P "${JOBS:-4}" -I{} sh -c '$CC $CFLAGS -c "$1" -o "obj/$(basename 
 
 rm -rf sr-src && mkdir sr-src && cp "$SUPPORT"/llasm_*.c sr-src/
 patch -s -d sr-src -p1 < "$REF/tools/sr-x87-flags.patch"
-ls sr-src/llasm_*.c | xargs -P "${JOBS:-4}" -I{} sh -c '$CC $CFLAGS -w -c "$1" -o "obj/sr_$(basename "$1" .c).o"' sh {}
+# Keep SR's scalar fallbacks alongside the bulk helpers in bl_rep.c.
+export SR_REP="-Dx86_rep_movsd=bl_scalar_movsd -Dx86_rep_stosd=bl_scalar_stosd -Dx86_repe_cmpsb=bl_scalar_cmpsb"
+ls sr-src/llasm_*.c | xargs -P "${JOBS:-4}" -I{} sh -c '$CC $CFLAGS $SR_REP -w -c "$1" -o "obj/sr_$(basename "$1" .c).o"' sh {}
 
 cp "$HERE"/runtime/llasm/*.llasm .
 export SUPPORT TRIPLE LLC_FLAGS
