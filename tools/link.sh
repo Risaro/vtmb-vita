@@ -3,6 +3,7 @@
 #   TARGET=linux32 tools/link.sh   -> build/linux32/vtmb   (run: build/linux32/vtmb game)
 #   TARGET=vita    tools/link.sh   -> build/vita/vtmb.velf, eboot.bin, vtmb.vpk
 #   GAMEOS=1 on both build_runtime.sh and link.sh -> build/vita-gameos/
+#   GAMEOS_BUNDLE=0                omit installer files when GameOS is already installed
 #   NATIVE=1                       client and vampire from tools/native/build_native.sh
 #   X87=1                          the modules from tools/x87/build_x87.sh (client, vampire native too); X87_OUT=<dir> as there
 #   SKIP="Mss32 binkw32"           leave modules out (their imports then trap)
@@ -76,10 +77,14 @@ else
     vita-make-fself -c -at 0x0E "$OUT/vtmb.velf" "$OUT/eboot.bin"
     if [ -n "$NO_VPK" ]; then ls -la "$OUT/eboot.bin"; exit 0; fi  # NO_VPK=1: only the eboot, for a console that has the bubbles
     # Two bubbles from one eboot: English (Unofficial_Patch) and Russian (Unofficial_Patch_RU,
-    # chosen at start by the title id in plat_vita.c). They share ux0:data/vtmb/game.
+    # chosen at start by the title id in plat_vita.c). They share ux0:vtmb.
     vita-mksfoex -s TITLE_ID=VTMB00001 -d ATTRIBUTE2=12 "Vampire: Bloodlines" "$OUT/param.sfo"
-    vita-pack-vpk -s "$OUT/param.sfo" -b "$OUT/eboot.bin" "$OUT/vtmb.vpk"
     vita-mksfoex -s TITLE_ID=VTMB00002 -d ATTRIBUTE2=12 "Vampire: Bloodlines (RU)" "$OUT/param_ru.sfo"
-    vita-pack-vpk -s "$OUT/param_ru.sfo" -b "$OUT/eboot.bin" "$OUT/vtmb_ru.vpk"
+    if [ "${GAMEOS:-0}" = 1 ] && [ "${GAMEOS_BUNDLE:-1}" = 1 ]; then
+        python3 "$HERE/tools/pack_gameos.py" "$OUT"
+    else
+        vita-pack-vpk -s "$OUT/param.sfo" -b "$OUT/eboot.bin" "$OUT/vtmb.vpk"
+        vita-pack-vpk -s "$OUT/param_ru.sfo" -b "$OUT/eboot.bin" "$OUT/vtmb_ru.vpk"
+    fi
     ls -la "$OUT/eboot.bin" "$OUT/vtmb.vpk" "$OUT/vtmb_ru.vpk"
 fi

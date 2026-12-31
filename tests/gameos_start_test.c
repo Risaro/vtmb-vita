@@ -1,11 +1,11 @@
-// Host test against the upstream header. Only the two SDK calls are simulated.
+// Host test against the upstream header. SDK calls are simulated.
 #include <assert.h>
 #include <stdlib.h>
 #include <gameos_sdk.h>
 #include "plat.h"
 
 static GameosSdkInstallStatus status;
-static int boots, result;
+static int boots, result, bundled, offers;
 
 GameosSdkInstallStatus gameosSdkCheckInstallStatus(GameosProfile profile)
 {
@@ -13,10 +13,23 @@ GameosSdkInstallStatus gameosSdkCheckInstallStatus(GameosProfile profile)
     return status;
 }
 
-int gameosSdkBootSelf(GameosProfile profile)
+int gameosSdkHasBundledPayloads(const char *dir)
 {
-    assert(profile == GAMEOS_PROFILE_DEFAULT);
-    boots++;
+    assert(!strcmp(dir, "app0:gameos_data"));
+    return bundled;
+}
+
+int gameosSdkBootEx(const GameosSdkBootOptions *options)
+{
+    assert(options->size == sizeof *options && options->profile == GAMEOS_PROFILE_DEFAULT);
+    assert(!options->self_path && !options->present_cb);
+    if (status == GAMEOS_SDK_STATUS_READY) {
+        assert(options->flags == GAMEOS_SDK_BOOT_FLAG_NONE);
+        boots++;
+    } else {
+        assert(bundled && options->flags == GAMEOS_SDK_BOOT_FLAG_ALLOW_INSTALL);
+        offers++;
+    }
     return result;
 }
 
@@ -35,6 +48,20 @@ int main(void)
     status = GAMEOS_SDK_STATUS_LOADER_INACTIVE;
     plat_gameos_start();
     assert(!boots && !plat_gameos_active);
+    bundled = 1;
+    result = GAMEOS_SDK_ERR_CANCELED;
+    status = GAMEOS_SDK_STATUS_NOT_INSTALLED;
+    plat_gameos_start();
+    assert(offers == 1 && !plat_gameos_active);
+    status = GAMEOS_SDK_STATUS_LOADER_INACTIVE;
+    plat_gameos_start();
+    status = GAMEOS_SDK_STATUS_LOADER_OUTDATED;
+    plat_gameos_start();
+    assert(offers == 3 && !boots && !plat_gameos_active);
+    setenv("BL_GAMEOS", "0", 1);
+    plat_gameos_start();
+    assert(offers == 3);
+    unsetenv("BL_GAMEOS");
     status = GAMEOS_SDK_STATUS_READY;
     result = GAMEOS_SDK_ERR_CANCELED;
     plat_gameos_start();
@@ -53,7 +80,7 @@ int main(void)
     unsetenv("BL_GAMEOS_FAST");
     setenv("BL_GXM", "0", 1);
     plat_gameos_start();
-    assert(boots == 2 && plat_gameos_active);
+    assert(offers == 3 && boots == 2 && plat_gameos_active);
     assert(plat_gameos_fast && !strcmp(getenv("BL_GXM"), "0") && !strcmp(getenv("BL_RENDER_BATCH"), "16"));
     assert(!strcmp(getenv("BL_DYNAMIC_LIGHTS"), "0"));
     return 0;

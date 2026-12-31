@@ -1,0 +1,27 @@
+"""Verify the bundled installer and title-specific files after a GAMEOS=1 build."""
+from pathlib import Path
+import sys
+import zipfile
+
+
+def check(out, release):
+    with zipfile.ZipFile(release) as source:
+        expected = {"gameos_" + p: source.read(p) for p in source.namelist()
+                    if p.startswith("data/") and not p.endswith("/")}
+    assert "gameos_data/gameos_loader.skprx" in expected
+    for fw in ("fw360", "fw365"):
+        assert expected[f"gameos_data/{fw}/gameos.skprx"]
+    expected["eboot.bin"] = (out / "eboot.bin").read_bytes()
+    for suffix, title in (("", b"VTMB00001"), ("_ru", b"VTMB00002")):
+        expected["sce_sys/param.sfo"] = (out / f"param{suffix}.sfo").read_bytes()
+        assert title in expected["sce_sys/param.sfo"]
+        path = out / f"vtmb{suffix}.vpk"
+        with zipfile.ZipFile(path) as game:
+            assert sorted(game.namelist()) == sorted(expected), path
+            for name, content in expected.items():
+                assert game.read(name) == content, (path, name)
+        print(f"{path}: {title.decode()}, all {len(expected)} files match")
+
+
+if __name__ == "__main__":
+    check(Path(sys.argv[1]), Path(sys.argv[2]))

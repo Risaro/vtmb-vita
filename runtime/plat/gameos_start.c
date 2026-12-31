@@ -24,13 +24,25 @@ void plat_gameos_start(void)
     }
 
     const char *prompt = getenv("BL_GAMEOS");
-    if (status != GAMEOS_SDK_STATUS_READY || (prompt && !strcmp(prompt, "0"))) {
-        plat_log("[gameos] stock, no prompt (SDK status %d)", status);
-        return;
+    if (prompt && !strcmp(prompt, "0")) return;
+
+    GameosSdkBootOptions options;
+    gameosSdkBootOptionsInit(&options, GAMEOS_PROFILE_DEFAULT);
+    if (status != GAMEOS_SDK_STATUS_READY) {
+        int installable = status == GAMEOS_SDK_STATUS_NOT_INSTALLED ||
+                          status == GAMEOS_SDK_STATUS_LOADER_INACTIVE ||
+                          status == GAMEOS_SDK_STATUS_LOADER_OUTDATED;
+        if (!installable || !gameosSdkHasBundledPayloads("app0:gameos_data")) {
+            plat_log("[gameos] stock, no prompt (SDK status %d)", status);
+            return;
+        }
+        // Keep the SDK's confirmation, config backup and reboot prompts enabled.
+        options.flags = GAMEOS_SDK_BOOT_FLAG_ALLOW_INSTALL;
+        plat_log("[gameos] offering setup (SDK status %d)", status);
     }
 
     // The SDK asks for confirmation on stock. A warm boot starts a fresh process.
     // Declining or failing to boot leaves this process on stock firmware.
-    int result = gameosSdkBootSelf(GAMEOS_PROFILE_DEFAULT);
+    int result = gameosSdkBootEx(&options);
     plat_log("[gameos] boot returned %d", result);
 }
