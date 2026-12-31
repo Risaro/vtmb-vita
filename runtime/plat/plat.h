@@ -4,6 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef BL_GAMEOS
+void plat_gameos_start(void);
+extern int plat_gameos_active;
+#endif
+
 // Memory for the guest heap: one block of up to `want` bytes (16-byte aligned);
 // *got is what was reserved. NULL when nothing could be reserved.
 void *plat_heap_block(uint32_t want, uint32_t *got);

@@ -38,6 +38,9 @@ is by Risaro.
 
 ## Run
 
+For the optional PSP2-GameOS build, see [Vita installation and GameOS](docs/VITA_INSTALL.md).
+The standard build has no GameOS SDK dependency.
+
 ```sh
 git clone --recursive https://github.com/Alyx-ML/Bloodlines-MacOS-Metal reference/Bloodlines-MacOS-Metal
 sh tools/build_tools.sh

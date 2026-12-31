@@ -1,6 +1,6 @@
 // Platform layer for the PS Vita: vitaGL, SceCtrl/SceTouch input, SceAudio output.
 //
-// Files: ux0:data/vtmb/game (the game folder from the GOG installer: Bin/, Vampire/,
+// Files: ux0:vtmb (the game folder from the GOG installer: Bin/, Vampire/,
 // Unofficial_Patch/...), ux0:data/vtmb/fonts (Liberation TTFs), log in ux0:data/vtmb/log.txt.
 // Optional ux0:data/vtmb/config.txt: lines KEY=VALUE set as environment variables
 // (BL_HEAP_MB=..., BL_KEYS=..., the BL_* traces).
@@ -85,9 +85,11 @@ static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 
 void *plat_heap_block(uint32_t want, uint32_t *got)
 {
-    SceKernelFreeMemorySizeInfo info;
-    info.size = sizeof info;
-    sceKernelGetFreeMemorySize(&info);
+    SceKernelFreeMemorySizeInfo info = { .size = sizeof info };
+    if (sceKernelGetFreeMemorySize(&info) < 0) {
+        plat_log("[mem] cannot query free memory");
+        return NULL;
+    }
     uint32_t free_ram = (uint32_t)info.size_user, reserve = RESERVE_MB << 20;
     uint32_t size = want;
     if (free_ram < reserve + (16u << 20)) size = 0;
@@ -113,11 +115,19 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
             }
         }
     }
+    const char *al = getenv("BL_HEAP_ALIGN");
+    int align = al ? atoi(al) : 1;
+#ifdef BL_GAMEOS
+    // Let GameOS choose superpage alignment. Explicit alignment disables promotion.
+    if (plat_gameos_active && !al) {
+        align = 0;
+        size &= ~((4u << 20) - 1);
+    }
+#endif
     for (; size >= (16u << 20); size -= 4u << 20) {
         // 1 MB alignment lets the kernel map it with large pages, which the A9's small TLB needs. BL_HEAP_ALIGN=0: off.
         SceKernelAllocMemBlockOpt opt = { .size = sizeof opt, .attr = 4 /* has alignment */, .alignment = 1u << 20 };
-        const char *al = getenv("BL_HEAP_ALIGN");
-        SceUID b = al && !atoi(al) ? -1 : sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, &opt);
+        SceUID b = align ? sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, &opt) : -1;
         if (b >= 0) plat_log("[mem] heap block aligned to 1 MB");
         if (b < 0) b = sceKernelAllocMemBlock("vtmb_heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
         if (b < 0) continue;
@@ -425,10 +435,6 @@ static void read_config(void)
 int main(int argc, char **argv)
 {
     (void)argc, (void)argv;
-    scePowerSetArmClockFrequency(444);
-    scePowerSetBusClockFrequency(222);
-    scePowerSetGpuClockFrequency(222);
-    scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir(ROOT, 0777);
     log_file = fopen(ROOT "/log.txt", "w");
     // The runtime's diagnostics ([loader], [guest], BL_IMPORT_TRACE, ...) go to stderr,
@@ -446,6 +452,16 @@ int main(int argc, char **argv)
     }
     plat_log("vtmb-vita starting (%s)", title[0] ? title : "?");
     read_config();
+#ifdef BL_GAMEOS
+    plat_gameos_start();
+    if (!plat_gameos_active)  // GameOS owns the clocks.
+#endif
+    {
+        scePowerSetArmClockFrequency(444);
+        scePowerSetBusClockFrequency(222);
+        scePowerSetGpuClockFrequency(222);
+        scePowerSetGpuXbarClockFrequency(166);
+    }
     signal(SIGSEGV, plat_crash_handler);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);

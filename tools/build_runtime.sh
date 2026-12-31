@@ -9,6 +9,16 @@ SUPPORT="$REF/third_party/SR/SR/llasm-support"
 TARGET="${TARGET:-vita}"
 VITASDK="${VITASDK:-$HOME/vitasdk}"
 OUT="$HERE/build/runtime-$TARGET"
+if [ "${GAMEOS:-0}" = 1 ]; then
+    [ "$TARGET" = vita ] || { echo "GAMEOS=1 requires TARGET=vita" >&2; exit 1; }
+    SDK="${GAMEOS_SDK_DIR:-$HERE/reference/PSP2-GameOS/sdk}"
+    [ -f "$SDK/include/gameos_sdk.h" ] || { echo "GameOS SDK missing at $SDK (see docs/VITA_INSTALL.md)" >&2; exit 1; }
+    SDK="$(cd "$SDK" && pwd)"
+    OUT="$OUT-gameos"
+    export VITASDK PATH="$VITASDK/bin:$PATH"
+    cmake -S "$SDK" -B "$OUT/sdk"
+    cmake --build "$OUT/sdk" --target gameos_sdk
+fi
 if [ "$TARGET" = linux32 ]; then
     CC="clang -m32"
     AR="llvm-ar"
@@ -26,6 +36,9 @@ else
     AR="$VITASDK/bin/arm-vita-eabi-ar"
     TRIPLE="armv7a-none-eabihf"; LLC_FLAGS="-mcpu=cortex-a9 -mattr=+neon,+vfp3,-thumb-mode -float-abi=hard -relocation-model=static"
     PFLAGS="-DBL_VITA=1"
+    if [ "${GAMEOS:-0}" = 1 ]; then
+        PFLAGS="$PFLAGS -DBL_GAMEOS=1 -I$SDK/include"
+    fi
 fi
 mkdir -p "$OUT/obj"
 cd "$OUT"
@@ -36,6 +49,7 @@ python3 -I "$REF/tools/gen_com.py" "$HERE/runtime/d3d9/com.def" com.llasm com_ge
 
 CFLAGS="-include bl_compat.h -std=gnu2x -O2 -Wall -Wno-unused-function -Wno-unknown-pragmas -fno-strict-aliasing $PFLAGS -I. -I$HERE/runtime -I$HERE/runtime/d3d9 -I$HERE/runtime/plat -I$SUPPORT"
 PLAT=plat/plat_vita.c
+[ "${GAMEOS:-0}" = 1 ] && PLAT="$PLAT plat/gameos_start.c"
 case "$TARGET" in linux32|linux64) PLAT=plat/plat_linux32.c ;; esac
 # One compiler per core; xargs fails if any of them does.
 export CC CFLAGS HERE

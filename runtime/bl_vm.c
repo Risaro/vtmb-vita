@@ -58,6 +58,10 @@ static int small_arena = -1;
 void bl_vm_init(void)
 {
     uint32_t want = (uint32_t)BL_HEAP_MB << 20, total = 0;
+#ifdef BL_GAMEOS
+    // plat_heap_block sizes each arena from actual free memory minus the renderer reserve.
+    if (plat_gameos_active) want = UINT32_MAX;
+#endif
     const char *env = getenv("BL_HEAP_MB");
     if (env && atoi(env) > 0) want = (uint32_t)atoi(env) << 20;
     while (total < want && narenas < MAX_ARENAS) {

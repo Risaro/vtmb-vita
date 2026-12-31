@@ -2,6 +2,7 @@
 # Link the game: every recompiled module + the runtime.
 #   TARGET=linux32 tools/link.sh   -> build/linux32/vtmb   (run: build/linux32/vtmb game)
 #   TARGET=vita    tools/link.sh   -> build/vita/vtmb.velf, eboot.bin, vtmb.vpk
+#   GAMEOS=1 on both build_runtime.sh and link.sh -> build/vita-gameos/
 #   NATIVE=1                       client and vampire from tools/native/build_native.sh
 #   X87=1                          the modules from tools/x87/build_x87.sh (client, vampire native too); X87_OUT=<dir> as there
 #   SKIP="Mss32 binkw32"           leave modules out (their imports then trap)
@@ -15,6 +16,18 @@ SUF=""
 [ "$TARGET" = linux32 ] && SUF=".x86"
 [ "$TARGET" = linux64 ] && SUF=".x64"
 OUT="${OUT_DIR:-$B/$TARGET}"  # OUT_DIR: link somewhere else, leaving the last build alone
+RUNTIME="$B/runtime-$TARGET"
+DIALOG=-lSceCommonDialog_stub
+GAMEOS_LIBS=""
+if [ "${GAMEOS:-0}" = 1 ]; then
+    [ "$TARGET" = vita ] || { echo "GAMEOS=1 requires TARGET=vita" >&2; exit 1; }
+    OUT="${OUT_DIR:-$B/vita-gameos}"
+    RUNTIME="$RUNTIME-gameos"
+    [ -f "$RUNTIME/libbl_runtime.a" ] || { echo "Run GAMEOS=1 sh tools/build_runtime.sh first" >&2; exit 1; }
+    # GameOS has no CommonDialog. The SDK only uses it on stock firmware.
+    DIALOG=-lSceCommonDialog_stub_weak
+    GAMEOS_LIBS="-L$RUNTIME/sdk -lgameos_sdk -lSceKernelModulemgr_stub -lSceKernelThreadMgr_stub -lSceSysmem_stub"
+fi
 mkdir -p "$OUT"
 objs=""
 : > "$OUT/defsyms.txt"
@@ -46,10 +59,10 @@ else
     link_vita() {
     # shellcheck disable=SC2086
     arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -Wl,-q -Wl,-z,nocopyreloc -o "$OUT/vtmb.elf" $objs $PAD \
-        -Wl,--whole-archive "$B/runtime-vita/libbl_runtime.a" -lpthread -Wl,--no-whole-archive $DEFSYMS \
+        -Wl,--whole-archive "$RUNTIME/libbl_runtime.a" -lpthread -Wl,--no-whole-archive $DEFSYMS $GAMEOS_LIBS \
         -lvitaGL -lvitashark -lstdc++ -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lmathneon -lz -lm \
         -lSceDisplay_stub -lSceGxm_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub -lScePower_stub \
-        -lSceAppMgr_stub -lSceAppUtil_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceKernelDmacMgr_stub \
+        -lSceAppMgr_stub -lSceAppUtil_stub "$DIALOG" -lSceSysmodule_stub -lSceKernelDmacMgr_stub \
         -lSceIofilemgr_stub -lSceRtc_stub -lScePerf_stub $EXTRA_LDFLAGS
     }
     link_vita
