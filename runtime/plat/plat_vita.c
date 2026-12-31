@@ -116,6 +116,13 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
     else if (size > free_ram - reserve) size = (free_ram - reserve) & ~((1u << 20) - 1);
     plat_log("[mem] free user RAM %u MB, CDRAM %u MB, phycont %u MB; guest heap block %u MB", free_ram >> 20,
              (uint32_t)info.size_cdram >> 20, (uint32_t)info.size_phycont >> 20, size >> 20);
+#ifdef BL_GAMEOS
+    // Keep PhyCont intact on Venezia profiles. GameOS guest RAM is USER_RW only.
+    if (plat_gameos_active && size < minimum) {
+        *got = 0;
+        return NULL;
+    }
+#endif
     // Main RAM used up: the cached physically contiguous pool (~26 MB, which only
     // vitaGL's fallback would use) becomes another arena, keeping PHYCONT_KEEP_MB.
     static int phycont_done;
@@ -176,7 +183,10 @@ void *plat_cold_block(uint32_t size)
         return NULL;
     }
     void *p = NULL;
-    sceKernelGetMemBlockBase(b, &p);
+    if (sceKernelGetMemBlockBase(b, &p) < 0 || !p) {
+        sceKernelFreeMemBlock(b);
+        return NULL;
+    }
     plat_log("[mem] guest heap block %u MB from CDRAM", size >> 20);
     return p;
 }
@@ -409,7 +419,7 @@ static int audio_thread(SceSize args, void *argp)
 {
     (void)args, (void)argp;
 #ifdef BL_GAMEOS
-    if (plat_gameos_active && (plat_gameos_cpus & 8)) plat_vita_affinity("audio", 8);
+    if (plat_gameos_active) plat_vita_pin("audio", 8);
 #endif
     int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, AUDIO_FRAMES, 44100, SCE_AUDIO_OUT_MODE_STEREO);
     if (port < 0) {

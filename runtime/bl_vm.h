@@ -29,7 +29,8 @@ int bl_guest_fits(uint32_t addr, uint32_t size);
 int bl_guest_heap_has(uint32_t addr, uint32_t len);
 // Bytes handed out from the reserved blocks so far, and the total reserved.
 void bl_guest_heap_usage(uint32_t *used, uint32_t *total);
-uint32_t bl_guest_heap_free(void);
+// Locked snapshot excluding any separate CDRAM arena.
+void bl_guest_ram_usage(uint32_t *used, uint32_t *total);
 // Arena i of the guest heap (the GPU maps them all): 0 on success, -1 past the last one.
 int bl_heap_arena(int i, uint32_t *base, uint32_t *size);
 

@@ -1558,18 +1558,20 @@ uint32_t bl_k32_GlobalLock_c(uint32_t p) { return p; }
 uint32_t bl_k32_GlobalUnlock_c(uint32_t p) { (void)p; return 0; }
 uint32_t bl_k32_GlobalSize_c(uint32_t p) { return p ? bl_guest_size(p) : 0; }
 
-// MEMORYSTATUS (32 bytes): report 1 GiB physical, 2 GiB virtual.
+// MEMORYSTATUS (32 bytes). Keep the original desktop defaults outside GameOS.
 uint32_t bl_k32_GlobalMemoryStatus_c(uint32_t ms)
 {
     uint32_t v[8] = { 32, 10, 1u << 30, 1u << 29, 2u << 30, 1u << 30, 2u << 30, 1u << 30 };
     v[7] = (2u << 30) - (256u << 20);
 #ifdef BL_GAMEOS
-    if (plat_gameos_active && plat_gameos_main_bytes) {
-        // The guest can only allocate from its arenas. There is no swap on Vita.
-        uint32_t available = bl_guest_heap_free();
-        v[2] = v[4] = plat_gameos_main_bytes;
-        v[3] = v[5] = available < v[2] ? available : v[2];
-        v[1] = 100 - (uint32_t)((uint64_t)v[3] * 100 / v[2]);
+    if (plat_gameos_active) {
+        // The SDK profile table describes possible boots, not the current
+        // process. Only report RAM actually reserved for guest allocations.
+        uint32_t used, total;
+        bl_guest_ram_usage(&used, &total);
+        v[2] = v[4] = total;
+        v[3] = v[5] = used < total ? total - used : 0;
+        v[1] = total ? 100 - (uint32_t)((uint64_t)v[3] * 100 / total) : 100;
     }
 #endif
     memcpy(G(ms), v, sizeof v);

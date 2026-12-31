@@ -144,7 +144,7 @@ static void *render_main(void *arg)
 {
     (void)arg;
 #ifdef BL_VITA
-    plat_vita_affinity("render", 4);
+    plat_vita_pin("render", 4);
 #endif
     bl_crash_thread_init();
     for (;;) {

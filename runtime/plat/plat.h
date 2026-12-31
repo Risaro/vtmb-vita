@@ -13,7 +13,18 @@ void plat_gameos_start(void);
 extern int plat_gameos_active;
 extern int plat_gameos_fast;
 extern unsigned plat_gameos_cpus;
-extern uint32_t plat_gameos_main_bytes;
+#endif
+
+#if defined(BL_VITA) || defined(BL_GAMEOS)
+// A thread can inherit the game's CPU0 pin. If its preferred core is
+// unavailable, let the scheduler use the whole verified set.
+static inline void plat_vita_pin(const char *role, unsigned preferred)
+{
+#ifdef BL_GAMEOS
+    if (plat_gameos_active && !(plat_gameos_cpus & preferred)) preferred = plat_gameos_cpus;
+#endif
+    plat_vita_affinity(role, preferred);
+}
 #endif
 
 // Memory for the guest heap: one block of up to `want` bytes (16-byte aligned);

@@ -7,19 +7,14 @@
 static GameosSdkInstallStatus status;
 static int boots, result, bundled, offers;
 static unsigned available = 15, affinity;
+static int clamp;
 
 unsigned plat_vita_affinity(const char *role, unsigned mask)
 {
     assert(role);
     affinity = mask;
+    if (clamp) return mask & available;
     return (mask & available) == mask ? mask : 0;
-}
-
-int gameosSdkGetProfileInfo(GameosProfile profile, GameosSdkProfileInfo *out)
-{
-    assert(profile == GAMEOS_PROFILE_DEFAULT);
-    *out = (GameosSdkProfileInfo){ .main_mib = 482, .cdram_mib = 128 };
-    return GAMEOS_SDK_OK;
 }
 
 GameosSdkInstallStatus gameosSdkCheckInstallStatus(GameosProfile profile)
@@ -99,10 +94,26 @@ int main(void)
     assert(offers == 3 && boots == 2 && plat_gameos_active);
     assert(plat_gameos_fast && !strcmp(getenv("BL_GXM"), "0") && !strcmp(getenv("BL_RENDER_BATCH"), "16"));
     assert(!strcmp(getenv("BL_DYNAMIC_LIGHTS"), "0"));
-    assert(plat_gameos_cpus == 15 && affinity == 1 && plat_gameos_main_bytes == (482u << 20));
+    assert(plat_gameos_cpus == 15 && affinity == 1);
+    plat_vita_pin("audio", 8);
+    assert(affinity == 8);
     available = 7;
     plat_gameos_start();
     assert(plat_gameos_cpus == 7 && affinity == 1);
+    plat_vita_pin("audio", 8);
+    assert(affinity == 7);
+    available = 3;
+    plat_gameos_start();
+    assert(plat_gameos_cpus == 3);
+    plat_vita_pin("render", 4);
+    assert(affinity == 3);
+    clamp = 1;
+    available = 13;
+    plat_gameos_start();
+    assert(plat_gameos_cpus == 13);
+    plat_vita_pin("mp3", 2);
+    assert(affinity == 13);
+    clamp = 0;
     available = 1;
     plat_gameos_start();
     assert(plat_gameos_cpus == 1);

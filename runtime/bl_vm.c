@@ -46,7 +46,7 @@ _Noreturn void bl_fatal(const char *fmt, ...)
 #define BL_GROW_MB_DEFAULT 0
 #endif
 #define GROW_MIN (4u << 20)  // a realloc to at least this size moves to the grow arena
-static int grow_arena = -1;
+static int grow_arena = -1, cdram_arena = -1;
 #ifdef BL_VITA
 #define BL_SMALL_MB_DEFAULT 40
 #else
@@ -81,11 +81,20 @@ void bl_vm_init(void)
     uint32_t grow_mb = BL_GROW_MB_DEFAULT;
     const char *ge = getenv("BL_GROW_MB");
     if (ge) grow_mb = (uint32_t)atoi(ge);
-    uint8_t *cold = grow_mb && narenas < MAX_ARENAS ? plat_cold_block(grow_mb << 20) : NULL;
+    if (grow_mb > (UINT32_MAX >> 20) - 32u) grow_mb = 0;
+    int use_cold = grow_mb && narenas < MAX_ARENAS;
+#ifdef BL_GAMEOS
+    // A cached grow arena frees CDRAM for GXM. Keep at least 280 MiB
+    // for other allocations (including the small arena) on large heaps.
+    if (plat_gameos_active && (size_t)(arenas[0].end - arenas[0].base) >> 20 >= 280u + grow_mb)
+        use_cold = 0;
+#endif
+    uint8_t *cold = use_cold ? plat_cold_block(grow_mb << 20) : NULL;
     if (cold) {
         arenas[narenas].base = cold;
         arenas[narenas].end = cold + ((size_t)grow_mb << 20);
         grow_arena = narenas++;
+        cdram_arena = grow_arena;
         total += grow_mb << 20;
     } else if (grow_mb && narenas < MAX_ARENAS && (uint32_t)(arenas[0].end - arenas[0].base) > ((grow_mb + 32u) << 20)) {
         arenas[narenas].base = arenas[0].end - ((size_t)grow_mb << 20);
@@ -110,6 +119,12 @@ void bl_vm_init(void)
         if (!arenas[i].ms) bl_fatal("could not set up guest heap block %d", i);
     }
     plat_log("[heap] %d blocks, %u MiB", narenas, total >> 20);
+#ifdef BL_GAMEOS
+    if (plat_gameos_active)
+        plat_log("[gameos] guest RAM %u MiB, grow %u MiB in %s",
+                 (total >> 20) - (cold ? grow_mb : 0), grow_arena < 0 ? 0 : grow_mb,
+                 cold ? "CDRAM" : "RAM");
+#endif
 }
 
 static pthread_mutex_t heap_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -151,10 +166,11 @@ static int arena_of(const uint8_t *p)
     return -1;
 }
 
-void bl_guest_heap_usage(uint32_t *used, uint32_t *total)
+static void heap_usage(uint32_t *used, uint32_t *total, int skip)
 {
     uint64_t u = 0, t = 0;
     for (int i = 0; i < narenas; i++) {
+        if (i == skip) continue;
         struct mallinfo mi = mspace_mallinfo(arenas[i].ms);
         u += mi.uordblks;
         t += arenas[i].end - arenas[i].base;
@@ -163,13 +179,16 @@ void bl_guest_heap_usage(uint32_t *used, uint32_t *total)
     *total = (uint32_t)t;
 }
 
-uint32_t bl_guest_heap_free(void)
+void bl_guest_heap_usage(uint32_t *used, uint32_t *total)
 {
-    uint32_t used, total;
+    heap_usage(used, total, -1);
+}
+
+void bl_guest_ram_usage(uint32_t *used, uint32_t *total)
+{
     pthread_mutex_lock(&heap_lock);
-    bl_guest_heap_usage(&used, &total);
+    heap_usage(used, total, cdram_arena);
     pthread_mutex_unlock(&heap_lock);
-    return used < total ? total - used : 0;
 }
 
 // One line per arena: how much of the slow CDRAM one (grow) is in use.

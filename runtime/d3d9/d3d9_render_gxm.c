@@ -60,11 +60,13 @@ static void *map_block(const char *name, uint32_t size, SceKernelMemBlockType ty
     size = ALIGN(size, type == SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW ? 256u << 10 : 4096);
     SceUID id = sceKernelAllocMemBlock(name, type, size, NULL);
     void *p = NULL;
-    if (id < 0 || sceKernelGetMemBlockBase(id, &p) < 0) {
-        plat_log("[gxm] no memory for %s, %u KiB: %08x", name, size >> 10, id);
+    int rc = id < 0 ? id : sceKernelGetMemBlockBase(id, &p);
+    if (rc >= 0 && p) rc = sceGxmMapMemory(p, size, SCE_GXM_MEMORY_ATTRIB_RW);
+    if (rc < 0 || !p) {
+        if (id >= 0) sceKernelFreeMemBlock(id);
+        plat_log("[gxm] cannot map %s, %u KiB: %08x", name, size >> 10, (unsigned)rc);
         return NULL;
     }
-    GXM(sceGxmMapMemory(p, size, SCE_GXM_MEMORY_ATTRIB_RW));
     return p;
 }
 
@@ -894,10 +896,6 @@ void gxm_render_init(uint32_t window)
     fence = sceGxmGetNotificationRegion();
     *fence = 0;
 
-    SceKernelFreeMemorySizeInfo fm;
-    memset(&fm, 0, sizeof fm);
-    fm.size = sizeof fm;
-    sceKernelGetFreeMemorySize(&fm);
     const SceKernelMemBlockType ram = SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE;
     SceGxmContextParams cp;
     memset(&cp, 0, sizeof cp);
@@ -908,6 +906,8 @@ void gxm_render_init(uint32_t window)
     cp.fragmentRingBufferMem = map_block("gxm_frag", cp.fragmentRingBufferMemSize = 1u << 20, ram);
     cp.fragmentUsseRingBufferMem = usse_block("gxm_fuse", cp.fragmentUsseRingBufferMemSize = 32u << 10, 1, &fu);
     cp.fragmentUsseRingBufferOffset = fu;
+    if (!cp.hostMem || !cp.vdmRingBufferMem || !cp.vertexRingBufferMem || !cp.fragmentRingBufferMem)
+        bl_fatal("no memory for GXM context buffers");
     GXM(sceGxmCreateContext(&cp, &ctx));
     if (!ctx) bl_fatal("no GXM context");
 
@@ -917,17 +917,29 @@ void gxm_render_init(uint32_t window)
     sp.bufferMem = map_block("gxm_patch", sp.bufferMemSize = 512u << 10, ram);
     sp.vertexUsseMem = usse_block("gxm_vusse", sp.vertexUsseMemSize = 512u << 10, 0, &sp.vertexUsseOffset);
     sp.fragmentUsseMem = usse_block("gxm_fusse", sp.fragmentUsseMemSize = 1u << 20, 1, &sp.fragmentUsseOffset);
+    if (!sp.bufferMem) bl_fatal("no memory for GXM shader patcher");
     GXM(sceGxmShaderPatcherCreate(&sp, &patcher));
+    if (!patcher) bl_fatal("no GXM shader patcher");
     ring = map_block("gxm_ring", 3 * SEG, ram);
 
+    if (!ring) bl_fatal("no memory for GXM ring");
+    // Query after GXM setup. A failed query must not wrap into a huge pool.
+    SceKernelFreeMemorySizeInfo fm = { .size = sizeof fm };
+    if (sceKernelGetFreeMemorySize(&fm) < 0 || fm.size_cdram <= (1 << 20))
+        bl_fatal("cannot reserve GXM CDRAM");
     uint32_t csize = ((uint32_t)fm.size_cdram - (1u << 20)) & ~((256u << 10) - 1);
-    while (!(pool = map_block("gxm_pool", csize, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW)) && csize > (8u << 20)) csize -= 2u << 20;
-    if (!pool || !ring) bl_fatal("no memory for the GXM renderer");
+    while (csize >= (8u << 20)) {
+        pool = map_block("gxm_pool", csize, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW);
+        if (pool) break;
+        csize -= 2u << 20;
+    }
+    if (!pool) bl_fatal("no memory for the GXM renderer");
     blocks[0] = calloc(1, sizeof *blocks[0]);
     blocks[0]->at = pool, blocks[0]->size = pool_size[0] = csize;
     cc_reserve();
-    sceKernelGetFreeMemorySize(&fm);
-    uint32_t keep = 5u << 20, rsize = (uint32_t)fm.size_user > keep ? ((uint32_t)fm.size_user - keep) & ~0xFFFFFu : 0;
+    uint32_t rsize = 0;
+    if (sceKernelGetFreeMemorySize(&fm) >= 0 && fm.size_user > (5 << 20))
+        rsize = ((uint32_t)fm.size_user - (5u << 20)) & ~0xFFFFFu;
     void *rp = rsize ? map_block("gxm_pool_ram", rsize, ram) : NULL;
     if (rp) blocks[1] = calloc(1, sizeof *blocks[1]), blocks[1]->at = rp, blocks[1]->ram = 1, blocks[1]->size = pool_size[1] = rsize;
 

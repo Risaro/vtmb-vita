@@ -85,7 +85,7 @@ static void *worker(void *arg)
 {
     (void)arg;
 #ifdef BL_VITA
-    plat_vita_affinity("mp3", 2);
+    plat_vita_pin("mp3", 2);
 #endif
     bl_crash_thread_init();
     _cpu *cpu = bl_cpu_new(256u << 10);
