@@ -113,6 +113,8 @@ GAMEOS=1 X87=1 sh tools/link.sh
 
 Параметр `BL_LARGE_MB` выделяет из основной гостевой кучи отдельную область размером от 9 до 64 МиБ, если после разделения останется больше 64 МиБ. Сначала движок пытается разместить данные в обычной памяти. При неудаче запросы от 8 МиБ получают доступ к резерву до вытеснения моделей. Для меньших запросов он доступен после исчерпания остальных вариантов. Значение 0 отключает резерв. Общий объём памяти остаётся прежним.
 
+На обычной Vita при включённом GXM и начальном объёме гостевой кучи от 256 до 269 МиБ порт может увеличить её после исчерпания вытесняемых ресурсов. Для запроса меньше 8 МиБ он сначала пытается получить 4–6 МиБ из кучи newlib, оставляя ей минимум 4 МиБ сверх текущего расхода. Если нужно, он может взять ещё 3 МиБ из PhyCont при наличии хотя бы 4 МиБ. Каждую область можно получить один раз до выхода из игры. В журнале это строки `[mem] pressure`. В GameOS и при явном задании `BL_HEAP_MB` этот механизм отключён.
+
 При уменьшении блока аллокатор возвращает неиспользуемый хвост от 4 КиБ в ту же область. Для просмотра расхода системной кучи и остатка свободной памяти ядра смотрите строку `[mem] newlib` каждые 600 кадров с `BL_FRAME_STATS=1`.
 
 ### Проверка загрузки New Game в Vita3K
@@ -133,11 +135,11 @@ cc -DBL_GAMEOS -Iruntime/plat -Ireference/PSP2-GameOS/sdk/include \
 build/gameos_start_test
 sh tests/gameos_perf.sh
 cc -O2 -no-pie -ffunction-sections -fdata-sections -Wl,--gc-sections \
-    -DBL_GAMEOS -DBL_LINUX32 -Iruntime -Iruntime/plat -include bl_compat.h \
+    -DBL_GAMEOS -DBL_LINUX32 -DBL_TEST_PRESSURE -Iruntime -Iruntime/plat -include bl_compat.h \
     -Ireference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support \
     tests/gameos_resources_test.c runtime/bl_kernel32.c runtime/bl_vm.c \
     runtime/bl_heap_dl.c -o build/gameos_resources_test
-for mode in large small denied compact stock; do build/gameos_resources_test "$mode" || exit 1; done
+for mode in large small denied compact stock pressure; do build/gameos_resources_test "$mode" || exit 1; done
 ```
 
 Для побайтовой проверки обеих сборок с установщиком выполните из корня репозитория

@@ -20,7 +20,7 @@ uint32_t X86_InterruptFlag;  // used by llasm_pushx.c (pushfd/popfd)
 #define MAX_ARENAS 32
 static struct { uint8_t *base, *end; mspace ms; } arenas[MAX_ARENAS];
 static int narenas;
-static int compact_heap;
+static int compact_heap, allow_pressure;
 int bl_heap_compact(void) { return compact_heap; }
 #define HDR 16
 #define MAGIC 0xB10C4EA9u
@@ -112,6 +112,7 @@ void bl_vm_init(void)
     // previous scene is still live. Leave larger GameOS heaps unchanged.
     const char *gxm = getenv("BL_GXM");
     compact_heap = gxm && atoi(gxm) && total >= (256u << 20) && total < (280u << 20);
+    allow_pressure = compact_heap && total < (270u << 20) && !env;
     uint32_t small_mb = compact_heap ? 34 : BL_SMALL_MB_DEFAULT;
     const char *se = getenv("BL_SMALL_MB");
     if (se) {
@@ -295,6 +296,23 @@ static uint32_t bl_guest_malloc_unlocked(uint32_t size)
         bl_guest_free_unlocked(victim);
         block = arena_alloc(size);
     }
+#if defined(BL_VITA) || defined(BL_TEST_PRESSURE)
+    // Only the heap owner adds arenas. Preserve the contiguous extent
+    // while a smaller request can be served by spare platform memory.
+    if (!block && allow_pressure && size < LARGE_MIN && narenas < MAX_ARENAS) {
+        uint32_t got = 0;
+        uint8_t *base = plat_pressure_block(size + HDR + 4096u, &got);
+        if (base) {
+            mspace ms = create_mspace_with_base(base, got, 0);
+            if (!ms) bl_fatal("cannot create pressure arena");
+            arenas[narenas].base = base;
+            arenas[narenas].end = base + got;
+            arenas[narenas].ms = ms;
+            narenas++;
+            block = mspace_malloc(ms, (size_t)size + HDR);
+        }
+    }
+#endif
     if (!block && large_arena >= 0 && size < LARGE_MIN)
         block = mspace_malloc(arenas[large_arena].ms, (size_t)size + HDR);
     if (!block) {

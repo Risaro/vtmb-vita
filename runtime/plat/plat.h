@@ -32,6 +32,9 @@ static inline void plat_vita_pin(const char *role, unsigned preferred)
 void *plat_heap_block(uint32_t want, uint32_t *got);
 // Memory outside the main RAM for rarely touched big blocks (the Vita's CDRAM), or NULL.
 void *plat_cold_block(uint32_t size);
+#if defined(BL_VITA) || defined(BL_TEST_PRESSURE)
+void *plat_pressure_block(uint32_t need, uint32_t *got);
+#endif
 void plat_mem_stats(void);  // logs what the platform has left (GPU pools, system heap)
 
 // Folder holding the game's files (Bin/, Vampire/, Unofficial_Patch/...), no trailing slash.

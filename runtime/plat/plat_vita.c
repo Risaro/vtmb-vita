@@ -189,6 +189,47 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
     return NULL;
 }
 
+// Called only after cache reclamation fails on a compact stock GXM
+// heap. Each backing block has the same lifetime as the other arenas.
+// Never promise memory to the guest before we own the actual block.
+void *plat_pressure_block(uint32_t need, uint32_t *got)
+{
+#ifdef BL_GAMEOS
+    if (plat_gameos_active) return NULL;
+#endif
+    static int borrowed, extended_pc;
+    const uint32_t mb = 1u << 20;
+    if (!borrowed && need <= 6 * mb) {
+        uint32_t used = (uint32_t)mallinfo().uordblks;
+        for (uint32_t size = 6 * mb; size >= 4 * mb && size >= need; size -= mb) {
+            // Leave at least 4 MiB beyond the current native high load.
+            if ((uint64_t)used + size + 4 * mb > (unsigned)_newlib_heap_size_user) continue;
+            void *p = memalign(16, size);
+            if (!p) continue;
+            borrowed = 1;
+            *got = size;
+            plat_log("[mem] pressure: %u KiB from newlib, %u KiB previously used", size >> 10, used >> 10);
+            return p;
+        }
+    }
+    if (!extended_pc && need <= 3 * mb) {
+        SceKernelFreeMemorySizeInfo fm = { .size = sizeof fm };
+        if (sceKernelGetFreeMemorySize(&fm) < 0 || fm.size_phycont < (int)(4 * mb)) return NULL;
+        SceUID id = sceKernelAllocMemBlock("vtmb_pc_spare", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, 3 * mb, NULL);
+        if (id < 0) return NULL;
+        void *p = NULL;
+        if (sceKernelGetMemBlockBase(id, &p) < 0 || !p) {
+            sceKernelFreeMemBlock(id);
+            return NULL;
+        }
+        extended_pc = 1;
+        *got = 3 * mb;
+        plat_log("[mem] pressure: 3 MiB from phycont");
+        return p;
+    }
+    return NULL;
+}
+
 // The grow arena (vampire's 30 MB item table, which only grows by realloc and is read now
 // and then) lives in CDRAM: main RAM is what the maps run out of, while the GPU pool
 // keeps enough for the textures. Allocated before vitaGL takes the rest of CDRAM.

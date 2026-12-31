@@ -14,7 +14,26 @@ unsigned plat_gameos_cpus;
 uint32_t (*bl_heap_reclaim)(void);
 static uint32_t si[9], ms[8], budget;
 static _Alignas(16) unsigned char ram[320u << 20], cdram[40u << 20];
-static int offered, cold_requests, deny_cold;
+static int offered, cold_requests, deny_cold, pressure;
+#ifdef BL_TEST_PRESSURE
+static _Alignas(16) unsigned char spare[6u << 20], extra[3u << 20];
+static unsigned loans;
+void *plat_pressure_block(uint32_t need, uint32_t *got)
+{
+    assert(pressure);
+    if (!loans && need <= sizeof spare) {
+        loans++;
+        *got = sizeof spare;
+        return spare;
+    }
+    if (loans == 1 && need <= sizeof extra) {
+        loans++;
+        *got = sizeof extra;
+        return extra;
+    }
+    return NULL;
+}
+#endif
 
 void plat_log(const char *fmt, ...) { (void)fmt; }
 
@@ -67,12 +86,36 @@ static void scratch_test(void)
     int i = 0;
     while (bl_heap_arena(i, &base, &length) == 0 && length != reserve) i++;
     assert(length == reserve);
+#ifdef BL_TEST_PRESSURE
+    uint32_t grow = 0, medium = 0, smaller = 0;
+    if (pressure) {
+        bl_heap_reclaim = NULL;
+        grow = bl_guest_malloc(39u << 20);
+        assert(grow && !loans);
+        medium = bl_guest_malloc(5u << 20);
+        assert(medium && loans == 1 && bl_guest_heap_has(medium, 5u << 20));
+        smaller = bl_guest_malloc(2u << 20);
+        assert(smaller && loans == 2 && bl_guest_heap_has(smaller, 2u << 20));
+    }
+#endif
     uint32_t asset = bl_guest_malloc(9300669);
     assert(asset >= base && asset - base < length);
     bl_guest_free(asset);
+#ifdef BL_TEST_PRESSURE
+    if (pressure) {
+        bl_guest_free(grow);
+        bl_guest_free(medium);
+        bl_guest_free(smaller);
+        assert(bl_heap_arena(4, &base, &length) == 0 && length == sizeof spare);
+        assert(bl_heap_arena(5, &base, &length) == 0 && length == sizeof extra);
+    }
+#endif
     while (n) bl_scratch_free(blocks[--n]);
     bl_guest_ram_usage(&used, &total);
-    assert(used == before && total == budget);
+    if (pressure) {
+        assert(used >= before && used - before < 16384);
+        assert(total == budget + (9u << 20));
+    } else assert(used == before && total == budget);
     bl_heap_reclaim = NULL;
 }
 
@@ -97,7 +140,10 @@ int main(int argc, char **argv)
     assert(argc == 2);
     int large = !strcmp(argv[1], "large");
     deny_cold = !strcmp(argv[1], "denied");
-    int stock = !strcmp(argv[1], "stock");
+#ifdef BL_TEST_PRESSURE
+    pressure = !strcmp(argv[1], "pressure");
+#endif
+    int stock = pressure || !strcmp(argv[1], "stock");
     int compact = stock || !strcmp(argv[1], "compact");
     assert(large || deny_cold || compact || !strcmp(argv[1], "small"));
     budget = large ? sizeof ram : 240u << 20;
@@ -131,6 +177,7 @@ int main(int argc, char **argv)
         assert(!bl_heap_arena(2, &base, &size) && size == (34u << 20));
     }
     scratch_test();
+    if (pressure) budget += 9u << 20;
     uint32_t used, total;
     bl_guest_heap_usage(&used, &total);
     assert(total == budget + (large || deny_cold ? 0 : sizeof cdram));
