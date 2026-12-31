@@ -166,6 +166,29 @@ static int arena_of(const uint8_t *p)
     return -1;
 }
 
+// Only render-thread temporaries. Keep these out of the model eviction path
+// and off the grow arena, which needs contiguous space for the item table.
+void *bl_scratch_alloc(size_t bytes)
+{
+    void *p = NULL;
+    pthread_mutex_lock(&heap_lock);
+    for (int i = 0; i < narenas && !p; i++)
+        if (i != grow_arena && i != small_arena) p = mspace_malloc(arenas[i].ms, bytes);
+    if (!p && small_arena >= 0) p = mspace_malloc(arenas[small_arena].ms, bytes);
+    pthread_mutex_unlock(&heap_lock);
+    return p;
+}
+
+void bl_scratch_free(void *ptr)
+{
+    if (!ptr) return;
+    pthread_mutex_lock(&heap_lock);
+    int i = arena_of(ptr);
+    if (i < 0 || i == grow_arena) bl_fatal("invalid render scratch block");
+    mspace_free(arenas[i].ms, ptr);
+    pthread_mutex_unlock(&heap_lock);
+}
+
 static void heap_usage(uint32_t *used, uint32_t *total, int skip)
 {
     uint64_t u = 0, t = 0;

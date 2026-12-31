@@ -1,0 +1,12 @@
+# Vita3K regression, English VTMB00001. Use in a test profile only.
+BL_GAMEOS=0
+BL_GXM=1
+BL_SKIP_INTRO=1
+BL_FRAME_STATS=1
+BL_DYNAMIC_LIGHTS=0
+BL_SHADOW_LEVEL=1
+BL_RENDER_BATCH=16
+BL_VITA_USER_MB=239
+BL_DATA_DIR=ux0:data/vtmb/replay
+BL_CLICKS=190:427,205 710:223,371 940:274,25 1020:789,455 1090:752,438 1160:713,460
+BL_KEYS=954:back 956:back:u 959:back 961:back:u 964:back 966:back:u 969:back 971:back:u 974:back 976:back:u 979:back 981:back:u 984:back 986:back:u 989:r 991:r:u 994:i 996:i:u 999:s 1001:s:u 1004:a 1006:a:u

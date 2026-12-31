@@ -32,6 +32,40 @@ void *plat_cold_block(uint32_t size)
     return deny_cold ? NULL : cdram;
 }
 
+static uint32_t unexpected_reclaim(void)
+{
+    abort();
+}
+
+static void scratch_test(void)
+{
+    bl_heap_reclaim = unexpected_reclaim;
+    uint32_t used, total, before, budget;
+    bl_guest_ram_usage(&before, &budget);
+    void *blocks[1024];
+    for (unsigned i = 0; i < 1024; i++) {
+        blocks[i] = bl_scratch_alloc(8192);
+        assert(blocks[i] && !((uintptr_t)blocks[i] & 15));
+        memset(blocks[i], i, 8192);
+    }
+    bl_guest_ram_usage(&used, &total);
+    assert(total == budget && used >= before + (8u << 20));
+    for (int i = 1023; i >= 0; i--) {
+        assert(((unsigned char *)blocks[i])[8191] == (unsigned char)i);
+        bl_scratch_free(blocks[i]);
+    }
+    bl_scratch_free(NULL);
+    assert(!bl_scratch_alloc(budget));
+    // Fill the main arenas. No scratch block may spill into the item table.
+    unsigned n = 0;
+    while ((blocks[n] = bl_scratch_alloc(1u << 20))) assert(++n < 1024);
+    assert(n < (budget >> 20) - (cold_requests && !deny_cold ? 0 : 39));
+    while (n) bl_scratch_free(blocks[--n]);
+    bl_guest_ram_usage(&used, &total);
+    assert(used == before && total == budget);
+    bl_heap_reclaim = NULL;
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -55,6 +89,7 @@ int main(int argc, char **argv)
     }
     bl_vm_init();
     assert(cold_requests == !large);
+    scratch_test();
     uint32_t used, total;
     bl_guest_heap_usage(&used, &total);
     assert(total == budget + (large || deny_cold ? 0 : sizeof cdram));

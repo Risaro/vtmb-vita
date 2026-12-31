@@ -18,6 +18,10 @@ void bl_cache_present(void);  // advance the model eviction clock once per displ
 static inline void *bl_g2h(uint32_t guest) { return (void *)(uintptr_t)guest; }
 static inline uint32_t bl_h2g(const void *host) { return (uint32_t)(uintptr_t)host; }
 
+// Render scratch borrows unused RAM without cache eviction or touching the grow arena.
+void *bl_scratch_alloc(size_t bytes);
+void bl_scratch_free(void *ptr);
+
 // Guest heap; returns guest addresses (0 on failure). Thread-safe.
 uint32_t bl_guest_malloc(uint32_t size);
 uint32_t bl_guest_calloc(uint32_t count, uint32_t size);

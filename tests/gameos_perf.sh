@@ -26,6 +26,8 @@ for batch in 1 16 64; do timeout 20 build/gameos/queue_test "$batch"; done
 "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime -Iruntime/d3d9 \
     tests/gameos_state_test.c -o build/gameos/state_test
 build/gameos/state_test
+"${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -pthread -Iruntime tests/gameos_asset_test.c -o build/gameos/asset_test
+build/gameos/asset_test
 compile_test cache bl_cache
 timeout 20 build/gameos/cache_test
-echo 'GameOS memory, frame timing, texture, render queue, GXM state and cache tests passed'
+echo 'GameOS memory, frame timing, texture, render queue, GXM state, asset lookup and cache tests passed'

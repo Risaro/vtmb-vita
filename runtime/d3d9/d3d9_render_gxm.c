@@ -20,6 +20,7 @@
 #include <vitashark.h>
 
 #include "bl_vm.h"
+#include "bl_mspace.h"
 #include "bl_frame_times.h"
 #include "d3d9_cg.h"
 #include "d3d9_objects.h"
@@ -188,58 +189,65 @@ static void shark_said(const char *msg, shark_log_level level, int line)
 }
 
 static uint32_t cc_live, cc_peak;
+struct cc_header {
+    struct cc_header *prev, *next;
+    uint32_t bytes, pad;
+};
+_Static_assert(sizeof(struct cc_header) == 16, "keep compiler buffers aligned");
+static struct cc_header *cc_head;
 
 // The compiler wants more than the C heap has left once a map is loaded, and a failed allocation leaves it broken for every
-// later shader. So it has a reserve of its own: a first-fit list of chunks, each with a 16-byte header, neighbours joined.
+// later shader. Keep its own fixed arena on the render thread. A linear first-fit walk over
+// every live compiler object on each allocation made complex shaders stall the entire frame.
 #define CC_RESERVE (2u << 20)
-struct cc_chunk { uint32_t n, size, used, pad; };  // n: the bytes asked for, where cc_free looks; size: with the header
 static uint8_t *cc_base;
+static mspace cc_space;
 static void cc_reserve(void)
 {
     SceUID id = sceKernelAllocMemBlock("gxm_compiler", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, CC_RESERVE, NULL);
     void *b = NULL;
     if (id < 0 || sceKernelGetMemBlockBase(id, &b) < 0 || !b) {
+        if (id >= 0) sceKernelFreeMemBlock(id);
         plat_log("[gxm] no reserve for the shader compiler: %08x", (unsigned)id);
         return;
     }
-    cc_base = b;
-    *(struct cc_chunk *)b = (struct cc_chunk){ 0, CC_RESERVE, 0, 0 };
-}
-static uint32_t *cc_take(size_t n)
-{
-    if (!cc_base || n > CC_RESERVE - 32) return NULL;
-    uint32_t want = ((uint32_t)n + 31) & ~15u;
-    for (uint8_t *q = cc_base, *end = cc_base + CC_RESERVE; q < end;) {
-        struct cc_chunk *c = (struct cc_chunk *)q;
-        while (!c->used && q + c->size < end && !((struct cc_chunk *)(q + c->size))->used) c->size += ((struct cc_chunk *)(q + c->size))->size;
-        if (!c->used && c->size >= want) {
-            if (c->size - want >= 64) *(struct cc_chunk *)(q + want) = (struct cc_chunk){ 0, c->size - want, 0, 0 }, c->size = want;
-            c->used = 1;
-            return (uint32_t *)c;
-        }
-        q += c->size;
+    cc_space = create_mspace_with_base(b, CC_RESERVE, 0);
+    if (!cc_space) {
+        sceKernelFreeMemBlock(id);
+        plat_log("[gxm] cannot initialize the shader compiler arena");
+        return;
     }
-    return NULL;
+    cc_base = b;
 }
 static void *cc_malloc(size_t n)
 {
-    uint32_t *p = cc_take(n);
-    if (!p && n < 0x7FFFFFF0u) p = memalign(16, n + 16);
+    if (n >= 0x7ffffff0u) return NULL;
+    // Keep frequent small objects local. Large compiler buffers can exceed
+    // 8 MiB together, which starves the C heap used by the renderer itself.
+    struct cc_header *p = n >= 2048 ? bl_scratch_alloc(n + 16) : NULL;
+    if (!p && cc_space) p = mspace_malloc(cc_space, n + 16);
+    if (!p && n < 2048) p = bl_scratch_alloc(n + 16);
     if (!p) {
         plat_log("[gxm] the shader compiler got no memory for %u bytes (%u in use)", (unsigned)n, cc_live);
         return NULL;
     }
-    *p = (uint32_t)n, cc_live += (uint32_t)n;
+    *p = (struct cc_header){ .next = cc_head, .bytes = n };
+    if (cc_head) cc_head->prev = p;
+    cc_head = p;
+    cc_live += n;
     if (cc_live > cc_peak) cc_peak = cc_live;
-    return p + 4;
+    return p + 1;
 }
 static void cc_free(void *p)
 {
     if (!p) return;
-    uint32_t *h = (uint32_t *)p - 4;
-    cc_live -= h[0];
-    if (cc_base && (uint8_t *)h >= cc_base && (uint8_t *)h < cc_base + CC_RESERVE) ((struct cc_chunk *)h)->used = 0;
-    else free(h);
+    struct cc_header *h = (struct cc_header *)p - 1;
+    if (h->next) h->next->prev = h->prev;
+    if (h->prev) h->prev->next = h->next;
+    else cc_head = h->next;
+    cc_live -= h->bytes;
+    if (cc_space && (uintptr_t)h - (uintptr_t)cc_base < CC_RESERVE) mspace_free(cc_space, h);
+    else bl_scratch_free(h);
 }
 
 static struct shader *shader_from_cg(const char *cg, int pixel)
@@ -253,11 +261,16 @@ static struct shader *shader_from_cg(const char *cg, int pixel)
     snprintf(path, sizeof path, "%s/shader_cache_gxm/bl1-%016llx.gxp", plat_user_dir(), (unsigned long long)h);
     FILE *f = fopen(path, "rb");
     if (f) {
-        fseek(f, 0, SEEK_END);
-        long n = ftell(f);
-        rewind(f);
-        s->prog = memalign(16, (size_t)n);
-        if (fread(s->prog, 1, (size_t)n, f) != (size_t)n || sceGxmProgramCheck(s->prog) < 0) free(s->prog), s->prog = NULL;
+        // A power-off during the previous compile can leave a short file. Check
+        // the size in the GXP header (vitashark pads the file to four bytes).
+        long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+        if (n >= 128 && n <= (1 << 20) && fseek(f, 0, SEEK_SET) == 0) {
+            SceGxmProgram *prog = memalign(16, (size_t)n);
+            if (prog && fread(prog, 1, (size_t)n, f) == (size_t)n && !memcmp(prog, "GXP", 4) &&
+                ((sceGxmProgramGetSize(prog) + 3u) & ~3u) == (unsigned)n && sceGxmProgramCheck(prog) >= 0)
+                s->prog = prog;
+            else free(prog);
+        }
         fclose(f);
     }
     if (!s->prog) {
@@ -271,12 +284,17 @@ static struct shader *shader_from_cg(const char *cg, int pixel)
             shark_set_warnings_level(SHARK_WARN_SILENT);
         }
         uint32_t size = (uint32_t)strlen(cg);  // in: the text's length, out: the program's
+        uint64_t start = plat_us();
         SceGxmProgram *p = shark_compile_shader_extended(cg, &size, pixel ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER,
                                                          SHARK_OPT_FAST, SHARK_ENABLE, SHARK_DISABLE, SHARK_ENABLE);
         if (p) {
             s->prog = memalign(16, size);
-            memcpy(s->prog, p, size);
-            if ((f = fopen(path, "wb"))) fwrite(p, 1, size, f), fclose(f);
+            if (s->prog) memcpy(s->prog, p, size);
+            else plat_log("[gxm] no memory for %u-byte shader", (unsigned)size);
+            if ((f = fopen(path, "wb"))) {
+                size_t written = fwrite(p, 1, size, f);
+                if (fclose(f) || written != size) remove(path);
+            }
         } else {
             plat_log("[gxm] %s shader %016llx did not compile (compiler memory %u KiB, stack free %d)", pixel ? "pixel" : "vertex",
                      (unsigned long long)h, cc_peak >> 10, sceKernelGetThreadStackFreeSize(sceKernelGetThreadId()));
@@ -284,6 +302,18 @@ static struct shader *shader_from_cg(const char *cg, int pixel)
             if ((f = fopen(path, "a"))) fprintf(f, "// ==== %016llx\n%s\n", (unsigned long long)h, cg), fclose(f);
         }
         shark_clear_output();
+        // Clearing the output alone leaves compiler allocations live across calls.
+        // End the session before reclaiming its remaining blocks. The patcher only
+        // ever receives our independent copy of the program.
+        if (cc_live >= (1u << 20) || !s->prog) {
+            shark_end();
+            up = 0;
+            while (cc_head) cc_free(cc_head + 1);
+        }
+        uint64_t ms = (plat_us() - start) / 1000;
+        if (frame_stats || ms >= 500)
+            plat_log("[gxm] shader %016llx %llu ms, peak %u KiB, live %u KiB",
+                     (unsigned long long)h, (unsigned long long)ms, cc_peak >> 10, cc_live >> 10);
         ncompiled++;
     }
     if (!s->prog) return s;

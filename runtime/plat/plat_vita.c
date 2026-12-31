@@ -106,6 +106,24 @@ void *plat_heap_block(uint32_t want, uint32_t *got)
         plat_log("[mem] cannot query free memory");
         return NULL;
     }
+    // A replay can reserve the emulator's surplus USER_RW for this process lifetime.
+    // Do it once before sizing the heap so later allocations see the same lower budget.
+    static int checked;
+    if (!checked) {
+        checked = 1;
+        const char *limit = getenv("BL_VITA_USER_MB");
+        char *end;
+        long mb = limit ? strtol(limit, &end, 10) : 0;
+        if (mb >= 128 && mb <= 512 && !*end && ((unsigned)info.size_user >> 20) > (unsigned)mb) {
+            uint32_t surplus = (((unsigned)info.size_user >> 20) - (unsigned)mb) << 20;
+            SceUID block = sceKernelAllocMemBlock("vtmb_replay", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, surplus, NULL);
+            if (block < 0 || sceKernelGetFreeMemorySize(&info) < 0 || info.size_user < 0) {
+                plat_log("[mem] cannot apply replay budget of %ld MiB", mb);
+                return NULL;
+            }
+            plat_log("[mem] reserved %u MiB for replay", surplus >> 20);
+        }
+    }
     uint32_t free_ram = (uint32_t)info.size_user, reserve = RESERVE_MB << 20;
     uint32_t size = want, minimum = 16u << 20;
 #ifdef BL_GAMEOS

@@ -22,6 +22,11 @@
 #include "bl_cocoa.h"
 #include "bl_win32.h"
 #include "plat.h"
+#ifdef BL_VITA
+#include "bl_asset_probe.h"
+#else
+static void assets_changed(void) {}
+#endif
 
 #define G(addr) ((void *)bl_g2h(addr))
 #define U32(addr) (*(uint32_t *)bl_g2h(addr))
@@ -369,7 +374,17 @@ uint32_t bl_k32_CreateFileA_c(uint32_t name, uint32_t access, uint32_t share, ui
     default: bl_set_last_error(BL_ERROR_INVALID_PARAMETER); return BL_INVALID_HANDLE;
     }
     struct stat st;
-    int existed = stat(host, &st) == 0;
+    int existed = 0;
+#ifdef BL_VITA
+    if (!wr && disposition == 3) {
+        unsigned error = asset_probe(game_dir, host, &st, &existed);
+        if (error) {
+            bl_set_last_error(error);
+            return BL_INVALID_HANDLE;
+        }
+    }
+#endif
+    if (!existed) existed = stat(host, &st) == 0;
     if (existed && S_ISDIR(st.st_mode)) {
         // Windows opens a folder only with FILE_FLAG_BACKUP_SEMANTICS; the file system
         // tries "sound\" as a file and must be refused, as on Windows.
@@ -384,6 +399,7 @@ uint32_t bl_k32_CreateFileA_c(uint32_t name, uint32_t access, uint32_t share, ui
         bl_set_last_error(path_error(host, errno));
         return BL_INVALID_HANDLE;
     }
+    if (oflags & O_CREAT) assets_changed();
     struct file *f = calloc(1, sizeof *f);
     f->fd = fd;
     bl_set_last_error(existed && (disposition == 2 || disposition == 4) ? BL_ERROR_ALREADY_EXISTS : 0);
@@ -569,7 +585,10 @@ static uint32_t bad_path(void)
 uint32_t bl_k32_DeleteFileA_c(uint32_t name)
 {
     char host[1024];
-    return bl_path_to_host(G(name), host, sizeof host) ? path_op_result(host, unlink(host)) : bad_path();
+    if (!bl_path_to_host(G(name), host, sizeof host)) return bad_path();
+    uint32_t ok = path_op_result(host, unlink(host));
+    if (ok) assets_changed();
+    return ok;
 }
 
 uint32_t bl_k32_MoveFileA_c(uint32_t from, uint32_t to)
@@ -579,7 +598,10 @@ uint32_t bl_k32_MoveFileA_c(uint32_t from, uint32_t to)
     if (!bl_path_to_host(G(from), a, sizeof a) || !bl_path_to_host(G(to), b, sizeof b)) return bad_path();
     if (stat(b, &st) == 0) { bl_set_last_error(BL_ERROR_ALREADY_EXISTS); return 0; }
     // A missing destination folder is the destination's error, anything else the source's.
-    if (rename(a, b) == 0) return 1;
+    if (rename(a, b) == 0) {
+        assets_changed();
+        return 1;
+    }
     int err = errno;
     bl_set_last_error(err == ENOENT && access(a, F_OK) == 0 ? path_error(b, err) : path_error(a, err));
     return 0;
@@ -590,7 +612,10 @@ uint32_t bl_k32_CreateDirectoryA_c(uint32_t name, uint32_t sec)
     (void)sec;
     char host[1024];
     if (!bl_path_to_host(G(name), host, sizeof host)) return bad_path();
-    if (mkdir(host, 0755) == 0) return 1;
+    if (mkdir(host, 0755) == 0) {
+        assets_changed();
+        return 1;
+    }
     bl_set_last_error(errno == EEXIST ? BL_ERROR_ALREADY_EXISTS : path_error(host, errno));
     return 0;
 }
@@ -1452,7 +1477,10 @@ uint32_t bl_k32_SetFileAttributesA_c(uint32_t name, uint32_t attrs)
 uint32_t bl_k32_RemoveDirectoryA_c(uint32_t name)
 {
     char host[1024];
-    return bl_path_to_host(G(name), host, sizeof host) ? path_op_result(host, rmdir(host)) : bad_path();
+    if (!bl_path_to_host(G(name), host, sizeof host)) return bad_path();
+    uint32_t ok = path_op_result(host, rmdir(host));
+    if (ok) assets_changed();
+    return ok;
 }
 
 uint32_t bl_k32_GetFileSize_c(uint32_t h, uint32_t high)
