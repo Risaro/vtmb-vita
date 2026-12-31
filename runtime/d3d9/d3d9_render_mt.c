@@ -33,7 +33,8 @@ int d3d_render_threaded, d3d_no_upload;
 #define RING (1u << 20)
 #define MAX_DATA (RING / 4)
 
-enum op { OP_PAD, OP_STATE, OP_DRAW, OP_DRAW_UP, OP_CLEAR, OP_STRETCH, OP_PRESENT, OP_CALL, OP_IMAGE };
+enum op { OP_PAD, OP_STATE, OP_DRAW, OP_DRAW_UP, OP_CLEAR, OP_STRETCH, OP_PRESENT, OP_CALL, OP_IMAGE, OP_REPLAY };
+enum { CAPTURE = 0x100, FIRST = 0x200 };
 struct cmd { uint32_t size; uint32_t op; };
 struct cmd_draw {
     struct cmd h;
@@ -55,7 +56,11 @@ struct cmd_image { struct cmd h; struct obj *tex; uint32_t mem; };
 struct cmd_call { struct cmd h; void (*fn)(void *); void *arg; };
 
 static uint8_t *ring;
-static _Atomic uint32_t head, tail;  // bytes written and done, ever
+// Single producer and consumer. Do not bounce their counters between A9
+// caches on every command. Publication still pairs with the sleep handshake.
+static _Alignas(64) _Atomic uint32_t head;
+static _Alignas(64) _Atomic uint32_t tail;
+static _Alignas(64) uint32_t written, reclaimed;
 static _Atomic int worker_asleep, game_waits;
 static _Atomic uint32_t presented;
 static uint32_t presents, window_;
@@ -74,7 +79,9 @@ static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (u
 
 // --- render thread ------------------------------------------------------------------------
 
-static void run(struct cmd *c)
+// Offsets in command payloads are relative to the original ring. On replay
+// use the corresponding address in the saved copy, including for DrawUP.
+static void run(struct cmd *c, uintptr_t base)
 {
     struct cmd_draw *d = (struct cmd_draw *)c;
     struct cmd_misc *m = (struct cmd_misc *)c;
@@ -89,8 +96,8 @@ static void run(struct cmd *c)
         break;
     case OP_DRAW: {
         struct d3d_draw_data dd;
-        for (int i = 0; i < 16; i++) dd.stream[i] = d->streams >> i & 1 ? (const uint8_t *)((intptr_t)ring + (intptr_t)d->at[i]) : NULL;
-        dd.indices = d->indices ? ring + d->indices : NULL;
+        for (int i = 0; i < 16; i++) dd.stream[i] = d->streams >> i & 1 ? (const uint8_t *)(base + (uintptr_t)d->at[i]) : NULL;
+        dd.indices = d->indices ? (const uint8_t *)(base + d->indices) : NULL;
         d3d_draw_data = &dd, d3d_no_upload = 1;
         be_draw(&mine, d->type, d->base_vertex, d->min_index, d->nverts, d->start, d->count, d->indexed, 0, 0);
         d3d_draw_data = NULL, d3d_no_upload = 0;
@@ -98,15 +105,15 @@ static void run(struct cmd *c)
     }
     case OP_DRAW_UP:
         d3d_no_upload = 1;
-        be_draw_up(&mine, d->type, d->min_index, d->nverts, d->count, d->indices ? bl_h2g(ring + d->indices) : 0,
-                   d->index_format, bl_h2g(ring + d->data), d->stride);
+        be_draw_up(&mine, d->type, d->min_index, d->nverts, d->count, d->indices ? (uint32_t)(base + d->indices) : 0,
+                   d->index_format, (uint32_t)(base + d->data), d->stride);
         d3d_no_upload = 0;
         break;
     case OP_CLEAR:
-        be_clear(&mine, m->count, m->count ? bl_h2g(ring + m->rects) : 0, m->flags, m->color, m->z, m->stencil);
+        be_clear(&mine, m->count, m->count ? (uint32_t)(base + m->rects) : 0, m->flags, m->color, m->z, m->stencil);
         break;
     case OP_STRETCH:
-        be_stretch(m->src, m->has[0] ? bl_h2g(ring + m->rects) : 0, m->dst, m->has[1] ? bl_h2g(ring + m->rects + 16) : 0, m->filter);
+        be_stretch(m->src, m->has[0] ? (uint32_t)(base + m->rects) : 0, m->dst, m->has[1] ? (uint32_t)(base + m->rects + 16) : 0, m->filter);
         break;
     case OP_PRESENT:
         be_present(&mine);
@@ -125,6 +132,33 @@ static void run(struct cmd *c)
         ((struct cmd_call *)c)->fn(((struct cmd_call *)c)->arg);
         break;
     }
+}
+
+// In GameOS only the consumer writes and reads this buffer. A replay
+// marker is ordered before the next capture, even if the producer is a
+// frame ahead. No render-thread allocation or extra fence is needed.
+static uint8_t *hud;
+static uint32_t hud_used;
+static uint32_t hud_replays, hud_bytes;  // producer counters
+static void consume(struct cmd *c)
+{
+    if (c->op == OP_REPLAY) {
+        for (uint32_t pos = 0; pos < hud_used;) {
+            uint32_t offset = *(uint32_t *)(hud + pos);
+            struct cmd *saved = (struct cmd *)(hud + pos + 16);
+            run(saved, (uintptr_t)saved - offset);
+            pos += 16 + saved->size;
+        }
+        return;
+    }
+    if (c->op & CAPTURE) {
+        if (c->op & FIRST) hud_used = 0;
+        c->op &= ~(CAPTURE | FIRST);
+        *(uint32_t *)(hud + hud_used) = (uint32_t)((uint8_t *)c - ring);
+        memcpy(hud + hud_used + 16, c, c->size);
+        hud_used += 16 + c->size;
+    }
+    run(c, (uintptr_t)ring);
 }
 
 // The process is leaving: the render thread stops between two commands, before the exit handlers free what it uses.
@@ -147,13 +181,14 @@ static void *render_main(void *arg)
     plat_vita_pin("render", 4);
 #endif
     bl_crash_thread_init();
+    uint32_t t = 0;
     for (;;) {
         if (atomic_load(&quitting)) {
             atomic_store(&stopped, 1);
             return NULL;
         }
-        uint32_t t = atomic_load(&tail);
-        if (t == atomic_load(&head)) {
+        uint32_t limit = atomic_load(&head);
+        if (t == limit) {
             pthread_mutex_lock(&lock);
             atomic_store(&worker_asleep, 1);
             while (t == atomic_load(&head) && !atomic_load(&quitting)) pthread_cond_wait(&work, &lock);
@@ -161,10 +196,15 @@ static void *render_main(void *arg)
             pthread_mutex_unlock(&lock);
             continue;
         }
-        struct cmd *c = (struct cmd *)(ring + t % RING);
-        uint32_t n = c->size;
-        run(c);
-        atomic_store(&tail, t + n);
+        // Retire short runs together. Never pass the published boundary,
+        // and signal a producer waiting on a call or present immediately.
+        for (int i = 0; i < 8 && t != limit; i++) {
+            struct cmd *c = (struct cmd *)(ring + t % RING);
+            t += c->size;
+            consume(c);
+            if (c->op == OP_CALL || c->op == OP_PRESENT) break;
+        }
+        atomic_store(&tail, t);
         if (atomic_load(&game_waits)) {
             pthread_mutex_lock(&lock);
             pthread_cond_signal(&done);
@@ -195,29 +235,48 @@ static void kick(void)
         } \
     } while (0)
 
-static void drain(void) { WAIT_WHILE(atomic_load(&tail) != atomic_load(&head)); }
+static void drain(void) { WAIT_WHILE(atomic_load(&tail) != written); }
+
+static void make_room(uint32_t end)
+{
+    if (end - reclaimed <= RING) return;
+    WAIT_WHILE(end - atomic_load(&tail) > RING);
+    reclaimed = atomic_load(&tail);
+}
 
 // Room for a command of n bytes (a multiple of 16), all of it in one piece.
 static void *room(uint32_t n)
 {
-    uint32_t h = atomic_load(&head), left = RING - h % RING;
+    uint32_t h = written, left = RING - h % RING;
     if (left < n) {
-        WAIT_WHILE(h + left - atomic_load(&tail) > RING);
+        make_room(h + left);
         struct cmd *pad = (struct cmd *)(ring + h % RING);
         pad->size = left, pad->op = OP_PAD;
-        atomic_store(&head, h += left);
+        h += left;
+        written = h;
+        atomic_store(&head, written);
     }
-    WAIT_WHILE(h + n - atomic_load(&tail) > RING);
+    make_room(h + n);
     return ring + h % RING;
 }
 
 // The interface's commands, kept to be drawn again in the next frame without running the code that paints it.
 static struct { uint8_t *mem; uint32_t n, cap; int on, good; } tape;
 
-static void keep_command(const struct cmd *c)
+static void keep_command(struct cmd *c)
 {
     if (c->op == OP_CALL || c->op == OP_IMAGE || c->op == OP_PRESENT) {  // something had to be uploaded: not a frame to repeat
         tape.good = 0;
+        return;
+    }
+    if (hud) {
+        // Count on the producer so oversized lists simply repaint next frame.
+        if (c->size + 16 > tape.cap - tape.n) {
+            tape.good = 0;
+            return;
+        }
+        c->op |= CAPTURE | (tape.n ? 0 : FIRST);
+        tape.n += 16 + c->size;
         return;
     }
     if (tape.n + c->size + 16 > tape.cap) {
@@ -234,8 +293,9 @@ static void keep_command(const struct cmd *c)
 static void post(void *cmd, uint32_t op, uint32_t n)
 {
     ((struct cmd *)cmd)->size = n, ((struct cmd *)cmd)->op = op;
-    if (tape.on) keep_command(cmd);
-    atomic_fetch_add(&head, n);
+    if (tape.on && tape.good) keep_command(cmd);
+    written += n;
+    atomic_store(&head, written);
     // A running worker can consume every command immediately. Wake a sleeping one
     // in batches. Synchronous calls, presents and all WAIT_WHILE paths always kick.
     if (++pending_wake >= wake_batch || op == OP_CALL || op == OP_PRESENT) {
@@ -317,6 +377,13 @@ void d3d_tape_end(void) { tape.on = 0; }
 int d3d_tape_play(void)
 {
     if (!d3d_render_threaded || !tape.good || !tape.n) return 0;
+    if (hud) {
+        hud_replays++;
+        hud_bytes += tape.n;
+        post(room(16), OP_REPLAY, 16);
+        touched_all = 1;
+        return 1;
+    }
     for (uint32_t i = 0; i < tape.n;) {
         const uint32_t *at = (const uint32_t *)(tape.mem + i);
         const struct cmd *k = (const struct cmd *)(at + 4);
@@ -346,9 +413,47 @@ static uint32_t prim_verts(uint32_t type, uint32_t count)
     return type == 1 ? count : type == 2 ? 2 * count : type == 3 ? count + 1 : type == 5 || type == 6 ? count + 2 : 3 * count;
 }
 
+// Consecutive static buffer unlocks on map load need one rendezvous per
+// batch. The game owns these objects until the synchronous flush. Never
+// retain more than 512 KiB, or carry a pending write into a draw or relock.
+static int batch_buffers;
+static struct obj *buffers[32];
+static unsigned nbuf;
+static uint32_t queued_bytes;
+static void buffer_now(void *o);
+static void flush_buffers(void)
+{
+    call(buffer_now, NULL);
+    nbuf = queued_bytes = 0;
+}
+
+void d3d_buffer_before_lock(struct obj *b)
+{
+    for (unsigned i = 0; i < nbuf; i++)
+        if (buffers[i] == b) {
+            flush_buffers();
+            return;
+        }
+}
+
+// The game unlocks the mip levels of a new texture one by one. Both
+// backends consume the whole chain. Retain at most one unfinished chain
+// and submit it before its first draw, a texture switch or presentation.
+static int batch_mips;
+static struct obj *pending_level;
+static void image_now(void *o);
+static void flush_levels(void)
+{
+    struct obj *s = pending_level;
+    pending_level = NULL;
+    call(image_now, s);
+}
+
 // A bound texture still has to be uploaded.
 static int textures_pending(void)
 {
+    if (nbuf) flush_buffers();
+    if (pending_level) flush_levels();
     for (int i = 0; i < 16; i++) {
         struct obj *t = st.texture[i];
         if (!t || t->clean || (t->usage & 1)) continue;
@@ -540,6 +645,8 @@ static void phases(void)
 void d3d_render_present(struct d3d_state *s)
 {
     MARK(PROF_PRESENT);
+    if (nbuf) flush_buffers();
+    if (pending_level) flush_levels();
     bl_prof_frame();
     if (!d3d_render_threaded) {
         be_present(s);
@@ -556,6 +663,10 @@ void d3d_render_present(struct d3d_state *s)
     static int stats = -1;
     if (stats < 0) stats = getenv("BL_FRAME_STATS") != NULL;
     if (stats) phases();
+    if (stats && hud && presents % 120 == 0) {
+        plat_log("[mt] HUD: %u replays, %u KiB in 120 frames", hud_replays, hud_bytes >> 10);
+        hud_replays = hud_bytes = 0;
+    }
     if (stats && presents % 600 == 0) {
         plat_log("[mt] per frame: %.1f draws queued, %.1f waits for the render thread", nqueued / 600.0, nsync / 600.0);
         char line[320];
@@ -576,7 +687,11 @@ static void windowed_now(void *a) { be_windowed(*(int *)a); }
 static void fill_now(void *a) { uint32_t *u = ((void **)a)[1]; be_color_fill(((void **)a)[0], u[0], u[1]); }
 static void read_now(void *o) { be_read_back(o); }
 static void image_now(void *o) { be_image_changed(o); }
-static void buffer_now(void *o) { be_buffer_changed(o); }
+static void buffer_now(void *o)
+{
+    if (o) be_buffer_changed(o);
+    else for (unsigned i = 0; i < nbuf; i++) be_buffer_changed(buffers[i]);
+}
 static void free_now(void *o) { be_free(o); }
 
 static int why_of(void (*fn)(void *))
@@ -598,6 +713,20 @@ void d3d_render_init(uint32_t window)
         if ((!e || atoi(e)) && be_threads()) g = bl_guest_malloc(RING + 64);
         if (g) {
             ring = bl_g2h((g + 63) & ~63u);
+#ifdef BL_GAMEOS
+            const char *buffers_on = getenv("BL_BUFFER_BATCH");
+            batch_buffers = plat_gameos_active && (buffers_on ? atoi(buffers_on) : plat_gameos_fast);
+            const char *batch_levels = getenv("BL_MIP_BATCH");
+            batch_mips = plat_gameos_active && (batch_levels ? atoi(batch_levels) : plat_gameos_fast);
+            const char *replay = getenv("BL_HUD_WORKER");
+            if (plat_gameos_active && (replay ? atoi(replay) : plat_gameos_fast) && (plat_gameos_cpus & 4)) {
+                uint32_t mem = bl_guest_malloc((RING / 2) + 16);
+                if (mem) {
+                    hud = bl_g2h((mem + 15u) & ~15u);
+                    tape.cap = RING / 2;
+                }
+            }
+#endif
             pthread_t t;
             pthread_attr_t a;
             pthread_attr_init(&a);
@@ -607,6 +736,7 @@ void d3d_render_init(uint32_t window)
         }
         plat_log("[mt] drawing on %s", d3d_render_threaded ? "its own thread" : "the game's thread");
         if (d3d_render_threaded) plat_log("[mt] wake every %u commands", wake_batch);
+        if (d3d_render_threaded && hud) plat_log("[mt] HUD capture and replay on render thread");
     }
     call(init_now, (void *)(uintptr_t)window);
     // After the driver has registered its own handlers: they run in reverse, and the thread must stop before them.
@@ -643,6 +773,18 @@ void d3d_image_changed(struct obj *s)
     if (!s) return;
     struct obj *o = s->owner;
     if (o) o->stuck = 0, o->clean = 0;
+    if (nbuf && on_game_thread()) flush_buffers();
+    if (batch_mips && d3d_render_threaded && on_game_thread()) {
+        if (pending_level && pending_level->owner != o) flush_levels();
+        if (o && o->type == OBJ_TEXTURE && o->nsubs > 1 && !o->gpu && !(o->usage & (1 | 0x200)) &&
+            (o->pool == 0 || o->pool == 1) && !s->keep_mem && s->mem && s != o->subs[o->nsubs - 1]) {
+            s->dirty = 1;
+            pending_level = s;
+            return;
+        }
+        // The normal upload below handles the last level and all dirty siblings.
+        if (pending_level && pending_level->owner == o) pending_level = NULL;
+    }
     // As gl_image_changed: what is not uploaded at once is only marked, and a draw that needs it waits for it.
     int later = !o || (o->type != OBJ_TEXTURE && o->type != OBJ_CUBETEXTURE) || (o->usage & 1) ||
                 !(o->pool == 1 || (o->pool == 0 && !(o->usage & 0x200))) || (s->keep_mem && o->gpu);
@@ -667,12 +809,24 @@ void d3d_buffer_changed(struct obj *b)
 {
     MARK(PROF_BUFFER);
     if (d3d_render_threaded && (!b || !b->mem || (b->usage & 0x200) || b->pool == 2 || !on_game_thread())) return;
+    if (batch_buffers && d3d_render_threaded) {
+        if (pending_level) flush_levels();
+        if (nbuf && b->size > (512u << 10) - queued_bytes) flush_buffers();
+        if (b->size <= (512u << 10)) {
+            buffers[nbuf++] = b;
+            queued_bytes += b->size;
+            if (nbuf == sizeof buffers / sizeof buffers[0]) flush_buffers();
+            return;
+        }
+    }
     call(buffer_now, b);
 }
 
 void d3d_render_free(struct obj *o)
 {
     if (o->type >= OBJ_DINPUT) return;
+    if (nbuf && (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER)) d3d_buffer_before_lock(o);
+    if (pending_level && (pending_level == o || pending_level->owner == o)) pending_level = NULL;
     tape.good = 0;  // it may name this object
     if (o->gpu) call(free_now, o);
     else if (d3d_render_threaded && on_game_thread()) {  // a queued draw may still name it

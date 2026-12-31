@@ -1,0 +1,62 @@
+// A repeated check must see frees and must renew eviction protection after presentation.
+#include <assert.h>
+#include <stdlib.h>
+#include "bl_vm.h"
+#include "plat.h"
+#include "llasm_cpu.h"
+
+extern uint32_t (*bl_heap_reclaim)(void);
+void bl_engine_CacheAlloc(_cpu *);
+void bl_engine_CacheCheck(_cpu *);
+void bl_engine_CacheFree(_cpu *);
+void bl_engine_CacheFlush(_cpu *);
+
+int plat_gameos_active = 1, plat_gameos_fast = 1;
+static _Alignas(16) uint8_t block[256];
+static uint32_t stack[4], handle;
+static int allocated;
+
+void plat_log(const char *fmt, ...) {}
+_Noreturn void bl_fatal(const char *fmt, ...) { abort(); }
+uint32_t bl_guest_malloc(uint32_t n)
+{
+    assert(n <= sizeof block && !allocated);
+    allocated = 1;
+    return bl_h2g(block);
+}
+void bl_guest_free(uint32_t a)
+{
+    assert(allocated && a == bl_h2g(block));
+    allocated = 0;
+}
+int main(void)
+{
+    _cpu state = {0}, *cpu = &state;
+    esp = bl_h2g(stack);
+    stack[1] = bl_h2g(&handle);
+    stack[2] = 128;
+    unsetenv("BL_CACHE_FRAME");
+    bl_engine_CacheAlloc(cpu);
+    for (unsigned i = 0; i < 10; i++) {
+        bl_engine_CacheCheck(cpu);
+        assert(eax && eax == handle);
+    }
+    bl_engine_CacheFree(cpu);
+    bl_engine_CacheCheck(cpu);
+    assert(!eax && !handle);
+    bl_engine_CacheAlloc(cpu);  // same address, same frame
+    for (unsigned i = 0; i < 29; i++) bl_cache_present();
+    bl_engine_CacheCheck(cpu);
+    for (unsigned i = 0; i < 29; i++) bl_cache_present();
+    assert(!bl_heap_reclaim());
+    bl_cache_present();
+    bl_guest_free(bl_heap_reclaim());
+    bl_engine_CacheCheck(cpu);
+    assert(!eax && !handle);
+    bl_engine_CacheAlloc(cpu);
+    bl_engine_CacheCheck(cpu);
+    bl_engine_CacheFlush(cpu);
+    bl_engine_CacheCheck(cpu);
+    assert(!eax && !handle && !allocated);
+    return 0;
+}

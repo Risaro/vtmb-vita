@@ -32,6 +32,7 @@ bl_window.c
 bl_zlib.c
 d3d9/d3d9_adapter.c
 d3d9/d3d9_device.c
+d3d9/d3d9_pack.c
 d3d9/d3d9_objects.c
 d3d9/d3d9_resources.c
 d3d9/d3d9_state.c

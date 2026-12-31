@@ -84,6 +84,13 @@ GAMEOS=1 X87=1 sh tools/link.sh
 | `BL_GXM` | `1` | `0` возвращает vitaGL, если на карте появились артефакты |
 | `BL_DYNAMIC_LIGHTS` | `0` | `1` возвращает динамическое освещение. Явная команда `+r_dynamic` в `BL_CMDLINE` имеет приоритет |
 | `BL_RENDER_BATCH` | `16` | `1` будит ожидающий поток отрисовки после каждой команды. Диапазон от 1 до 64 |
+| `BL_HUD_WORKER` | `1` | `0` возвращает запись и повтор команд интерфейса в игровой поток |
+| `BL_TEX_WORKERS` | `1` | `0` отключает помощников GXM при преобразовании текстур |
+| `BL_MIP_BATCH` | `1` | `0` отправляет каждый уровень новой текстуры отдельно |
+| `BL_BUFFER_BATCH` | `1` | `0` отправляет каждый статический буфер отдельно |
+| `BL_CACHE_FRAME` | `1` | `0` обновляет очередь вытеснения моделей при каждом обращении |
+
+При загрузке крупных текстур GXM делит преобразование строк между потоком рендера и помощниками на CPU1 и CPU3. Суммарный размер результата должен быть от 128 КиБ, высота от 12 строк пикселей или блоков DXT. Строка `[gxm] texture workers 2` подтверждает создание двух помощников. Пока работы нет, они спят. Во время игры загрузка ядер зависит от сцены. Свободное место в пулах графики и гостевой куче нельзя определить по общему расходу RAM и CDRAM в оверлее, поскольку порт резервирует их при запуске.
 
 Распределение потоков и автоматический расчёт памяти работают и при `BL_GAMEOS_FAST=0`. Для сравнения включите `BL_FRAME_STATS=1`, загрузите одну и ту же карту и сопоставьте строки `[gxm] frame` после загрузки при одинаковом положении камеры. Для чистого замера уберите из конфигурации `BL_GXM_SHOT`, `BL_GXM_TRACE` и `BL_PROF`.
 
@@ -93,6 +100,7 @@ GAMEOS=1 X87=1 sh tools/link.sh
 cc -DBL_GAMEOS -Iruntime/plat -Ireference/PSP2-GameOS/sdk/include \
     tests/gameos_start_test.c runtime/plat/gameos_start.c -o build/gameos_start_test
 build/gameos_start_test
+sh tests/gameos_perf.sh
 cc -O2 -no-pie -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -DBL_GAMEOS -DBL_LINUX32 -Iruntime -Iruntime/plat -include bl_compat.h \
     -Ireference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support \

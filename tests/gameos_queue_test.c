@@ -1,0 +1,110 @@
+// Exercise the real render producer/consumer with a checking backend. Build
+// without PIE so the simulated guest pointers fit into 32 bits.
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+#include "d3d9_render_mt.h"
+#include "plat.h"
+
+struct d3d_state st;
+int plat_gameos_active = 1, plat_gameos_fast = 1;
+unsigned plat_gameos_cpus = 15;
+static _Alignas(64) uint8_t arena[2 << 20];
+static uint32_t used, draws, uploads, changes, sequence;
+static uint32_t vertices[64], rect[4];
+static uint16_t indices[3] = {0, 1, 2};
+
+uint32_t bl_guest_malloc(uint32_t n)
+{
+    uint32_t start = used;
+    used += n;
+    assert(used <= sizeof arena);
+    return bl_h2g(arena + start);
+}
+_Noreturn void bl_fatal(const char *fmt, ...) { abort(); }
+void plat_log(const char *fmt, ...) {}
+uint64_t plat_us(void) { return 0; }
+void bl_crash_thread_init(void) {}
+uint32_t bl_prof_mark(uint32_t id) { return 0; }
+void bl_prof_frame(void) {}
+void pin_frame(uint32_t w) {}
+void d3d_image_drop(struct obj *o) { abort(); }
+
+int be_threads(void) { return 1; }
+void be_init(uint32_t w) {}
+void be_present(struct d3d_state *s) {}
+void be_image_changed(struct obj *s) { uploads++; }
+void be_buffer_changed(struct obj *b) { assert(b); changes++; }
+void be_free(struct obj *o) {}
+void be_stretch(struct obj *a, uint32_t b, struct obj *c, uint32_t d, uint32_t e) { abort(); }
+void be_read_back(struct obj *o) {}
+void be_clear(struct d3d_state *s, uint32_t n, uint32_t r, uint32_t flags, uint32_t color, float z, uint32_t stencil)
+{
+    assert(n == 1 && *(uint32_t *)bl_g2h(r) == sequence);
+    assert(s->rs[3] == sequence);
+}
+void be_draw_up(struct d3d_state *s, uint32_t type, uint32_t min, uint32_t nv, uint32_t count,
+                uint32_t idx, uint32_t format, uint32_t data, uint32_t stride)
+{
+    assert(s->rs[3] == sequence && *(uint32_t *)bl_g2h(data) == sequence);
+    assert(!memcmp(bl_g2h(idx), indices, sizeof indices));
+    draws++;
+    if (!(draws & 1)) sequence++;
+}
+void be_draw(struct d3d_state *s, uint32_t type, int32_t base, uint32_t min, uint32_t nv,
+             uint32_t start, uint32_t count, int indexed, uint32_t x, uint32_t y)
+{
+    assert(s->rs[3] == sequence);
+    uint32_t v;
+    memcpy(&v, d3d_draw_data->stream[0] + min * 4, 4);
+    assert(v == sequence && !memcmp(d3d_draw_data->indices, indices, sizeof indices));
+}
+void d3d_buffer_before_lock(struct obj *b);
+void d3d_render_free(struct obj *b);
+
+int main(void)
+{
+    setenv("BL_RENDER_BATCH", "16", 1);
+    setenv("BL_RENDER_THREAD", "1", 1);
+    setenv("BL_HUD_WORKER", "1", 1);
+    setenv("BL_BUFFER_BATCH", "1", 1);
+    setenv("BL_MIP_BATCH", "1", 1);
+    d3d_render_init(0);
+    assert(d3d_render_threaded);
+    struct obj vb = {.type = OBJ_VERTEXBUFFER, .size = sizeof vertices, .mem = bl_h2g(vertices)};
+    struct obj ib = {.type = OBJ_INDEXBUFFER, .size = sizeof indices, .mem = bl_h2g(indices), .format = 101};
+    struct obj *subs[3], levels[3] = {0};
+    struct obj tex = {.type = OBJ_TEXTURE, .nsubs = 3, .subs = subs};
+    for (int i = 0; i < 3; i++) {
+        subs[i] = &levels[i];
+        levels[i].owner = &tex;
+        levels[i].mem = 1;
+        d3d_image_changed(subs[i]);
+    }
+    assert(uploads == 1);
+    d3d_buffer_changed(&vb);
+    d3d_buffer_changed(&ib);
+    d3d_buffer_before_lock(&vb);
+    assert(changes == 2);
+    d3d_image_changed(subs[0]);
+    d3d_render_free(&tex);
+    st.stream[0] = &vb;
+    st.stream_stride[0] = 4;
+    st.indices = &ib;
+    for (unsigned i = 0; i < 4096; i++) {
+        st.rs[3] = vertices[0] = vertices[32] = rect[0] = i;
+        d3d_tape_begin();
+        d3d_render_clear(&st, 1, bl_h2g(rect), 0, 0, 0, 0);
+        d3d_render_draw(&st, 4, 0, 32, 3, 0, 1, 1, 0, 0);
+        d3d_render_draw_up(&st, 4, 0, 3, 1, bl_h2g(indices), 101, bl_h2g(vertices), 4);
+        d3d_tape_end();
+        vertices[0] = vertices[32] = rect[0] = 0xeeee;
+        assert(d3d_tape_play());
+        if (i % 16 == 0) d3d_render_present(&st);
+    }
+    d3d_render_read_back(&tex);
+    assert(draws == 8192 && uploads == 1);
+    d3d_render_free(&vb);
+    assert(!d3d_tape_play());
+    return 0;
+}

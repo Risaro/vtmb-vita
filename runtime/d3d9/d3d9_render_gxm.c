@@ -22,6 +22,7 @@
 #include "bl_vm.h"
 #include "d3d9_cg.h"
 #include "d3d9_objects.h"
+#include "d3d9_pack.h"
 #include "d3d9_render_common.h"
 #include "d3d9_render_mt.h"
 #include "d3d9_state.h"
@@ -401,25 +402,6 @@ static int dxt_kind(uint32_t f)
     return 0;
 }
 
-static uint32_t spread(uint32_t v)
-{
-    v = (v | v << 8) & 0x00FF00FF, v = (v | v << 4) & 0x0F0F0F0F, v = (v | v << 2) & 0x33333333;
-    return (v | v << 1) & 0x55555555;
-}
-
-// Position of block (x, y) in a swizzled w x h image (powers of two): y in the low bit, squares side by side.
-static uint32_t morton(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
-{
-    uint32_t m = w < h ? w : h;
-    return (spread(x & (m - 1)) << 1 | spread(y & (m - 1))) + (w > h ? x / m : y / m) * m * m;
-}
-
-static void put_blocks(uint8_t *dst, const uint8_t *src, uint32_t w, uint32_t h, uint32_t bytes)
-{
-    for (uint32_t y = 0; y < h; y++)
-        for (uint32_t x = 0; x < w; x++, src += bytes) memcpy(dst + morton(x, y, w, h) * bytes, src, bytes);
-}
-
 static int pot(uint32_t v) { return v && !(v & (v - 1)); }
 
 // The texels of a surface as rows of 4-byte (or 2/1-byte) pixels at dst; returns the GXM format.
@@ -470,26 +452,6 @@ static int is_opaque(struct obj *s)
             if (p[x] < 0xF0000000u) return 0;
     }
     return 1;
-}
-
-static void put_rows16(uint8_t *dst, uint32_t stride, struct obj *s, const uint8_t *src)
-{
-    uint32_t n = s->format == 20 ? 3 : 4;
-    for (uint32_t y = 0; y < s->height; y++) {
-        const uint8_t *p = src + y * s->pitch;
-        uint16_t *o = (uint16_t *)(dst + y * stride);
-        for (uint32_t x = 0; x < s->width; x++, p += n) o[x] = (uint16_t)((p[2] >> 3) << 11 | (p[1] >> 2) << 5 | p[0] >> 3);
-    }
-}
-
-static void put_rows4444(uint8_t *dst, uint32_t stride, struct obj *s, const uint8_t *src)
-{
-    for (uint32_t y = 0; y < s->height; y++) {
-        const uint8_t *p = src + y * s->pitch;
-        uint16_t *o = (uint16_t *)(dst + y * stride);
-        for (uint32_t x = 0; x < s->width; x++, p += 4)
-            o[x] = (uint16_t)((p[3] * 15 + 127) / 255 << 12 | (p[2] * 15 + 127) / 255 << 8 | (p[1] * 15 + 127) / 255 << 4 | (p[0] * 15 + 127) / 255);
-    }
 }
 
 static int tex_max(void)
@@ -620,10 +582,13 @@ again:;
             if (s->mem && gl >= 0 && gl < count && (s->dirty || !t->uploaded || fresh)) {
                 uint8_t *dst = (uint8_t *)at(mem) + face * (uint32_t)f + off[gl];
                 const uint8_t *src = bl_g2h(s->mem);
-                if (blocks4) put_blocks(dst, src, (s->width + 3) / 4, (s->height + 3) / 4, unit);
-                else if (packed == 2) put_rows4444(dst, ALIGN(s->width, 8) * 2, s, src);
-                else if (packed) put_rows16(dst, ALIGN(s->width, 8) * 2, s, src);
-                else put_rows(dst, ALIGN(s->width, 8) * bpp, s, src);
+                if (blocks4) {
+                    d3d_pack(&(struct pack_job){dst, src, (s->width + 3) / 4, (s->height + 3) / 4,
+                                               0, 0, unit == 8 ? PACK_DXT8 : PACK_DXT16});
+                } else if (packed) {
+                    enum pack_format format = packed == 2 ? PACK_BGRA4444 : s->format == 20 ? PACK_BGR565 : PACK_BGRA565;
+                    d3d_pack(&(struct pack_job){dst, src, s->width, s->height, ALIGN(s->width, 8) * 2, s->pitch, format});
+                } else put_rows(dst, ALIGN(s->width, 8) * bpp, s, src);
                 uploads++;
             }
             if (s->mem || gl < 0 || gl >= count) s->dirty = 0;
@@ -961,6 +926,8 @@ void gxm_render_init(uint32_t window)
     if (!quad_vs->prog || !clear_ps->prog || !blit_ps->prog) bl_fatal("the GXM shader compiler does not work (libshacccg.suprx?)");
     clear_col = sceGxmProgramFindParameterByName(clear_ps->prog, "col");
     ready = 1;
+    unsigned helpers = d3d_pack_init();
+    if (helpers) plat_log("[gxm] texture workers %u", helpers);
     plat_log("[gxm] renderer up: %u KiB of CDRAM, %u KiB of RAM for buffers", pool_size[0] >> 10, pool_size[1] >> 10);
 }
 
@@ -1489,8 +1456,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h)
 void gxm_render_present(struct d3d_state *s)
 {
     if (!ready) return;
-    extern volatile uint32_t bl_frame_no;
-    bl_frame_no++;
+    bl_cache_present();
     struct obj *bb = s->back_buffer;
     uint64_t t0 = plat_us();
     static uint64_t swap_us, last;

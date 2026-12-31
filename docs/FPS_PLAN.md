@@ -278,3 +278,30 @@ With the updated runtime on `sm_pier_1`, these measured 24.59, 33.09 and 24.74 m
 per frame respectively. Batching stayed at 16 in all three intervals. This isolates
 the cost of lighting within the run. The Vita build still needs a hardware measurement.
 On the Vita, compare the same camera and map with `BL_GAMEOS_FAST=0` and `1` after loading.
+
+### GameOS render queue and model cache
+
+The Linux stand ran the same x87d modules with a simulated GameOS CPU mask of 15, a
+320 MiB guest heap, the GL backend, audio disabled, dynamic lights disabled and a render
+wake batch of 16. The map was `sp_theatre` with `+fps_max 1000`. The middle run disabled
+`BL_HUD_WORKER`, `BL_MIP_BATCH`, `BL_BUFFER_BATCH` and `BL_CACHE_FRAME` together.
+The queue change that retires up to eight commands at a time was common to all runs.
+
+| Run | Image calls/frame | Buffer calls/frame | All synchronous calls/frame | Game thread ms/frame after warmup |
+|---|---:|---:|---:|---:|
+| Enabled | 2.6 | 0.4 | 3.3 | 4.45 |
+| Disabled | 14.4 | 4.4 | 19.0 | 4.09 |
+| Enabled again | 2.6 | 0.4 | 3.3 | 4.11 |
+
+The call counts cover the first 600 frames including loading. The time column covers
+242 frames after frame 401. The change removed about 83% of synchronous calls during
+the mixed interval. Steady play showed no consistent CPU time improvement on the host.
+The first enabled run skipped 1,411,687 repeated LRU updates in 1,599,984 sampled
+checks. Large GXM uploads run on the console only. Use `sh tests/gameos_perf.sh` for
+a host byte comparison against the serial conversion, command replay and cache eviction
+tests. Measure FPS separately on Vita after loading and with the same camera.
+
+A separate experiment reduced `BL_FACE_DIST` from 300 to 120 and restored 300.
+At 152 measured frames per run the game thread took 15.75 / 15.67 / 16.12 ms on
+`sm_pier_1` and 4.27 / 3.87 / 4.06 ms on `sp_theatre`. The smaller radius disables
+facial animation sooner. The default stays at 300 pending measurements on the console.

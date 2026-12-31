@@ -1680,8 +1680,7 @@ void gl_render_present(struct d3d_state *s)
 {
     if (!gl_ready) return;
     frames++;
-    extern volatile uint32_t bl_frame_no;
-    bl_frame_no++;
+    bl_cache_present();
     static long want = -2;
     if (want == -2) want = getenv("BL_DRAW_DUMP") ? atol(getenv("BL_DRAW_DUMP")) : -1;
     if (dump_file) fclose(dump_file), dump_file = NULL, plat_log("[gl] draws dumped");

@@ -14,6 +14,7 @@
 // front of the data, since the engine never reads it but debug tools do.
 #include <pthread.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +26,26 @@
 #define HDR 0x5C
 #define KEEP_FRAMES 30u
 
-volatile uint32_t bl_frame_no;  // presented frames (d3d9_render_gl.c)
+static _Atomic uint32_t frame_no;
+
+void bl_cache_present(void)
+{
+    atomic_fetch_add_explicit(&frame_no, 1, memory_order_relaxed);
+}
+
+static uint32_t frame_now(void)
+{
+    return atomic_load_explicit(&frame_no, memory_order_relaxed);
+}
+
+#ifdef BL_GAMEOS
+// Cache_Check can visit the same animation many times in a frame. Only
+// remember which handles we already moved to the LRU head this frame.
+// Always read the current guest pointer, never dereference a saved entry.
+static _Thread_local struct visit { uint32_t user, data, frame; } recent[64];
+static int skip_repeats, stats;
+static _Thread_local unsigned hits, checks;
+#endif
 
 struct ent {
     struct ent *prev, *next;  // most recently used first
@@ -51,7 +71,7 @@ static struct ent *ent_of(uint32_t data) { return *(struct ent **)bl_g2h(data - 
 
 static void drop(struct ent *e)
 {
-    *g32(e->user) = 0;
+    __atomic_store_n(g32(e->user), 0, __ATOMIC_RELEASE);
     unlink_ent(e);
     total -= e->size, count--;
     *(struct ent **)bl_g2h(e->sys + 0x48) = NULL;
@@ -62,7 +82,7 @@ static void drop(struct ent *e)
 static uint32_t reclaim(void)
 {
     if (pthread_mutex_trylock(&lock)) return 0;
-    uint32_t frame = bl_frame_no, sys = 0;
+    uint32_t frame = frame_now(), sys = 0;
     for (struct ent *e = head.prev; e != &head; e = e->prev) {
         if (e->pinned || frame - e->last < KEEP_FRAMES) continue;
         plat_log("[cache] evict %s (%u KiB; %u entries, %u MiB left)", e->name, e->size >> 10, count - 1,
@@ -83,6 +103,12 @@ static void init(void)
     pthread_mutexattr_init(&a);
     pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&lock, &a);
+    pthread_mutexattr_destroy(&a);
+#ifdef BL_GAMEOS
+    const char *opt = getenv("BL_CACHE_FRAME");
+    skip_repeats = plat_gameos_active && (opt ? atoi(opt) : plat_gameos_fast);
+    stats = getenv("BL_FRAME_STATS") != NULL;
+#endif
     bl_heap_reclaim = reclaim;
 }
 
@@ -109,11 +135,11 @@ void bl_engine_CacheAlloc(_cpu *cpu)
     strncpy((char *)bl_g2h(sys + 8), nm, 63);
     *(struct ent **)bl_g2h(sys + 0x48) = e;
     strncpy(e->name, nm, 63);
-    e->user = user, e->sys = sys, e->size = size, e->last = bl_frame_no;
+    e->user = user, e->sys = sys, e->size = size, e->last = frame_now();
     e->pinned = strstr(nm, "shared/") != NULL;
     push_front(e);
     total += size, count++;
-    *g32(user) = sys + HDR;
+    __atomic_store_n(g32(user), sys + HDR, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock);
     eax = sys + HDR;
 }
@@ -129,7 +155,7 @@ void bl_engine_CacheFree(_cpu *cpu)
         struct ent *e = ent_of(data);
         uint32_t sys = data - HDR;
         if (e) drop(e), free(e);
-        else *g32(user) = 0;
+        else __atomic_store_n(g32(user), 0, __ATOMIC_RELEASE);
         bl_guest_free(sys);
     }
     pthread_mutex_unlock(&lock);
@@ -139,14 +165,34 @@ void bl_engine_CacheFree(_cpu *cpu)
 void bl_engine_CacheCheck(_cpu *cpu)
 {
     uint32_t user = arg(cpu, 1);
-    uint32_t data = *g32(user);
+    uint32_t data = __atomic_load_n(g32(user), __ATOMIC_ACQUIRE);
     if (data) {
+#ifdef BL_GAMEOS
+        struct visit *v = &recent[((user >> 4) ^ (user >> 10)) & 63];
+        if (skip_repeats) {
+            if (stats && ++checks == 100000) {
+                plat_log("[cache] skipped %u repeated LRU updates in %u checks", hits, checks - 1);
+                hits = 0;
+                checks = 1;
+            }
+            if (v->data == data && v->user == user && v->frame == frame_now()) {
+                if (stats) hits++;
+                eax = data;
+                return;
+            }
+        }
+#endif
         pthread_once(&once, init);
         pthread_mutex_lock(&lock);
-        struct ent *e = ent_of(data);
+        // Reclamation may have run between the first read and taking the lock.
+        data = *g32(user);
+        struct ent *e = data ? ent_of(data) : NULL;
         if (e) {
-            e->last = bl_frame_no;
+            e->last = frame_now();
             if (head.next != e) unlink_ent(e), push_front(e);
+#ifdef BL_GAMEOS
+            if (skip_repeats) *v = (struct visit){user, data, e->last};
+#endif
         }
         pthread_mutex_unlock(&lock);
     }
