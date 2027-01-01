@@ -13,6 +13,7 @@ import time
 
 from report import summarize, markdown
 from spawn import fixture
+import rain
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / 'build/bench'
@@ -21,6 +22,8 @@ SCENES = dict(CITY='sm_hub_1', BEACH='sm_pier_1', MENU='', EMPTY_SCENE='sm_pier_
               HIGH_OBJECT_DENSITY='sm_hub_1', HIGH_OVERDRAW='sm_pier_1',
               STREAMING_TRANSITION='sm_hub_1')
 MODES = {
+    **dict.fromkeys(rain.MODES, ''),
+    'no_precipitation': '+particles_enable_precipitation 0',
     'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
     'world': '+r_drawentities 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
     'static': '+r_drawworld 0 +r_drawentities 0 +r_drawstaticprops 1',
@@ -230,7 +233,8 @@ def main():
         shutil.copyfile(a.eboot,target)
         digest=hashlib.sha256(target.read_bytes()).hexdigest()
         flags=configure(a,out)
-        rc=launch(a,out)
+        with rain.fixture(BOX, MOD, out, a.mode):
+            rc=launch(a,out)
     text=(out/'log.txt').read_text(errors='replace') if (out/'log.txt').exists() else ''
     result=summarize(text,'vita3k',a.scene,a.label,a.start,a.end)
     result.update(mode=flags["BL_BENCH_MODE"],config=flags,eboot_sha256=digest,emulator_exit=rc,
