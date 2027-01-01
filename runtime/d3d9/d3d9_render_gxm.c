@@ -2002,6 +2002,7 @@ void gxm_render_present(struct d3d_state *s)
         uniform_bytes = 0;
         plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);
         if (frames % 600 == 0) {
+            if (bench && stored) plat_log("[paging] frame %lu slots %u saved_steps %u", frames, geometry.count, geometry.saved_steps);
             if (stored) plat_log("[geometry] %u evicted, %u restored, %u KiB backed", stored, restored, geometry.live >> 10);
             plat_log("[texture] native/total mip uploads: world %u/%u, model %u/%u, face %u/%u, UI %u/%u, beam %u/%u, cast %u/%u, doors %u/%u, surfaces %u/%u, props %u/%u; live %u KiB",
                      original[0], allocated[0], original[1], allocated[1], original[2], allocated[2],
