@@ -27,6 +27,7 @@
 #include "bl_frame_times.h"
 #include "d3d9_cg.h"
 #include "d3d9_bench.h"
+#include "d3d9_draw_profile.h"
 #include "d3d9_scale.h"
 #include "d3d9_vconstants.h"
 #include "d3d9_uniform_copy.h"
@@ -51,7 +52,21 @@
         if (r_ < 0 && said_++ < 4) plat_log("[gxm] line %d: " #f " -> %08x", __LINE__, r_); \
     } while (0)
 
-static int bench;
+static int bench, draw_profile;
+static struct draw_totals totals;
+static struct draw_binding prior_draw, this_draw;
+
+static void draw_report(unsigned frame_no)
+{
+#define DRAW_FORMAT(name) " " #name "=%u"
+#define DRAW_ARG(name) , totals.name
+    plat_log("[drawprofile] frame=%u submit_us=%llu" DRAW_COUNTERS(DRAW_FORMAT),
+             frame_no, (unsigned long long)totals.submit_us DRAW_COUNTERS(DRAW_ARG));
+#undef DRAW_ARG
+#undef DRAW_FORMAT
+    memset(&totals, 0, sizeof totals);
+}
+
 static unsigned triangles;
 static int ready, frame_stats, pack_constants, reuse_draw_state;
 static uint32_t flushes, peak_ring, reused_bindings;
@@ -831,6 +846,7 @@ static const void *bound_stream[17];
 static void submit_texture(unsigned unit, const SceGxmTexture *texture)
 {
     if (!reuse_draw_state || unit >= 16) {
+        if (draw_profile) this_draw.texture_changed = 1;
         GXM(sceGxmSetFragmentTexture(ctx, unit, texture));
         return;
     }
@@ -839,6 +855,7 @@ static void submit_texture(unsigned unit, const SceGxmTexture *texture)
         if (frame_stats) reused_bindings++;
         return;
     }
+    if (draw_profile) this_draw.texture_changed = 1;
     int rc = sceGxmSetFragmentTexture(ctx, unit, texture);
     if (rc < 0) {
         bound_textures &= ~bit;
@@ -998,6 +1015,7 @@ static void begin(struct obj *color, struct obj *depth)
     }
     t->seen = frame;
     state_cache.valid = 0;
+    prior_draw.list = this_draw.list = 0;
     bound_textures = bound_streams = 0;
     in_scene = 1, scene_color = color, scene_depth = depth, scene_w = color->width, scene_h = color->height, nscenes++, frame_scenes++;
     physical_w = t->w, physical_h = t->h;
@@ -1062,6 +1080,7 @@ static const SceGxmBlendInfo opaque = { SCE_GXM_COLOR_MASK_ALL, SCE_GXM_BLEND_FU
 static void plain_state(void)
 {
     state_cache.valid = 0;
+    prior_draw.list = this_draw.list = 0;
     bound_textures = bound_streams = 0;
     sceGxmSetCullMode(ctx, SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(ctx, SCE_GXM_DEPTH_FUNC_ALWAYS);
@@ -1128,6 +1147,7 @@ void gxm_render_init(uint32_t window)
 {
     hwnd = window;
     bench = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
+    draw_profile = bench && getenv("BL_DRAW_PROFILE") && atoi(getenv("BL_DRAW_PROFILE"));
     frame_stats = bench || getenv("BL_FRAME_STATS") != NULL;
     if (ready) return;
     char dir[256];
@@ -1273,6 +1293,7 @@ static void apply_state(struct d3d_state *s)
     static const uint32_t cmp[9] = { 7, 0, 1, 2, 3, 4, 5, 6, 7 };  // D3DCMP to the GXM order
     int depth = s->depth_stencil != NULL;
     unsigned changes = gxm_state_changes(&state_cache, s);
+    if (draw_profile) this_draw.fixed_changed = changes;
     if (changes & GXM_UPDATE_DEPTH) {
         sceGxmSetFrontDepthFunc(ctx, depth && rs[7] ? (SceGxmDepthFunc)(cmp[rs[23] < 9 ? rs[23] : 8] << 22) : SCE_GXM_DEPTH_FUNC_ALWAYS);
         sceGxmSetFrontDepthWriteEnable(ctx, depth && rs[7] && rs[14] ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
@@ -1559,9 +1580,11 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         int cube = k.tex_kind[i] == D3D_TEX_CUBE;
         struct gtex *g = t && (t->type == OBJ_TEXTURE || t->type == OBJ_CUBETEXTURE || t->type == OBJ_VOLUMETEXTURE) ? texture_ready(t) : cube ? &white_cube : &white;
         if (g->cube != cube) g = cube ? &white_cube : &white;
+        if (draw_profile && !i && t && g != &white && g != &white_cube) this_draw.detail = t->detail;
         bind_texture((unsigned)ps->samp[i], g, s->ss[i]);
     }
     if (!reuse_draw_state || gxm_programs_changed(&state_cache, vp, fpr)) {
+        if (draw_profile) this_draw.program_changed = 1;
         sceGxmSetVertexProgram(ctx, vp);
         sceGxmSetFragmentProgram(ctx, fpr);
     } else if (frame_stats) reused_programs++;
@@ -1573,6 +1596,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
             if (frame_stats) reused_bindings++;
             continue;
         }
+        if (draw_profile) this_draw.stream_changed = 1;
         int rc = sceGxmSetVertexStream(ctx, i, data[i]);
         if (rc < 0) {
             bound_streams &= ~bit;
@@ -1581,6 +1605,10 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
             bound_stream[i] = data[i];
             bound_streams |= bit;
         }
+    }
+    if (draw_profile) {
+        this_draw.vu = vu, this_draw.pu = pu;
+        this_draw.vs_bytes = vs->ubuf, this_draw.ps_bytes = ps->ubuf;
     }
     apply_state(s);
     return 1;
@@ -1629,6 +1657,10 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     // vertex copy with shader patching, uniforms and texture bindings.
     int parallel = mesh && mesh->bytes && d3d_mesh_begin(mesh);
     if (!parallel && mesh && mesh->bytes) memcpy(mesh->dst, mesh->src, mesh->bytes);
+    if (draw_profile) {
+        prior_draw = this_draw;
+        this_draw = (struct draw_binding){ .detail = BL_DETAIL_COUNT };
+    }
     int ok = setup(s, base, stride, wide);
     if (parallel) {
         uint64_t t = plat_us();
@@ -1663,7 +1695,23 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
                         (unsigned long long)s->vs->serial, (unsigned long long)(s->ps ? s->ps->serial : 0), scene_w, scene_h, s->depth_stencil != NULL, ring_at), fflush(tf);
         trace--;
     }
-    GXM(sceGxmDraw(ctx, mode, wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, ix, verts));
+    uint64_t before = draw_profile ? plat_us() : 0;
+    int result = sceGxmDraw(ctx, mode, wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, ix, verts);
+    if (draw_profile) {
+        // Elapsed call time includes scheduling and possible waits, not GPU duration.
+        totals.submit_us += plat_us() - before;
+        totals.errors += result < 0;
+        draw_classify(&totals, s->rs, !mesh, idx || ib_gpu, scene_color == s->back_buffer,
+                      this_draw.detail, type >= 4 && type <= 6 ? count : 0);
+        this_draw.list = result >= 0 && type == 4 && (idx || ib_gpu);
+        this_draw.wide = wide;
+        if (ib_gpu) {
+            this_draw.ib_serial = s->indices->serial;
+            this_draw.next_index = (uintptr_t)ib_gpu + verts * (wide ? 4u : 2u);
+        }
+        draw_pair(&totals, &prior_draw, &this_draw, (uintptr_t)ib_gpu);
+    }
+    GXM(result);
     ndraws++;
     if (bench && type >= 4 && type <= 6) triangles += count;
 }
@@ -1890,6 +1938,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
                                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
     GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
     state_cache.valid = 0;
+    prior_draw.list = this_draw.list = 0;
     bound_textures = bound_streams = 0;
     in_scene = 1, scene_w = physical_w = SCREEN_W, scene_h = physical_h = SCREEN_H;
     scene_sx = scene_sy = 1;
@@ -1982,6 +2031,7 @@ void gxm_render_present(struct d3d_state *s)
         plat_log("[scratch] %u flushes, %u KiB peak, %u KiB uniforms/frame, %u bindings reused",
                  flushes, peak_ring >> 10, (unsigned)(uniform_bytes / (60 * 1024)), reused_bindings);
         if (bench) {
+            if (draw_profile) draw_report((unsigned)frames);
             if (max_draw.us) {
                 plat_log("[drawmax] frame %u us %llu type %u count %u vs %llu ps %llu",
                          max_draw.frame, (unsigned long long)max_draw.us, max_draw.type, max_draw.count,
