@@ -24,6 +24,7 @@ SCENES = dict(CITY='sm_hub_1', BEACH='sm_pier_1', MENU='', EMPTY_SCENE='sm_pier_
 MODES = {
     **dict.fromkeys(rain.MODES, ''),
     **dict.fromkeys(rain.PACKED, ''),
+    'particle_half': '',
     'no_precipitation': '+particles_enable_precipitation 0',
     'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
     'world': '+r_drawentities 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
@@ -86,6 +87,8 @@ def configure(a, directory):
         flags.update(BL_PRESET=a.preset)
     else:
         flags.update(BL_DYNAMIC_LIGHTS=0, BL_SHADOW_LEVEL=1)
+    if mode == 'particle_half':
+        flags.update(BL_PARTICLE_SCALE='0.5')
     if a.size or mode == 'reduced':
         flags.update(BL_INTERNAL_RES=a.size or '480x272')
     if a.ring:
@@ -136,6 +139,9 @@ def configuration_errors(flags, text):
         'PERFORMANCE':'480x272', 'BALANCED':'720x408', 'QUALITY':'960x544'
     }.get(preset)
     ring = flags.get('BL_RING_MB') or (3 if preset == 'PERFORMANCE' else None)
+    if flags.get("BL_PARTICLE_SCALE") and not re.search(
+            r'^boot: game .*command line ".*\+particle_scale 0\.5(?: |")',text,re.M):
+        errors.append("particle scale command absent")
     slots = flags.get('BL_CACHE_SLOTS')
     if slots and f' slots {slots} checks ' not in text:
         errors.append('model cache configuration unconfirmed')

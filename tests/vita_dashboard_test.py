@@ -39,6 +39,9 @@ class ResultTest(unittest.TestCase):
         self.assertEqual(run.configuration_errors(dict(BL_RING_MB=2), log), ["scratch layout unconfirmed"])
         self.assertEqual(run.configuration_errors(dict(BL_PRESET='QUALITY', BL_INTERNAL_RES='480x272'), log), [])
         self.assertEqual(run.configuration_errors({}, ''), [])
+        flags = dict(BL_PARTICLE_SCALE='0.5')
+        self.assertEqual(run.configuration_errors(flags, 'BL_PARTICLE_SCALE=0.5'), ['particle scale command absent'])
+        self.assertEqual(run.configuration_errors(flags, 'boot: game dir, command line "+particle_scale 0.5"'), [])
 
 
 if __name__ == "__main__":
