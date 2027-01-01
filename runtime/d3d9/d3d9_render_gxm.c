@@ -215,6 +215,9 @@ static int fence_only = 1;      // BL_FENCE_WAIT=0: a present waits for everythi
 static int replay_yield = 1;    // BL_REPLAY_YIELD=0: repeated pictures also go in front of waiting game commands
 static unsigned replay_queue;   // BL_REPLAY_QUEUE: repeated pictures under way at once
 static struct { unsigned n, mid; } late;  // repeated pictures put off for the game's commands; begun inside its frame
+// BL_REPLAY_REST=0: off. The chip did not finish the game's last frame in time: for some frames the finished picture is shown as
+// it is, and nothing is drawn again. Twice as many each time it happens, one again after 16 frames in time.
+static struct { int on; unsigned left, next, calm, rested; } rest = { .on = 1, .next = 1 };
 static struct bl_vertex_snapshot last_vertex;
 static unsigned saved_uniforms, saved_draws;
 static int reuse_constants, specialize, direct_uniforms;
@@ -1245,6 +1248,7 @@ void gxm_render_init(uint32_t window)
     if (warp.hz) ndisp = DISPS;
     if (getenv("BL_FENCE_WAIT")) fence_only = atoi(getenv("BL_FENCE_WAIT"));
     if (getenv("BL_REPLAY_YIELD")) replay_yield = atoi(getenv("BL_REPLAY_YIELD"));
+    if (getenv("BL_REPLAY_REST")) rest.on = atoi(getenv("BL_REPLAY_REST"));
     replay_queue = getenv("BL_REPLAY_QUEUE") ? (unsigned)atoi(getenv("BL_REPLAY_QUEUE")) : 0;
     if (!replay_queue || replay_queue > DISPS - 2) replay_queue = DISPS - 2;
     ip.displayQueueMaxPendingCount = (unsigned)ndisp - 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
@@ -2518,10 +2522,10 @@ static void warp_show(uint64_t now)
             return;
         }
         int keys = atomic_load_explicit(&vita_keyboard, memory_order_relaxed) & KB_ACTIVE;
-        if (!keys && SHOWN->ready && replay.color->mem && replay_scene(t)) {
+        if (!keys && !rest.left && SHOWN->ready && replay.color->mem && replay_scene(t)) {
             paint(replay.color, replay.w, replay.h, (const uint16_t (*)[256])replay.gamma, replay.tone, 0, disp[back].base, disp[back].sync, NULL);
             replay.pictures++;
-        } else if (!keys && SHOWN->ready && warp.span && t < 1) {
+        } else if (!keys && !rest.left && SHOWN->ready && warp.span && t < 1) {
             warp.due = now + 1000;
             return;
         } else warp_draw(0), t = 1;
@@ -2560,12 +2564,12 @@ static void warp_show(uint64_t now)
 }
 
 // The render thread has nothing to do, or is between two draws: microseconds until the next picture, 0 without BL_WARP.
-// queued: the game's commands are waiting. They go first, unless the picture is two refreshes late already.
+// queued: the game's commands are waiting. They go first, unless the screen has shown nothing new for a tenth of a second.
 unsigned gxm_render_idle(int queued)
 {
     if (!warp.hz || !ready || !warp.usable) return 0;
     uint64_t now = plat_us();
-    if (queued && replay_yield && now >= warp.due && now < warp.due + 2000000 / warp.hz) {
+    if (queued && replay_yield && now >= warp.due && now - warp.last < 100000) {
         late.n++;
         return 1;
     }
@@ -2886,14 +2890,22 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     // The first slots have no previous user. Frame numbering starts at 3.
     static unsigned primed;
     if (primed < segments) ++primed;
-    if (primed == segments && (int32_t)(*fence - (frame - segments + replay.on)) < 0) {
+    int behind = primed == segments && (int32_t)(*fence - (frame - segments + replay.on)) < 0;
+    if (behind) {
         uint64_t start = plat_us();
         // The chip works in order: when the frame before is finished, so is everything that read this part of the ring.
         // sceGxmFinish would also wait for the frame just sent and the repeated pictures sent since.
         while (fence_only && (int32_t)(*fence - (frame - segments + replay.on)) < 0 && plat_us() - start < 2000000) sceKernelDelayThread(100);
         if ((int32_t)(*fence - (frame - segments + replay.on)) < 0) sceGxmFinish(ctx);
-        fence_us += plat_us() - start, fence_waits++;
+        uint64_t us = plat_us() - start;
+        fence_us += us, fence_waits++;
+        behind = us > 1000;
     }
+    if (rest.left) rest.left--, rest.rested++;
+    if (behind) {
+        if (rest.on && replay.on) rest.left = rest.next, rest.next = rest.next < 16 ? rest.next * 2 : 16;
+        rest.calm = 0;
+    } else if (++rest.calm == 16) rest.next = 1;
     if (mesh_jobs >= 120) {
         if (frame_stats) plat_log("[mesh] %u draws, %u KiB on helpers, %.2f ms total join, threshold %u KiB",
                                   mesh_jobs, mesh_bytes >> 10, mesh_wait / 1000.0, mesh_min >> 10);
@@ -2956,9 +2968,9 @@ void gxm_render_present(struct d3d_state *s)
             if (direct_uniforms) plat_log("[uniform] avoided %u staging bytes", staging_saved);
             staging_saved = 0;
         }
-        plat_log("[sync] overflow %llu us, segment %u waits %llu us; pictures put off %u times, %u inside a frame",
-                 (unsigned long long)overflow_us, fence_waits, (unsigned long long)fence_us, late.n, late.mid);
-        overflow_us = fence_us = fence_waits = late.n = late.mid = 0;
+        plat_log("[sync] overflow %llu us, segment %u waits %llu us; pictures put off %u times, %u inside a frame; %u frames not drawn again",
+                 (unsigned long long)overflow_us, fence_waits, (unsigned long long)fence_us, late.n, late.mid, rest.rested);
+        overflow_us = fence_us = fence_waits = late.n = late.mid = rest.rested = 0;
         flushes = peak_ring = reused_bindings = 0;
         uniform_bytes = 0;
         plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);
