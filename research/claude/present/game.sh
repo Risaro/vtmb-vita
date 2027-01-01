@@ -14,6 +14,9 @@ from spawn import fixture
 d = fixture(open(sys.argv[1], 'rb').read(), sys.argv[3]); os.unlink(sys.argv[2]); open(sys.argv[2], 'wb').write(d)
 shutil.copystat(sys.argv[1], sys.argv[2])  # a newer map makes the game rebuild its node graph
 P
+# FADE=<pixels>: with the static props' fade distances of tools/map_fade.py
+[ -z "${FADE:-}" ] || { build/pyenv/bin/python tools/map_fade.py "$seed/profile/ux0/vtmb" "$mod/maps/$map.bsp" "$out/map.bsp" "$FADE"
+    touch -r "$mod/maps/$map.bsp" "$out/map.bsp"; mv -f "$out/map.bsp" "$mod/maps/$map.bsp"; }
 rm -f "$mod/cfg/warp_turn.cfg"
 { cat <<C
 BL_GAMEOS=0
