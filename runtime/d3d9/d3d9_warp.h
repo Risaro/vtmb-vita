@@ -57,3 +57,19 @@ static int warp_map(const float m[9], const float axis[3], float angle, float ou
     warp_mul(out, i, out);
     return 1;
 }
+
+// Where the camera stands: rows x, y, w of a view-projection, `t` their fourth members.
+static int warp_eye(const float m[9], const float t[3], float eye[3])
+{
+    float i[9];
+    if (!warp_invert(m, i)) return 0;
+    for (int r = 0; r < 3; r++) eye[r] = -(i[3 * r] * t[0] + i[3 * r + 1] * t[1] + i[3 * r + 2] * t[2]);
+    return 1;
+}
+
+// The same for a camera that also moves by `move` (world units): a point that is w_s deep in the picture and seen in
+// direction p = h (x, y, 1) lies in the picture at q = p (1 - e_w / w_s) + e p_w / w_s. This is what the shader computes.
+static void warp_shift(const float m[9], const float move[3], float e[3])
+{
+    for (int r = 0; r < 3; r++) e[r] = m[3 * r] * move[0] + m[3 * r + 1] * move[1] + m[3 * r + 2] * move[2];
+}
