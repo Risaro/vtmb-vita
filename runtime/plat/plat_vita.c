@@ -848,7 +848,7 @@ int main(int argc, char **argv)
     // and only the font draws Cyrillic for 0xC0-0xFF (BL_FONT_CODEPAGE, bl_gdi.c).
     char title[32] = "";
     sceAppMgrAppParamGetString(0, 12, title, sizeof title);
-    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462")) {
+    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462") || !strcmp(title, "VTMB00464")) {
         setenv("BL_GAME_MOD", "Unofficial_Patch_RU", 0);
         setenv("BL_FONT_CODEPAGE", "1251", 0);
     }
@@ -867,7 +867,11 @@ int main(int argc, char **argv)
     setenv("BL_BULK_WORKERS","1",0);
     setenv("BL_RENDER_STREAMS","0",0);
     setenv("BL_MESH_WORKERS","0",0);
+#ifdef BL_ARCH_ITERATOR
+    plat_log("[arch-build] iterator instrumentation=windows profile=%s",RUN_ROOT "/data");
+#else
     plat_log("[arch-build] cpu46 instrumentation=windows profile=%s",RUN_ROOT "/data");
+#endif
 #endif
     vita_quality();
 #ifdef BL_GAMEOS

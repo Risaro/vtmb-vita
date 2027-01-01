@@ -64,6 +64,7 @@ if [ "${ARCH_BENCH:-0}" = 1 ]; then
     test "$TARGET" = vita
     CFLAGS="$CFLAGS -DBL_ARCH_BENCH"
     PLAT="$PLAT bl_arch_bench.c"
+    if [ "${ARCH_ITERATOR:-0}" = 1 ]; then CFLAGS="$CFLAGS -DBL_ARCH_ITERATOR"; fi
 fi
 export CC CFLAGS HERE TREE_PROFILE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
