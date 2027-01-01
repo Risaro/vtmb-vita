@@ -97,7 +97,7 @@ unsigned d3d_pack_init(void)
     if (workers) return workers;
     const char *opt = getenv("BL_MESH_WORKERS");
     textures_enabled = plat_gameos_active && (enabled ? atoi(enabled) : plat_gameos_fast);
-    mesh_enabled = opt ? atoi(opt) : textures_enabled;
+    mesh_enabled = opt && atoi(opt);
     if (!textures_enabled && !mesh_enabled) return 0;
     unsigned allowed = plat_gameos_active ? plat_gameos_cpus : 2u;
     pthread_attr_t attr;

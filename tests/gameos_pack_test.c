@@ -47,7 +47,8 @@ static void check(enum pack_format fmt, unsigned w, unsigned h)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
+    unsetenv("BL_MESH_WORKERS");
     plat_gameos_cpus = atoi(argv[1]);
     unsetenv("BL_MESH_WORKERS");
     unsetenv("BL_TEX_WORKERS");
@@ -58,6 +59,7 @@ int main(int argc, char **argv)
     setenv("BL_TEX_WORKERS", "0", 1);
     assert(!d3d_pack_init());
     unsetenv("BL_TEX_WORKERS");
+    if (argc > 2) setenv("BL_MESH_WORKERS", "1", 1);
     assert(d3d_pack_init() == helpers);
     for (size_t i = 0; i < sizeof input; i++) input[i] = rand();
     for (int k = 0; k < 8; k++) {
@@ -78,7 +80,7 @@ int main(int argc, char **argv)
         unsigned size = 16384 + (i*12347u) % (sizeof input - 16384 - 32);
         struct mesh_copy m = {output + 3, input + 1, size};
         memset(output, 0x55, size + 8);
-        if (!helpers) {
+        if (!helpers || argc <= 2) {
             assert(!d3d_mesh_begin(&m));
             continue;
         }

@@ -814,7 +814,9 @@ void d3d_render_init(uint32_t window)
             ring = bl_g2h((g + 63) & ~63u);
 #ifdef BL_GAMEOS
             const char *direct = getenv("BL_RENDER_STREAMS");
-            direct_streams = direct ? atoi(direct) : plat_gameos_fast;
+            // Keep guest memory out of the default render queue. Opt in
+            // separately from GameOS until hardware startup is verified.
+            direct_streams = direct && atoi(direct);
             const char *buffers_on = getenv("BL_BUFFER_BATCH");
             batch_buffers = plat_gameos_active && (buffers_on ? atoi(buffers_on) : plat_gameos_fast);
             const char *batch_levels = getenv("BL_MIP_BATCH");

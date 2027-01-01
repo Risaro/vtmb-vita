@@ -1752,6 +1752,8 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     GXM(sceGxmDisplayQueueAddEntry(disp[back ^ 1].sync, disp[back].sync, &disp[back]));
     back ^= 1;
     frame++;
+    if (frame == 1 || frame == 60 || frame == 240 || frame == 600)
+        plat_log("[startup] submitted frame %lu", (unsigned long)frame);
     // The next frame writes the ring segment frame - 3 used.
     SceGxmNotification old = { fence, frame - 3 };
     if ((int32_t)(*fence - old.value) < 0) sceGxmFinish(ctx);

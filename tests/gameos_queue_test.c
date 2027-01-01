@@ -162,6 +162,6 @@ int main(int argc, char **argv)
     d3d_render_free(&dyn);
     d3d_render_free(&ind);
     assert(streamed == 2048);
-    assert(borrowed > 0 || (getenv("BL_RENDER_STREAMS") && !atoi(getenv("BL_RENDER_STREAMS"))));
+    assert((borrowed > 0) == !!(getenv("BL_RENDER_STREAMS") && atoi(getenv("BL_RENDER_STREAMS"))));
     return 0;
 }
