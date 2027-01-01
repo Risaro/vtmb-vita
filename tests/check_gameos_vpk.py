@@ -1,5 +1,6 @@
 """Verify the bundled installer and title-specific files after a GAMEOS=1 build."""
 from pathlib import Path
+import os
 import sys
 import zipfile
 
@@ -12,7 +13,8 @@ def check(out, release):
     for fw in ("fw360", "fw365"):
         assert expected[f"gameos_data/{fw}/gameos.skprx"]
     expected["eboot.bin"] = (out / "eboot.bin").read_bytes()
-    for suffix, title in (("", b"VTMB00001"), ("_ru", b"VTMB00002")):
+    titles = (b"VTMB00461",b"VTMB00462") if os.getenv("ARCH_BENCH")=="1" else (b"VTMB00001",b"VTMB00002")
+    for suffix, title in zip(("","_ru"),titles):
         expected["sce_sys/param.sfo"] = (out / f"param{suffix}.sfo").read_bytes()
         assert title in expected["sce_sys/param.sfo"]
         path = out / f"vtmb{suffix}.vpk"

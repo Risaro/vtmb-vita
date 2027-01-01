@@ -28,6 +28,7 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     printf 'VITA_MACRO_ROOT=%s\n' "${VITA_MACRO_ROOT:-.}" >> "$OUT_DIR/build.info"
     git status --porcelain -- runtime third_party tools >> "$OUT_DIR/build.info"
     printf 'ENGINE_TRIAL=%s\nTREE_PROFILE=%s\n' "${ENGINE_TRIAL:-0}" "${TREE_PROFILE:-0}" >> "$OUT_DIR/build.info"
+    printf 'ARCH_BENCH=%s\n' "${ARCH_BENCH:-0}" >> "$OUT_DIR/build.info"
     arm-vita-eabi-gcc --version
     llc --version | head -n 3
     work=$OUT_DIR/source

@@ -78,8 +78,13 @@ else
     if [ -n "$NO_VPK" ]; then ls -la "$OUT/eboot.bin"; exit 0; fi  # NO_VPK=1: only the eboot, for a console that has the bubbles
     # Two bubbles from one eboot: English (Unofficial_Patch) and Russian (Unofficial_Patch_RU,
     # chosen at start by the title id in plat_vita.c). They share ux0:vtmb.
-    vita-mksfoex -s TITLE_ID=VTMB00001 -d ATTRIBUTE2=12 "Vampire: Bloodlines" "$OUT/param.sfo"
-    vita-mksfoex -s TITLE_ID=VTMB00002 -d ATTRIBUTE2=12 "Vampire: Bloodlines (RU)" "$OUT/param_ru.sfo"
+    if [ "${ARCH_BENCH:-0}" = 1 ]; then
+        vita-mksfoex -s TITLE_ID=VTMB00461 -d ATTRIBUTE2=12 "VTMB CPU46 Bench" "$OUT/param.sfo"
+        vita-mksfoex -s TITLE_ID=VTMB00462 -d ATTRIBUTE2=12 "VTMB CPU46 Bench (RU)" "$OUT/param_ru.sfo"
+    else
+        vita-mksfoex -s TITLE_ID=VTMB00001 -d ATTRIBUTE2=12 "Vampire: Bloodlines" "$OUT/param.sfo"
+        vita-mksfoex -s TITLE_ID=VTMB00002 -d ATTRIBUTE2=12 "Vampire: Bloodlines (RU)" "$OUT/param_ru.sfo"
+    fi
     if [ "${GAMEOS:-0}" = 1 ] && [ "${GAMEOS_BUNDLE:-1}" = 1 ]; then
         python3 "$HERE/tools/pack_gameos.py" "$OUT"
     else

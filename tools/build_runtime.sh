@@ -60,6 +60,11 @@ if [ "${ENGINE_TRIAL:-0}" = 1 ]; then
     CFLAGS="$CFLAGS -DBL_ENGINE_TRIAL"
     PLAT="$PLAT bl_engine_trial.c bl_particle_fast.c bl_model_fast.c"
 fi
+if [ "${ARCH_BENCH:-0}" = 1 ]; then
+    test "$TARGET" = vita
+    CFLAGS="$CFLAGS -DBL_ARCH_BENCH"
+    PLAT="$PLAT bl_arch_bench.c"
+fi
 export CC CFLAGS HERE TREE_PROFILE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
     case "$f" in /*|com_gen.c) echo "$f" ;; *) echo "$HERE/runtime/$f" ;; esac

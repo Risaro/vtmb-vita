@@ -79,6 +79,11 @@ unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
 #define UPLOAD_POOL_BYTES (4u << 20)  // vitaGL scratch, split over the 2 display buffers
 
 #define ROOT "ux0:data/vtmb"
+#ifdef BL_ARCH_BENCH
+#define RUN_ROOT ROOT "/arch46"
+#else
+#define RUN_ROOT ROOT
+#endif
 #define GAME_ROOT "ux0:vtmb"
 #define GAME_MAX_DIRS 8  // 9 folders in all, with "vtmb"
 static FILE *log_file;
@@ -810,7 +815,7 @@ int plat_audio_open(plat_audio_fill fill, void *user)
 
 static void read_config(void)
 {
-    FILE *f = fopen(ROOT "/config.txt", "r");
+    FILE *f = fopen(RUN_ROOT "/config.txt", "r");
     if (!f) return;
     char line[1024];
     while (fgets(line, sizeof line, f)) {
@@ -829,22 +834,41 @@ int main(int argc, char **argv)
 {
     (void)argc, (void)argv;
     sceIoMkdir(ROOT, 0777);
-    log_file = fopen(ROOT "/log.txt", "w");
+#ifdef BL_ARCH_BENCH
+    sceIoMkdir(RUN_ROOT, 0777);
+    sceIoMkdir(RUN_ROOT "/data", 0777);
+#endif
+    log_file = fopen(RUN_ROOT "/log.txt", "w");
     // The runtime's diagnostics ([loader], [guest], BL_IMPORT_TRACE, ...) go to stderr,
     // which goes nowhere on the console: keep them in stderr.txt, unbuffered.
-    if (freopen(ROOT "/stderr.txt", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
-    if (freopen(ROOT "/stdout.txt", "w", stdout)) setvbuf(stdout, NULL, _IOLBF, 0);
+    if (freopen(RUN_ROOT "/stderr.txt", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+    if (freopen(RUN_ROOT "/stdout.txt", "w", stdout)) setvbuf(stdout, NULL, _IOLBF, 0);
     // One eboot, two bubbles: VTMB00002 is the Russian build (Unofficial_Patch_RU). Its bitmap
     // text is Windows-1251 bytes: the game stays on 1252 (vgui caches glyphs by code < 256)
     // and only the font draws Cyrillic for 0xC0-0xFF (BL_FONT_CODEPAGE, bl_gdi.c).
     char title[32] = "";
     sceAppMgrAppParamGetString(0, 12, title, sizeof title);
-    if (!strcmp(title, "VTMB00002")) {
+    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462")) {
         setenv("BL_GAME_MOD", "Unofficial_Patch_RU", 0);
         setenv("BL_FONT_CODEPAGE", "1251", 0);
     }
     plat_log("vtmb-vita starting (%s)", title[0] ? title : "?");
     read_config();
+#ifdef BL_ARCH_BENCH
+    setenv("BL_DATA_DIR", RUN_ROOT "/data", 1);
+    setenv("BL_BENCH", "1", 1);
+    setenv("BL_FRAME_STATS", "1", 1);
+    setenv("BL_GXM","1",1);
+    setenv("BL_CACHE_SLOTS","64",0);
+    setenv("BL_DIRECT_UNIFORMS","1",0);
+    setenv("BL_VS_REUSE","1",0);
+    setenv("BL_RING_MB","3",0);
+    setenv("BL_ASYNC_IMAGES","1",0);
+    setenv("BL_BULK_WORKERS","1",0);
+    setenv("BL_RENDER_STREAMS","0",0);
+    setenv("BL_MESH_WORKERS","0",0);
+    plat_log("[arch-build] cpu46 instrumentation=windows profile=%s",RUN_ROOT "/data");
+#endif
     vita_quality();
 #ifdef BL_GAMEOS
     plat_gameos_start();

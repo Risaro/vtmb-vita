@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "bl_prof.h"
+#include "bl_arch_bench.h"
 #ifdef BL_TREE
 #include "bl_tree.h"
 #endif
@@ -210,6 +211,9 @@ static void run(struct cmd *c, uintptr_t base)
     case OP_PRESENT:
         if (profile_queue) decode_window();
         be_present(&mine);
+#ifdef BL_ARCH_BENCH
+        if ((atomic_load(&presented)+1)%60 == 0) bl_arch_worker(atomic_load(&presented)+1);
+#endif
         atomic_fetch_add(&presented, 1);
         break;
     case OP_IMAGE: {
@@ -900,6 +904,11 @@ static void phases(void)
     const double *t = loc_20B42E60;
     double at[10] = { t[0], t[0], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9] };
     static double old[10];
+#ifdef BL_ARCH_BENCH
+    bl_arch_frame(presents, old, t);
+    memcpy(old, at, sizeof old);
+    return;
+#endif
     if (profile_queue) {
         static double server, client, screen, rest;
         static unsigned samples;

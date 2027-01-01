@@ -9,6 +9,7 @@
 #include "plat.h"
 #include "bl_vm.h"
 #include "bl_studio_detail.h"
+#include "bl_arch_bench.h"
 
 extern void StudioRender_DrawModelOrig(void *cpu);
 
@@ -55,6 +56,15 @@ void bl_studio_DrawModel(void *vcpu)
         }
     }
     if (distant) memcpy(kept, on, 2), on[0] = on[1] = 0, a[4] |= 4;
+#ifdef BL_ARCH_BENCH
+    uint64_t start = bl_arch_sample ? plat_us() : 0;
+#endif
     eax = bl_call_guest(cpu, bl_h2g((void *)StudioRender_DrawModelOrig), BL_THISCALL, self, 5, a);
+#ifdef BL_ARCH_BENCH
+    if (bl_arch_sample) {
+        bl_arch_model_us += plat_us() - start;
+        bl_arch_models++;
+    }
+#endif
     if (distant) memcpy(on, kept, 2);
 }
