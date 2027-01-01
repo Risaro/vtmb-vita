@@ -37,7 +37,7 @@ int d3d_render_threaded, d3d_no_upload;
 #define RING (1u << 20)
 #define MAX_DATA (RING / 4)
 
-enum op { OP_PAD, OP_STATE, OP_DRAW, OP_DRAW_UP, OP_CLEAR, OP_STRETCH, OP_PRESENT, OP_CALL, OP_IMAGE, OP_REPLAY };
+enum op { OP_PAD, OP_STATE, OP_DRAW, OP_DRAW_UP, OP_CLEAR, OP_STRETCH, OP_PRESENT, OP_CALL, OP_IMAGE, OP_REPLAY, OP_WORLD };
 enum { CAPTURE = 0x100, FIRST = 0x200 };
 struct cmd { uint32_t size; uint32_t op; };
 struct cmd_draw {
@@ -216,6 +216,9 @@ static void run(struct cmd *c, uintptr_t base)
 #endif
         atomic_fetch_add(&presented, 1);
         break;
+    case OP_WORLD:
+        be_world_done(&mine);
+        break;
     case OP_IMAGE: {
         // Stand-ins for the texture and its level, holding the pixels: the game may be locking the real ones by now.
         struct cmd_image *q = (struct cmd_image *)c;
@@ -288,6 +291,12 @@ static void *render_main(void *arg)
             return NULL;
         }
         uint32_t limit = atomic_load(&head);
+        // Pictures between the game's frames: also in the middle of a long run of draws.
+        unsigned wait = be_idle();
+        if (t == limit && wait) {
+            usleep(wait < 250 ? wait : 250);
+            continue;
+        }
         if (t == limit) {
             pthread_mutex_lock(&lock);
             atomic_store(&worker_asleep, 1);
@@ -490,6 +499,15 @@ static void send_state(void)
     if (p + 8 <= c + n) ((uint32_t *)p)[0] = ((uint32_t *)p)[1] = 0;
     post(c, OP_STATE, n);
     ntouched = 0, touched_all = 0;
+}
+
+void d3d_world_done(void)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("BL_WARP") && atoi(getenv("BL_WARP"));
+    if (!on || !d3d_render_threaded) return;
+    send_state();
+    post(room(16), OP_WORLD, 16);
 }
 
 void d3d_tape_begin(void)

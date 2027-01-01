@@ -13,6 +13,7 @@ void bl_engine_VGuiPaint(void *cpu)
 {
     static int skip = -1, repeated;
     if (skip < 0) skip = getenv("BL_HUD_SKIP") ? atoi(getenv("BL_HUD_SKIP")) : 1;
+    d3d_world_done();
     if (repeated < skip && d3d_tape_play()) {
         repeated++;
         return;

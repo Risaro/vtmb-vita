@@ -21,6 +21,8 @@ void be_init(uint32_t window);
 void be_resize(uint32_t width, uint32_t height);
 void be_windowed(int windowed);
 void be_present(struct d3d_state *s);
+unsigned be_idle(void);
+void be_world_done(struct d3d_state *s);
 void be_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z, uint32_t stencil);
 void be_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,
              uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1);
@@ -37,6 +39,7 @@ void be_free(struct obj *o);
 int be_threads(void);  // the backend chosen can run on the render thread
 
 // The interface's draws, kept and repeated (bl_hud.c).
+void d3d_world_done(void);  // the interface comes next
 void d3d_tape_begin(void);
 void d3d_tape_end(void);
 int d3d_tape_play(void);

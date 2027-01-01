@@ -29,6 +29,7 @@
 #include "d3d9_bench.h"
 #include "d3d9_scale.h"
 #include "d3d9_vconstants.h"
+#include "d3d9_warp.h"
 #include "d3d9_uniform_copy.h"
 #include "d3d9_display.h"
 #include "d3d9_objects.h"
@@ -881,9 +882,24 @@ static void bind_texture(unsigned unit, struct gtex *t, const uint32_t *ss)
 // --- scenes ---------------------------------------------------------------------------------------------
 
 struct disp { void *base; SceGxmSyncObject *sync; };
-static struct disp disp[2];
-static struct blk *disp_mem[2];
-static int back;
+#define DISPS 4
+static struct disp disp[DISPS];
+static struct blk *disp_mem[DISPS];
+static int back, ndisp = 2;
+// BL_WARP=<n>: between two game frames the last picture is shown again n times a second, turned as the camera turns.
+// The world and the finished frame are kept apart: where they differ there is interface, which stays in place.
+static struct {
+    unsigned hz;
+    struct gtex world[2], full;
+    int cur, has_world, usable;       // usable: a picture to show again
+    float m[2][9]; int seen[2];       // views of the last two frames, [0] newest; seen: a world was drawn
+    float next[9]; int next_seen;     // of the frame being drawn
+    float axis[3], angle;
+    uint64_t at, span, due, last;     // time of the newest picture, of a game frame, of the next and the last showing
+    unsigned sent, held, shown, fresh, turned; uint64_t worst, cost, since, queue;
+} warp;
+static _Atomic unsigned warp_flips, warp_done;  // on screen: since the last report, ever
+static const struct shader *warp_ps, *warp_vs;
 static struct { uint32_t w, h; SceGxmRenderTarget *rt; } rts[24];
 static int nrts;
 static int in_scene;
@@ -1103,6 +1119,8 @@ static void show(const void *data)
     fb.size = sizeof fb, fb.base = d->base, fb.pitch = SCREEN_W, fb.width = SCREEN_W, fb.height = SCREEN_H;
     fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    atomic_fetch_add_explicit(&warp_flips, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&warp_done, 1, memory_order_release);
 }
 
 static void white_texture(struct gtex *t, int cube)
@@ -1140,7 +1158,10 @@ void gxm_render_init(uint32_t window)
     }
     SceGxmInitializeParams ip;
     memset(&ip, 0, sizeof ip);
-    ip.displayQueueMaxPendingCount = 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
+    warp.hz = getenv("BL_WARP") ? (unsigned)atoi(getenv("BL_WARP")) : 0;
+    if (warp.hz > 1000) warp.hz = 1000;
+    if (warp.hz) ndisp = DISPS;
+    ip.displayQueueMaxPendingCount = (unsigned)ndisp - 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
     ip.parameterBufferSize = 8u << 20;
     GXM(sceGxmInitialize(&ip));
     fence = sceGxmGetNotificationRegion();
@@ -1200,11 +1221,19 @@ void gxm_render_init(uint32_t window)
     void *rp = rsize ? map_block("gxm_pool_ram", rsize, ram) : NULL;
     if (rp) blocks[1] = calloc(1, sizeof *blocks[1]), blocks[1]->at = rp, blocks[1]->ram = 1, blocks[1]->size = pool_size[1] = rsize;
 
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < ndisp; i++) {
         disp_mem[i] = gpu_alloc(SCREEN_W * SCREEN_H * 4);
         disp[i].base = at(disp_mem[i]);
         memset(disp[i].base, 0, SCREEN_W * SCREEN_H * 4);
         GXM(sceGxmSyncObjectCreate(&disp[i].sync));
+    }
+    for (int i = 0; i < 3 && warp.hz; i++) {
+        struct gtex *t = i < 2 ? &warp.world[i] : &warp.full;
+        t->mem = gpu_alloc(SCREEN_W * SCREEN_H * 4);
+        if (!t->mem) bl_fatal("no memory for BL_WARP");
+        t->rt = t->levels = t->uploaded = t->valid = 1, t->w = SCREEN_W, t->h = SCREEN_H, t->stride = SCREEN_W * 4;
+        memset(at(t->mem), 0, SCREEN_W * SCREEN_H * 4);
+        GXM(sceGxmTextureInitLinearStrided(&t->t, at(t->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCREEN_W, SCREEN_H, SCREEN_W * 4));
     }
     struct blk *qi = gpu_alloc(IDENTITY_COUNT * sizeof(uint16_t));
     if (!qi) bl_fatal("no memory for GXM identity indices");
@@ -1228,6 +1257,16 @@ void gxm_render_init(uint32_t window)
         "    vec3 uv = c.rgb * (255.0 / 256.0) + vec3(0.5 / 256.0);\n"
         "    gl_FragColor = vec4(texture2D(s1, vec2(uv.x,0.5)).r, texture2D(s1, vec2(uv.y,0.5)).g, "
         "texture2D(s1, vec2(uv.z,0.5)).b, c.a);\n}\n", 1);
+    // s0: the world through the turned camera; s1, s2: the finished frame and its world, in place.
+    if (warp.hz) warp_ps = shader_from_glsl("precision highp float;\nvarying vec4 v_t0;\nvarying vec4 v_t1;\nuniform sampler2D s0;\n"
+        "uniform sampler2D s1;\nuniform sampler2D s2;\nvoid main() {\n    vec4 f = texture2D(s1, v_t1.xy);\n"
+        "    vec3 d = abs(f.rgb - texture2D(s2, v_t1.xy).rgb);\n"
+        "    float k = clamp((d.r + d.g + d.b) * 32.0 - 0.5, 0.0, 1.0);\n"
+        "    gl_FragColor = mix(texture2D(s0, v_t0.xy), f, k);\n}\n", 1);
+    if (warp.hz) warp_vs = shader_from_glsl("precision highp float;\nattribute vec4 a0;\nattribute vec4 a1;\nattribute vec4 a2;\n"
+        "varying vec4 v_t0;\nvarying vec4 v_t1;\nvoid main() {\n    gl_Position = a0;\n    v_t0 = a1;\n    v_t1 = a2;\n}\n", 0);
+    if (warp.hz && (!warp_ps->prog || !warp_vs->prog)) bl_fatal("no BL_WARP shader");
+    if (warp.hz) plat_log("[warp] %u a second, %d display buffers", warp.hz, ndisp);
     clear_col = slot_of(sceGxmProgramFindParameterByName(clear_ps->prog, "col"));
     ready = 1;
     unsigned helpers = d3d_pack_init();
@@ -1618,6 +1657,22 @@ static inline void measure_draw(const struct d3d_state *s, uint64_t start, uint3
     }
 }
 
+// The camera of this frame, from the first world draw: c8..c11 hold the view-projection of Source's vertex shaders.
+static void warp_view(const struct d3d_state *s)
+{
+    float m[9];
+    for (int i = 0; i < 3; i++) memcpy(m + 3 * i, s->vs_f[i == 2 ? 11 : 8 + i], 12);
+    float w = m[6] * m[6] + m[7] * m[7] + m[8] * m[8], inv[9];
+    static unsigned logged;
+    if (logged < 12 && frame > 300 && frame % 50 == 0) {
+        logged++;
+        const float (*c)[4] = (const float (*)[4])s->vs_f;
+        for (int i = 4; i < 12; i++) plat_log("[warp] frame %u c%d %.4f %.4f %.4f %.3f", frame, i, c[i][0], c[i][1], c[i][2], c[i][3]);
+    }
+    if (!(w > 0.98f && w < 1.02f) || !warp_invert(m, inv)) return;  // orthographic, or other constants
+    memcpy(warp.next, m, sizeof m), warp.next_seen = 1;
+}
+
 // idx: guest or ring memory (copied), or NULL with ib_gpu; no indices at all: 0, 1, 2...
 static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8_t *const base[16], const uint32_t stride[16],
                  const uint8_t *idx, const uint8_t *ib_gpu, int wide, const struct mesh_copy *mesh)
@@ -1629,6 +1684,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     // vertex copy with shader patching, uniforms and texture bindings.
     int parallel = mesh && mesh->bytes && d3d_mesh_begin(mesh);
     if (!parallel && mesh && mesh->bytes) memcpy(mesh->dst, mesh->src, mesh->bytes);
+    if (warp.hz && !warp.next_seen && s->vs && scene_depth && scene_color == s->back_buffer) warp_view(s);
     int ok = setup(s, base, stride, wide);
     if (parallel) {
         uint64_t t = plat_us();
@@ -1876,19 +1932,13 @@ static const struct shader *display_program(const uint16_t gamma[3][256], int to
     return display_ps;
 }
 
-static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gamma[3][256])
+static void paint(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gamma[3][256], int tone, unsigned keys, void *to, SceGxmSyncObject *sync,
+                  const SceGxmNotification *done)
 {
-    end_scene();
-    // Avoid a ring flush inside the display scene, which has no D3D
-    // object to resume. Include the optional native-screen keyboard.
-    unsigned keys = atomic_load_explicit(&vita_keyboard, memory_order_relaxed);
-    need((keys & KB_ACTIVE) ? 480*120*4 : 0);
-    int tone = tone_enabled && frame_scenes > 1;
-    frame_scenes = 0;
     SceGxmColorSurface cs;
     GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
-                               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
-    GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
+                               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, to));
+    GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, sync, &cs, NULL));
     state_cache.valid = 0;
     bound_textures = bound_streams = 0;
     in_scene = 1, scene_w = physical_w = SCREEN_W, scene_h = physical_h = SCREEN_H;
@@ -1914,13 +1964,154 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
             quad(blit_ps, opaque, 1, q, uv, 0, NULL);
         }
     }
-    SceGxmNotification done = { fence, frame };
-    GXM(sceGxmEndScene(ctx, NULL, &done));
+    GXM(sceGxmEndScene(ctx, NULL, done));
+    in_scene = 0, scene_color = scene_depth = NULL;
+    if (sync) sceGxmPadHeartbeat(&cs, sync);
+}
+
+static void flip(void)
+{
+    int old = back ? back - 1 : ndisp - 1;
+    GXM(sceGxmDisplayQueueAddEntry(disp[old].sync, disp[back].sync, &disp[back]));
+    back = back + 1 == ndisp ? 0 : back + 1;
+}
+
+// Shows the kept picture with the camera turned `t` of a game frame further.
+static void warp_show(uint64_t now)
+{
+    if (ring_at + 1024 > SEG) return;
+    float h[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, t = warp.span ? (float)(now - warp.at) / (float)warp.span : 0;
+    if (t > 1.25f) t = 1.25f;
+    int turned = warp.has_world && warp.angle > 0 && t > 0 && warp_map(warp.m[0], warp.axis, warp.angle * t, h);
+    struct gtex *full = &warp.full, *world = &warp.world[warp.cur];
+    SceGxmColorSurface cs;
+    GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+                               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
+    GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
+    in_scene = 1, scene_w = physical_w = SCREEN_W, scene_h = physical_h = SCREEN_H, scene_sx = scene_sy = 1;
+    plain_state();
+    viewport(0, 0, SCREEN_W, SCREEN_H, 0, 1);
+    clip(0, 0, SCREEN_W, SCREEN_H);
+    if (!turned) {
+        const float q[4] = { -1, -1, 1, 1 }, uv[4] = { 0, 0, 1, 1 };
+        bind_texture(0, full, nearest);
+        quad(blit_ps, opaque, 1, q, uv, 0, NULL);
+    } else {
+        SceGxmVertexAttribute a[3];
+        for (int i = 0; i < 3; i++) a[i] = (SceGxmVertexAttribute){ 0, (uint16_t)(16 * i), SCE_GXM_ATTRIBUTE_FORMAT_F32, 4, (uint16_t)warp_vs->attr[i] };
+        SceGxmVertexStream st = { 48, SCE_GXM_INDEX_SOURCE_INDEX_16BIT };
+        SceGxmVertexProgram *vp = vertex_program(warp_vs, a, 3, &st, 1);
+        SceGxmFragmentProgram *fp = fragment_program(warp_ps, warp_vs, opaque, 1);
+        float *v = scratch(4 * 48);
+        if (vp && fp && v) {
+            for (int i = 0; i < 4; i++, v += 12) {
+                // The screen's y runs down, clip space's up. W of the picture goes into 1 / w, which makes the lookup projective.
+                float x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1, X = h[0] * x - h[1] * y + h[2], Y = h[3] * x - h[4] * y + h[5], W = h[6] * x - h[7] * y + h[8];
+                if (W < 0.1f) W = 0.1f;
+                float w = 1 / W;
+                v[0] = x * w, v[1] = y * w, v[2] = 0, v[3] = w;
+                v[4] = (X * w + 1) / 2, v[5] = (1 - Y * w) / 2, v[6] = 0, v[7] = 1;
+                v[8] = (x + 1) / 2, v[9] = (y + 1) / 2, v[10] = 0, v[11] = 1;
+            }
+            sceGxmSetVertexProgram(ctx, vp), sceGxmSetFragmentProgram(ctx, fp);
+            bind_texture((unsigned)warp_ps->samp[0], world, smooth);
+            bind_texture((unsigned)warp_ps->samp[1], full, nearest);
+            bind_texture((unsigned)warp_ps->samp[2], world, nearest);
+            sceGxmSetVertexStream(ctx, 0, v - 48);
+            GXM(sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, SCE_GXM_INDEX_FORMAT_U16, identity_index, 4));
+            warp.turned++;
+        }
+    }
+    GXM(sceGxmEndScene(ctx, NULL, NULL));
     in_scene = 0, scene_color = scene_depth = NULL;
     sceGxmPadHeartbeat(&cs, disp[back].sync);
     shot();
-    GXM(sceGxmDisplayQueueAddEntry(disp[back ^ 1].sync, disp[back].sync, &disp[back]));
-    back ^= 1;
+    uint64_t queued = plat_us();
+    flip();
+    warp.sent++;
+    warp.queue += plat_us() - queued;
+    last_vertex.variant = NULL;
+    state_cache.valid = 0;
+    if (warp.last && now - warp.last > warp.worst) warp.worst = now - warp.last;
+    warp.last = now, warp.due = (warp.due + 1000000 / warp.hz > now ? warp.due : now) + 1000000 / warp.hz;
+    warp.shown++;
+    uint64_t end = plat_us();
+    warp.cost += end - now;
+    if (!warp.since) warp.since = now;
+    if (end - warp.since >= 2000000) {
+        float s = (float)(end - warp.since) / 1e6f;
+        plat_log("[warp] view %.3f %.3f %.3f / %.3f %.3f %.3f / %.3f %.3f %.3f axis %.2f %.2f %.2f angle %.4f t %.2f world %d held %u corner %.2f %.2f",
+                 warp.m[0][0], warp.m[0][1], warp.m[0][2], warp.m[0][3], warp.m[0][4], warp.m[0][5], warp.m[0][6], warp.m[0][7], warp.m[0][8],
+                 warp.axis[0], warp.axis[1], warp.axis[2], warp.angle, t, warp.has_world, warp.held, (h[0] + h[2]) / (h[6] + h[8]), (h[3] + h[5]) / (h[6] + h[8]));
+        warp.held = 0;
+        plat_log("[warp] %.1f pictures a second, %.1f on screen, %.1f of them new; %.1f turned, longest gap %.1f ms, %.2f ms each, %.2f in the queue", warp.shown / s,
+                 atomic_exchange(&warp_flips, 0) / s, warp.fresh / s, warp.turned / s, warp.worst / 1000.0, warp.cost / 1000.0 / warp.shown, warp.queue / 1000.0 / warp.shown);
+        warp.shown = warp.fresh = warp.turned = 0, warp.worst = warp.cost = warp.queue = 0, warp.since = end;
+    }
+}
+
+// The render thread has nothing to do, or is between two draws: microseconds until the next picture, 0 without BL_WARP.
+unsigned gxm_render_idle(void)
+{
+    if (!warp.hz || !ready || !warp.usable) return 0;
+    uint64_t now = plat_us();
+    // A full display queue would stop this thread, and with it the game's own draws: look again a little later.
+    if (now >= warp.due && warp.sent - atomic_load_explicit(&warp_done, memory_order_acquire) >= (unsigned)ndisp - 2) {
+        warp.held++;
+        return 200;
+    }
+    if (now >= warp.due) {
+        struct obj *c = scene_color, *d = scene_depth;
+        int was = in_scene;
+        end_scene();
+        warp_show(now);
+        if (was) begin(c, d);
+        now = plat_us();
+    }
+    return warp.due > now ? (unsigned)(warp.due - now) : 1;
+}
+
+// The world is finished, the interface comes next (bl_hud.c).
+void gxm_render_world_done(struct d3d_state *s)
+{
+    struct obj *bb = s->back_buffer;
+    if (!warp.hz || !ready || !bb || warp.has_world == 2) return;
+    struct obj *c = scene_color, *d = scene_depth;
+    int was = in_scene;
+    end_scene();
+    need(0);
+    paint(target_of(bb), bb->width, bb->height, s->gamma, tone_enabled && frame_scenes > 1, 0, at(warp.world[warp.cur ^ 1].mem), NULL, NULL);
+    warp.has_world = 2;  // of the frame being drawn
+    last_vertex.variant = NULL;
+    if (was) begin(c, d);
+}
+
+static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gamma[3][256])
+{
+    end_scene();
+    // Avoid a ring flush inside the display scene, which has no D3D
+    // object to resume. Include the optional native-screen keyboard.
+    unsigned keys = atomic_load_explicit(&vita_keyboard, memory_order_relaxed);
+    need((keys & KB_ACTIVE) ? 480*120*4 : 0);
+    int tone = tone_enabled && frame_scenes > 1;
+    frame_scenes = 0;
+    SceGxmNotification done = { fence, frame };
+    if (!warp.hz) {
+        paint(t, w, h, gamma, tone, keys, disp[back].base, disp[back].sync, &done);
+        shot();
+        flip();
+    } else {
+        warp.cur ^= 1;
+        paint(t, w, h, gamma, tone, keys, at(warp.full.mem), NULL, &done);
+        uint64_t now = plat_us();
+        warp.span = warp.at ? now - warp.at : 0, warp.at = now;
+        memcpy(warp.m[1], warp.m[0], sizeof warp.m[0]), warp.seen[1] = warp.seen[0];
+        memcpy(warp.m[0], warp.next, sizeof warp.m[0]), warp.seen[0] = warp.next_seen, warp.next_seen = 0;
+        warp.has_world = warp.has_world == 2 && warp.seen[0];
+        if (!warp.has_world || !warp.seen[1] || !warp_turn(warp.m[1], warp.m[0], warp.axis, &warp.angle)) warp.angle = 0;
+        warp.usable = 1, warp.fresh++;
+        warp.due = now;  // next thing gxm_render_idle does
+    }
     frame++;
     if (frame == 4 || frame == 60 || frame == 240 || frame == 600)
         plat_log("[startup] submitted frame %lu", (unsigned long)frame);

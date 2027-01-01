@@ -24,7 +24,10 @@ else [ -n "$DISPLAY" ]; fi
 export HOME=$h XDG_CONFIG_HOME=$h/.config XDG_CACHE_HOME=$h/.cache XDG_DATA_HOME=$h/.local/share
 export SDL_VIDEODRIVER=x11 SDL_VIDEO_DRIVER=x11 XDG_SESSION_TYPE=x11 SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy
 (cd "$box" && exec "$HOME_VITA3K" --frontend sdl -r "$title" -l ${LVL:-3}) 9>&- > "$out/emulator.log" 2>&1 & p=$!
-trap 'kill $p $x 2>/dev/null || true' EXIT
+trap 'kill $p $x ${q:-} 2>/dev/null || true' EXIT
+if [ -n "${SHOTS:-}" ]; then  # SHOTS=<text in the log>: then six pictures, one a second
+    rm -f "$out"/s?.png; (until grep -q "$SHOTS" "$log" 2>/dev/null; do sleep .5; done; for n in 1 2 3 4 5 6; do sleep 1; magick import -window root -resize 50% "$out/s$n.png" || break; done) 9>&- 2>/dev/null & q=$!
+fi
 i=0; while [ $i -lt $((secs * 2)) ] && kill -0 $p 2>/dev/null; do sleep .5; i=$((i + 1)); grep -q "$mark" "$log" 2>/dev/null && break; done
 [ -z "${SHOT:-}" ] || magick import -window root "$out/screen.png" || true
 kill $p 2>/dev/null || true; sleep 1; kill -9 $p 2>/dev/null || true
