@@ -29,14 +29,14 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "The CITY prof35 leading marker is the cache check (1381 of 16883 samples). The old profile does not quantify CPU45 lock overhead. BEACH particle simulation and interpolation account for 15.79% of prof35 samples including waits. CPU42 BEACH had 1705.155 ms elapsed in render submission during frame 364. GPU-exclusive duration is unknown. In CPU45 BEACH the 512-slot table cut locked checks from 295.36 to 153.50 per frame, yet p99 rose from 122.392 ms to 132.292 ms. Frame 382 spent 68.387 ms on one draw with shader IDs 7035/7197. Keep 64 slots by default. CPU47 skipped 1162050 geometry slot visits through frame 600. First AC pair had 42012 and 42187 ms from first BSP read to camera. 1% lows were 9.98 and 9.20 FPS. Geometry storage still required 22647 KiB on disk. No measured improvement in overall load time in this pair.",
+  "current_bottleneck": "CPU46 diagnostic BEACH screen phase 86.57 ms of 109.94 ms, including 23.91 ms in StudioRender and 4.88 ms in producer draw callbacks with overlap. CITY screen 42.94 ms and server 23.88 ms. GPU execution time is unavailable. The 734.25 BEACH draws suppressed by the entity switch include 340.78 removed by the static prop switch alone. Only one adjacent pair per frame passes contiguous-index candidate checks.",
   "agent_assignments": {
     "agent01": "Dashboard and gating with per-capture Linux host power telemetry",
-    "agent02": "ARM and offline BSP axial brush comparisons",
+    "agent02": "Branch B, ARM BSP trace and translated guest function stack sampler",
     "agent03": "x87 TOP metadata, strict fallbacks and differential tests",
-    "agent04": "GXM state cache, D3D9 counters and dirty state",
+    "agent04": "Branch A, GXM submission timing and draw compatibility",
     "agent05": "Shader cache and compile stall attribution",
-    "agent06": "Visibility, screenshot checks and emulator exception audit",
+    "agent06": "Branch C, studio instance timing, command ownership and material pass tracing",
     "agent07": "Separate guest, kernel and GPU memory accounting",
     "agent08": "Queue waits, thread affinity evidence and buffer batching",
     "agent09": "Bulk read stall measurements",
@@ -349,9 +349,65 @@
         "vtmb.vpk": "aabe76c6db9d4f8cbb4f8fdbdac63f40c1b67d4e0713c338114a599452572d83",
         "vtmb_ru.vpk": "2860a6bed17b8219a4c49d73c9d0683d50c7b78f6ef0007bde54af78b14f829c"
       }
+    },
+    "phases46": {
+      "info": {
+        "commit": "465b45cc24a7b31645459b326a2193ab5447417b",
+        "X87_OUT": "guest46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": ".",
+        "PROFILE_A": "8b5b7731568238db3d16d2819470135136fed50d",
+        "PROFILE_C": "45cfa72883de3b5c5d9304d74d8f25f894c58517"
+      },
+      "path": "build/bench/phases46",
+      "sha256": {
+        "vtmb.elf": "7bdee8fcb57129a486d13846fd4de9392ca5a7a65c0ce0ec9cac5d2adb3922a1",
+        "vtmb.velf": "33af553b0e40999aec9cd9932ac56005905acfa4665a7eded7d022d7e1582599",
+        "eboot.bin": "34aec23ad947baadfb320028ecc0984fafcbe7904d3d0ef8ca513aa825f31a44",
+        "vtmb.vpk": "1361f889ec23df3c9384d2f625a338297b23f33db01d0d1fa7a471dfedff0853",
+        "vtmb_ru.vpk": "082f88587013b8592d772d8ae7f2cd292edf8790a793e8b3b6fd654b949c73c8"
+      },
+      "diagnostic": true
+    },
+    "attrib46": {
+      "info": {
+        "commit": "465b45cc24a7b31645459b326a2193ab5447417b",
+        "X87_OUT": "guest46",
+        "JOBS": "1",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": ".",
+        "PROFILE_A": "8b5b7731568238db3d16d2819470135136fed50d",
+        "PROFILE_C": "7bb1b667b8715bb0dfc70baee752382e00fd1242"
+      },
+      "path": "build/bench/attrib46",
+      "sha256": {
+        "vtmb.elf": "48f94e49fc7c0c22551d771e55fda1c62f3ec702d11ecef6e3f4fca2d256b7ab",
+        "vtmb.velf": "0d4319b3954807afee0064050077817b804aaedb612d6c7e93381cfc1e09ed4b",
+        "eboot.bin": "e1d00ff97d6984f37f9ac3509b19a0ddc7b9c1cae1cee7f147a0280b6e078945"
+      },
+      "diagnostic": true
+    },
+    "tree46": {
+      "info": {
+        "commit": "9ae7f811191e8b58ac31ee989be24480ad4f2f4a",
+        "X87_OUT": "tree46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": "."
+      },
+      "path": "build/bench/tree46",
+      "sha256": {
+        "vtmb.elf": "9984cbde68ba3f121e1bdae33d44d5e135c4aec4c07d41dadabacb57c86dc232",
+        "vtmb.velf": "ce18f9fe790abea27139bb7b84990c4106ad44628ba76bfb81a8a12e2c847f4d",
+        "eboot.bin": "99cfee3df451d7e72c0fb37859fa4ef9717848eb197041446b0b6ee12407e897",
+        "vtmb.vpk": "249f1f9842f1de4070f70c8aaee4a419187a157c15fad27aa292277877951be8",
+        "vtmb_ru.vpk": "d1b064feca09291a479c2aa0d758b3948a10ee555ff4b543bf37aa71b6442dee"
+      },
+      "diagnostic": true
     }
   },
-  "last_successful_build": "cpu46replay",
+  "last_successful_build": "tree46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -424,7 +480,7 @@
     }
   },
   "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64 traps46_CITY traps46_BEACH pack45_packed_full pack45_packed_half paging47_BEACH paging47_CITY scale47 recheck47_BEACH reverse47_CITY reverse46_CITY --host build/bench/clocks43.tsv build/bench/clocks45.tsv build/bench/clocks46.tsv build/bench/clocks47.tsv build/bench/pack45_packed_full.tsv build/bench/pack45_packed_half.tsv build/bench/scale47.tsv build/bench/recheck47.tsv build/bench/reverse47.tsv",
-  "next_executable_action": "(cd build/bench/cpu46 && sha256sum -c artifacts.sha256) && sh tools/vita_benchmark/replay.sh cpu46 cpu46replay && sha256sum --quiet -c build/bench/cpu46/modules.sha256",
+  "next_executable_action": "sh tools/vita_benchmark/phase_report.sh",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -862,7 +918,12 @@
     "traps_control": "823c5b4",
     "paging_branch": "experiment/cpu47-paging at 9e2194d",
     "compiler_paths": "c9ee80c uses -fmacro-prefix-map. The GDI objects compiled from the cpu46 and cpu46final directories now match when normalized.",
-    "binary_replay": "sh tools/vita_benchmark/replay.sh cpu46 cpu46replay passed. ELF, VELF and eboot byte identical to CPU46. Each of the two VPKs has 100 identical member payloads. ZIP timestamps and overall VPK hashes differ."
+    "binary_replay": "sh tools/vita_benchmark/replay.sh cpu46 cpu46replay passed. ELF, VELF and eboot byte identical to CPU46. Each of the two VPKs has 100 identical member payloads. ZIP timestamps and overall VPK hashes differ.",
+    "phase1": {
+      "host": "build/bench/proftests.log",
+      "BSP": "8 pinned Unicorn cases passed",
+      "static_images": "No changed tiles detected in 98 regions against CPU46 in either full profiling scene. Motion, timing, saves and physical Vita remain unverified."
+    }
   },
   "generator_experiment": {
     "commit": "de70aef0d109991e3a5e0bf568e0a4e0ae9ebc8a",
@@ -1272,5 +1333,56 @@
     "config": "perf/cpu46-gameos.txt",
     "reason": "Matched 64-slot captures for CITY and BEACH passed the timing and broad visual comparisons on the first attempt versus CPU45. CPU47 failed the first CITY 1% low check. Device acceptance remains pending."
   },
-  "next_device_action": "Follow the physical device gate in CONTINUE_OPTIMIZATION.md using perf/cpu46-gameos.txt. Never copy Vita3K memory overrides to the device."
+  "next_device_action": "Follow the physical device gate in CONTINUE_OPTIMIZATION.md using perf/cpu46-gameos.txt. Never copy Vita3K memory overrides to the device.",
+  "phase1": {
+    "baseline": "baseline/cpu46@830ae91",
+    "coordinator": "profile/coordinator",
+    "instrumentation": "9ae7f81",
+    "lanes": {
+      "A": "profile/laneA@7e7c1ca",
+      "B": "profile/laneB@deec7e7",
+      "C": "profile/laneC@7bb1b66"
+    },
+    "runtime_overlays": {
+      "phases46": [
+        "8b5b773",
+        "45cfa72"
+      ],
+      "attrib46": [
+        "8b5b773",
+        "7bb1b66"
+      ],
+      "tree46": [
+        "70bf760"
+      ]
+    },
+    "comparisons": "perf/breakdown.json",
+    "measured_baseline": {
+      "BEACH": {
+        "fps_avg": 9.373450817562144,
+        "frame_ms": 106.68429583333334,
+        "p95_ms": 117.401,
+        "draws": 911.8708333333333
+      },
+      "CITY": {
+        "fps_avg": 15.556578400585394,
+        "frame_ms": 64.2814875,
+        "p95_ms": 80.449,
+        "draws": 462.8125
+      }
+    },
+    "discarded": [
+      "break46_CITY_profile_scene_interrupted stopped at frame 150 before sampling. Replacement completed."
+    ],
+    "criteria": "At 109.94 ms, 10% requires 10.99 ms saved without changing production content. Halving 23.91 ms of serial studio work would save at most 11.96 ms if all other costs were fixed.",
+    "accepted_changes": [],
+    "hardware": null,
+    "production_improvement_ms": null,
+    "review": "The full CITY compact-command control had a 733.53 ms outlier. Do not rank any diagnostic comparisons.",
+    "next": [
+      "Resolve studio pass and particle call scopes with independently sampled game and render stacks.",
+      "Cross-check static caller loc_200E7C30 and both loc_2C01A690 material passes using producer serials. Keep material proxy callbacks, visibility, lighting and animation.",
+      "Obtain on-device clocks, memory and synchronization histograms before choosing a renderer rewrite."
+    ]
+  }
 }

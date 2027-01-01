@@ -8954,5 +8954,80 @@
       "median_mhz": 2800,
       "max_mhz": 2848
     }
+  },
+  "phase1": {
+    "reference": "cpu46",
+    "report": "perf/breakdown.md",
+    "machine_data": "perf/breakdown.json",
+    "production_eligible": false,
+    "runs": {
+      "break46_BEACH_profile_scene": {
+        "frame_ms": 109.936625,
+        "draws": 911.8458333333333,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 20.82665,
+          "client_ms": 1.65676,
+          "screen_ms": 86.56562,
+          "rest_ms": 0.81075
+        }
+      },
+      "break46_BEACH_no_draw_commands": {
+        "frame_ms": 97.57980833333333,
+        "draws": 0.0,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 17.21282,
+          "client_ms": 2.21411,
+          "screen_ms": 77.49543,
+          "rest_ms": 0.57979
+        }
+      },
+      "break46_BEACH_no_static_props": {
+        "frame_ms": 88.390875,
+        "draws": 571.0625,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 18.18332,
+          "client_ms": 1.25198,
+          "screen_ms": 68.15006,
+          "rest_ms": 0.73945
+        }
+      },
+      "break46_BEACH_no_entities": {
+        "frame_ms": 45.48332916666667,
+        "draws": 177.6,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 13.1991,
+          "client_ms": 1.20392,
+          "screen_ms": 30.47522,
+          "rest_ms": 0.5977
+        }
+      },
+      "break46_CITY_profile_scene": {
+        "frame_ms": 69.13731666666666,
+        "draws": 459.84166666666664,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 23.88395,
+          "client_ms": 1.33882,
+          "screen_ms": 42.93682,
+          "rest_ms": 0.93288
+        }
+      },
+      "break46_CITY_no_draw_commands": {
+        "frame_ms": 60.65007916666667,
+        "draws": 0.0,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 21.10893,
+          "client_ms": 1.22237,
+          "screen_ms": 37.39312,
+          "rest_ms": 0.99518
+        }
+      }
+    },
+    "hardware": null
   }
 }

@@ -2,7 +2,40 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
-## Resume the measured series
+## Current diagnostic branches
+
+Keep the release reference at `baseline/cpu46` (830ae91). The runtime on `master` has the same tree. Work from `profile/coordinator` for frame profiling. Read [the timing tables](perf/breakdown.md) and [the saved state](perf/optimization-state.json). All diagnostic captures are excluded from release rankings. No physical device was measured in this stage.
+
+Use the current repository and existing artifacts first. These commands check completed runs and resume missing ones. The disposable Vita3K profile, game installation, VitaSDK and LLVM setup are described below. Keep the host plugged in. Avoid concurrent compilers or other benchmarks during measurements. Keep any interrupted capture and its corresponding TSV under a distinct archive name before retrying.
+
+```sh
+set -e
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+for id in cpu46 phases46 attrib46 tree46; do
+    (cd build/bench/$id && sha256sum -c artifacts.sha256)
+    sha256sum --quiet -c build/bench/$id/modules.sha256
+done
+sh tools/vita_benchmark/breakdown.sh
+sh tools/vita_benchmark/isolate.sh tree46 tree46 tree
+sh tools/vita_benchmark/isolate.sh attrib46 attrib46 beach
+sh tools/vita_benchmark/phase_report.sh
+sh tools/vita_benchmark/test.sh
+```
+
+The phase build overlays `8b5b773` from profile/laneA and `45cfa72` from profile/laneC on coordinator commit `465b45c`. The attribution build uses `7bb1b66` for C and the runtime at `9ae7f81`. The tree build uses the generator on profile/laneB with the runtime at `9ae7f81`. Use the saved source snapshots and manifests for exact comparisons. Keep any new builds in fresh directories. When recreating the setup with no profiling builds present, first prepare guest46 as described below, then run the following from the coordinator with the lane branches available.
+
+```sh
+git worktree add --detach build/bench/laneB deec7e7
+(cd build/bench/laneB && mkdir -p build/tools && sh tools/x87/build.sh && sh tests/x87_tree.sh)
+PROFILE_A=8b5b773 PROFILE_C=45cfa72 X87_OUT=guest46 sh tools/vita_benchmark/build.sh phases46
+PROFILE_A=8b5b773 PROFILE_C=7bb1b66 PROFILE_ELF_ONLY=1 X87_OUT=guest46 sh tools/vita_benchmark/build.sh attrib46
+sh tools/vita_benchmark/build_tree.sh
+```
+
+The tree sampler covers translated engine, StudioRender, MaterialSystem and shaderapidx9 functions and selected runtime and D3D9 sources. It samples both lanes over presents 360–540. Waits, callbacks, uninstrumented children and probe overhead affect the estimates. Treat tail transfers as replacements of the current stack entry. Validate the symbol slide, lost samples and stack errors before using the rankings. To collect ARM disassembly against uninstrumented CPU46 use a fresh output directory with `python3 tools/vita_benchmark/hot_arm.py build/bench/cpu46/vtmb.elf build/bench/arm-next build/bench/runs/tree46_{BEACH,CITY}_call_tree/tree.json` in Bash or Zsh. Keep raw disassembly local. For the isolated instruction-count fixture see [the BSP trace](tools/vita_benchmark/guest_trace.md).
+
+## Earlier CPU35–46 series
 
 The interrupted CPU40 run ended at frame 300. Keep its power log and use the completed AC replacement city40ac. CPU46 passed both CPU45 comparisons with the 64-slot cache. It saved 5,376 bytes of linked text. The CITY average rose by 4.39% in one trial and BEACH by 0.09%. NPCs and HUD state differ across CITY captures. The 512-slot table cut locked checks in both maps but failed BEACH tail latency. Leave 64 slots selected.
 
