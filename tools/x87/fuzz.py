@@ -94,6 +94,7 @@ body = '\n'.join(P(i).text() for i in range(N))
 ll = 'target datalayout = "e-p:32:32-f64:32:64-n32"\n%_cpu = type { i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, [8 x double], i64 }\n'
 ll += '\n'.join(f'declare {r} @{n}(%_cpu*' + ',i32' * k + ')' for n, (r, k) in used.items()) + '\n'
 tab = lambda s: f'define void @{s}_run(i32 %i, %_cpu* %c) {{\nswitch i32 %i, label %d [' + ' '.join(f'i32 {i}, label %c{i}' for i in range(N)) + ']\nd: ret void\n' + '\n'.join(f'c{i}: call fastcc void @p{i}_0(%_cpu* %c)\nret void' for i in range(N)) + '\n}\n'
+x87opt = os.path.abspath(os.environ.get('X87OPT', H + '/build/tools/x87opt'))
 os.chdir(D)
 for s in 'ab': open(f'{s}.ll', 'w').write(ll + body + '\n' + tab(s))
 open('m.c', 'w').write('''#include <stdio.h>
@@ -122,7 +123,9 @@ int main(void) {
 }''' % N)
 run = lambda *a: subprocess.run(a, check=True)
 L = H + '/build/runtime-linux64/sr-src/llasm_float.c'
-run('opt', '-O1', 'a.ll', '-o', 'a.bc'); run(H + '/build/tools/x87opt', 'b.ll', 'b0.bc'); run('opt', '-O2', 'b0.bc', '-o', 'b.bc')
+run('opt', '-O1', 'a.ll', '-o', 'a.bc')
+run(x87opt, 'b.ll', 'b0.bc')
+run('opt', '-O2', 'b0.bc', '-o', 'b.bc')
 for s in 'ab':
     run('llvm-objcopy', '--version') if 0 else None
     run('llc', '-O2', '-mtriple=x86_64-unknown-linux-gnu', '-relocation-model=static', '-filetype=obj', f'{s}.bc', '-o', f'{s}.o')

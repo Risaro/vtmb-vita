@@ -206,7 +206,17 @@ struct X87 {
         }
         s.dirty = 0; s.top = s.swd = false;
     }
-    void reload() { s = State(); if (emit) B.CreateStore(B.CreateLoad(I32, field(TOP)), base); }
+    void reload() {
+        s = State();
+        if (!emit) return;
+        // SR and bl_special mask every push, pop and environment restore to three bits.
+        // This lets LLVM remove the redundant TOP load/mask/store on balanced paths,
+        // while keeping the write-back after a helper changes the stack depth.
+        auto *top = B.CreateLoad(I32, field(TOP));
+        if (!getenv("X87_NOTOPRANGE"))
+            top->setMetadata(LLVMContext::MD_range, MDBuilder(F.getContext()).createRange(B.getInt32(0), B.getInt32(8)));
+        B.CreateStore(top, base);
+    }
     void cmp(Value *a, Value *b) {
         if (emit) B.CreateStore(B.CreateSelect(B.CreateFCmpOLT(a, b), B.getInt32(0x100), B.CreateSelect(B.CreateFCmpOEQ(a, b), B.getInt32(0x4000), B.getInt32(0))), sw);
         s.swv = s.swd = true;
