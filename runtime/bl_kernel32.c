@@ -291,7 +291,12 @@ uint32_t bl_k32_GetDriveTypeA_c(uint32_t root)
 
 // --- files ------------------------------------------------------------------
 
-struct file { int fd; int pipe; };
+struct file {
+    int fd, pipe;
+#ifdef BL_VITA
+    struct map_probe { char name[128]; uint32_t bytes; } *map;
+#endif
+};
 
 #define STD_BASE 0x10000000u  // GetStdHandle values, distinct from table handles
 static uint32_t std_handles[3] = { STD_BASE, STD_BASE + 4, STD_BASE + 8 };
@@ -405,6 +410,16 @@ uint32_t bl_k32_CreateFileA_c(uint32_t name, uint32_t access, uint32_t share, ui
     if (oflags & O_CREAT) assets_changed();
     struct file *f = calloc(1, sizeof *f);
     f->fd = fd;
+#ifdef BL_VITA
+    const char *leaf = strrchr(host, '/');
+    if (!wr && leaf && leaf - host >= 5 && !strncasecmp(leaf - 5, "/maps/", 6)) {
+        const char *ext = strrchr(leaf, '.');
+        if (ext && !strcasecmp(ext, ".bsp") && strlen(leaf + 1) < sizeof f->map->name) {
+            f->map = calloc(1, sizeof *f->map);
+            if (f->map) strcpy(f->map->name, leaf + 1);
+        }
+    }
+#endif
     bl_set_last_error(existed && (disposition == 2 || disposition == 4) ? BL_ERROR_ALREADY_EXISTS : 0);
     return bl_handle_new(BL_H_FILE, f);
 }
@@ -423,6 +438,14 @@ uint32_t bl_k32_ReadFile_c(uint32_t h, uint32_t buf, uint32_t n, uint32_t nread,
         done += (uint32_t)r;
         if (h < STD_BASE || h >= STD_BASE + 12) {
             struct file *f = bl_handle_get(h, BL_H_FILE);
+#ifdef BL_VITA
+            // Header probes and directory scans alone must never evict a scene.
+            if (f && f->map && (f->map->bytes += (uint32_t)r) >= 65536) {
+                bl_cache_map_read(f->map->name);
+                free(f->map);
+                f->map = NULL;
+            }
+#endif
             if (f && f->pipe) break;  // a pipe read returns what is there
         }
     }
@@ -557,6 +580,9 @@ uint32_t bl_k32_CloseHandle_c(uint32_t h)
     struct file *f = bl_handle_get(h, BL_H_FILE);
     if (f) {
         close(f->fd);
+#ifdef BL_VITA
+        free(f->map);
+#endif
         free(f);
     } else if (bl_sync_close(h)) {
         return 1;
@@ -1527,7 +1553,7 @@ uint32_t bl_k32_GetFileInformationByHandle_c(uint32_t h, uint32_t info)
     U32(info + 32) = (uint32_t)((uint64_t)st.st_size >> 32);
     U32(info + 36) = (uint32_t)st.st_size;
     U32(info + 40) = st.st_nlink;
-    U32(info + 44) = (uint32_t)(st.st_ino >> 32);
+    U32(info + 44) = (uint32_t)((uint64_t)st.st_ino >> 32);
     U32(info + 48) = (uint32_t)st.st_ino;
     return 1;
 }

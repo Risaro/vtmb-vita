@@ -58,5 +58,21 @@ int main(void)
     bl_engine_CacheFlush(cpu);
     bl_engine_CacheCheck(cpu);
     assert(!eax && !handle && !allocated);
+    stack[3] = bl_h2g("models/cinematic/Courtroom/Actor.mdl");
+    bl_cache_map_read("sp_theatre.bsp");
+    bl_engine_CacheAlloc(cpu);
+    bl_cache_map_read("sp_tutorial_1.bsp");
+    assert(handle && allocated); // protected by the last-use window
+    for (unsigned i = 0; i < 30; i++) bl_cache_present();
+    bl_cache_map_read("SP_TUTORIAL_1.BSP");
+    assert(handle && allocated); // another stream of the same map
+    bl_cache_map_read("sm_hub_1.bsp");
+    assert(!handle && !allocated);
+    stack[3] = bl_h2g("models/cinematic/shared/anim.mdl");
+    bl_engine_CacheAlloc(cpu);
+    for (unsigned i = 0; i < 30; i++) bl_cache_present();
+    bl_cache_map_read("sp_theatre.bsp");
+    assert(handle && allocated && !bl_heap_reclaim());
+    bl_engine_CacheFlush(cpu);
     return 0;
 }

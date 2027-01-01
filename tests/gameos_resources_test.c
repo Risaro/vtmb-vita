@@ -82,7 +82,7 @@ static void scratch_test(void)
     assert(n < (budget >> 20) - (cold_requests && !deny_cold ? 0 : 39));
     // Every ordinary arena is full. Large assets still fit without any
     // eviction or loan from the arena for growing allocations.
-    uint32_t base, length, reserve = (bl_heap_compact() ? 9u : 10u) << 20;
+    uint32_t base, length, reserve = (bl_heap_compact() ? 11u : 10u) << 20;
     int i = 0;
     while (bl_heap_arena(i, &base, &length) == 0 && length != reserve) i++;
     assert(length == reserve);
@@ -103,6 +103,12 @@ static void scratch_test(void)
     bl_guest_free(asset);
 #ifdef BL_TEST_PRESSURE
     if (pressure) {
+        // The level save overlaps an animation on leaving the apartment.
+        uint32_t anim = bl_guest_malloc(6u << 20);
+        uint32_t save = bl_guest_malloc(4209504);
+        assert(anim && save && anim != save);
+        bl_guest_free(save);
+        bl_guest_free(anim);
         bl_guest_free(grow);
         bl_guest_free(medium);
         bl_guest_free(smaller);
@@ -141,10 +147,10 @@ int main(int argc, char **argv)
     int large = !strcmp(argv[1], "large");
     deny_cold = !strcmp(argv[1], "denied");
 #ifdef BL_TEST_PRESSURE
-    pressure = !strcmp(argv[1], "pressure");
+    pressure = !strcmp(argv[1], "pressure") || !strcmp(argv[1], "transition");
 #endif
-    int stock = pressure || !strcmp(argv[1], "stock");
-    int compact = stock || !strcmp(argv[1], "compact");
+    int stock = !strcmp(argv[1], "pressure") || !strcmp(argv[1], "stock");
+    int compact = pressure || stock || !strcmp(argv[1], "compact");
     assert(large || deny_cold || compact || !strcmp(argv[1], "small"));
     budget = large ? sizeof ram : 240u << 20;
     unsetenv("BL_HEAP_MB");
@@ -184,6 +190,23 @@ int main(int argc, char **argv)
     bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));
     assert(ms[0] == 32 && ms[2] == budget && ms[4] == budget);
     assert(ms[3] <= budget && ms[3] == ms[5]);
+    if (compact) {
+        const uint32_t node = 389924;
+        uint32_t items = bl_guest_malloc(node);
+        assert(items);
+        memset(bl_g2h(items), 0x74, node);
+        items = bl_guest_realloc(items, node * 2);
+        assert(items && bl_guest_fits(items, node * 96));
+        uint32_t model = bl_guest_malloc(6u << 20);
+        for (int level = 0; level < 4; level++) {
+            for (unsigned n = 75; n <= 96; n++)
+                assert(bl_guest_realloc(items, node * n) == items);
+            assert(bl_guest_realloc(items, node * 64) == items);
+        }
+        assert(((unsigned char *)bl_g2h(items))[node-1] == 0x74);
+        bl_guest_free(model);
+        bl_guest_free(items);
+    }
     uint32_t before = ms[3];
     uint32_t block = bl_guest_malloc(8u << 20);
     assert(block);
@@ -192,6 +215,14 @@ int main(int argc, char **argv)
     memset(bl_g2h(block), 0x7b, 1u << 20);
     assert(bl_guest_realloc(block, 1u << 20) == block);
     assert(!bl_guest_fits(block, 8u << 20));
+    if (compact) {
+        uint32_t grown = bl_guest_realloc(block, (1u << 20) + 256);
+        assert(grown && bl_guest_fits(grown, (1u << 20) + 8192));
+        assert(bl_guest_realloc(grown, (1u << 20) + 512) == grown);
+        assert(bl_guest_size(grown) == (1u << 20) + 512);
+        assert(bl_guest_fits(grown, (1u << 20) + 8192));
+        block = grown;
+    }
     assert(!bl_guest_realloc(block, UINT32_MAX));
     assert(((unsigned char *)bl_g2h(block))[(1u << 20) - 1] == 0x7b);
     bl_k32_GlobalMemoryStatus_c(bl_h2g(ms));

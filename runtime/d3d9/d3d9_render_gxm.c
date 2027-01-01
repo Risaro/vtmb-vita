@@ -21,9 +21,12 @@
 
 #include "bl_vm.h"
 #include "bl_mspace.h"
-#include "bl_texture_detail.h"
+#include "d3d9_tex_budget.h"
+#include "d3d9_buffer_store.h"
+#include "d3d9_keyboard.h"
 #include "bl_frame_times.h"
 #include "d3d9_cg.h"
+#include "d3d9_display.h"
 #include "d3d9_objects.h"
 #include "d3d9_pack.h"
 #include "d3d9_render_common.h"
@@ -55,8 +58,8 @@ static volatile unsigned int *fence;
 
 struct blk { uint8_t *at; uint32_t size; int used, ram; struct blk *prev, *next; };
 static uint8_t *pool;
-static uint32_t pool_size[2], pool_used[2];  // CDRAM, and what main memory is left for static buffers
-static struct blk *blocks[2];
+static uint32_t pool_size[3], pool_used[3];  // CDRAM, and what main memory is left for static buffers
+static struct blk *blocks[3];
 static struct { struct blk *b; uint32_t frame; } *trash;
 static uint32_t ntrash, trash_cap;
 
@@ -109,6 +112,16 @@ static void gpu_free(struct blk *b)
     trash[ntrash].b = b, trash[ntrash++].frame = frame;
 }
 
+// The render queue has already drained on object destruction. A static
+// buffer or sampled texture last seen by a completed frame can be reused
+// immediately, even when the next map loads without a Present.
+static void gpu_release(struct blk *b, uint32_t seen)
+{
+    if (!b) return;
+    if (!seen || (int32_t)(*fence - seen) >= 0) blk_free(b);
+    else gpu_free(b);
+}
+
 static struct blk *gpu_try(uint32_t size, int ram)
 {
     struct blk *best = NULL;
@@ -125,17 +138,48 @@ static struct blk *gpu_try(uint32_t size, int ram)
     return best;
 }
 
+// Old and new maps briefly coexist. A pressure arena may already own
+// the spare physical block, so query the kernel and map only on demand.
+static void gpu_spare_pool(void)
+{
+    static int tried;
+    if (tried || !bl_heap_compact()) return;
+    tried = 1;
+    SceKernelFreeMemorySizeInfo fm = { .size = sizeof fm };
+    if (sceKernelGetFreeMemorySize(&fm) < 0 || fm.size_phycont < (4 << 20)) return;
+    struct blk *b = calloc(1, sizeof *b);
+    if (!b) return;
+    b->at = map_block("gxm_spare", 3u << 20, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW);
+    if (!b->at) { free(b); return; }
+    b->ram = 2;
+    b->size = pool_size[2] = 3u << 20;
+    blocks[2] = b;
+    plat_log("[gxm] mapped 3 MiB spare phycont for level transition");
+}
+
+static int page_out_buffer(void);
+
 static struct blk *gpu_alloc_in(uint32_t size, int ram)
 {
     size = ALIGN(size ? size : 1, 256);
     struct blk *b = gpu_try(size, ram);
     if (!b) take_out_trash(), b = gpu_try(size, ram);
     if (!b) b = gpu_try(size, !ram);
+    if (!b && size <= (3u << 20)) {
+        if (!blocks[2]) gpu_spare_pool();
+        b = gpu_try(size, 2);
+    }
+    while (!b && page_out_buffer()) {
+        b = gpu_try(size, ram);
+        if (!b) b = gpu_try(size, !ram);
+        if (!b) b = gpu_try(size, 2);
+    }
     if (!b) {
         static unsigned long fails;
         if (fails++ < 8 || fails % 500 == 0)
-            plat_log("[gxm] out of GPU memory: %u KiB wanted, %u of %u KiB used (%lu times)", size >> 10, pool_used[0] >> 10,
-                     pool_size[0] >> 10, fails);
+            plat_log("[gxm] out of GPU memory: %u bytes wanted, %u of %u KiB used (%lu times)", size,
+                     (pool_used[0] + pool_used[1] + pool_used[2]) >> 10,
+                     (pool_size[0] + pool_size[1] + pool_size[2]) >> 10, fails);
     }
     return b;
 }
@@ -200,7 +244,7 @@ static struct cc_header *cc_head;
 // The compiler wants more than the C heap has left once a map is loaded, and a failed allocation leaves it broken for every
 // later shader. Keep its own fixed arena on the render thread. A linear first-fit walk over
 // every live compiler object on each allocation made complex shaders stall the entire frame.
-#define CC_RESERVE (2u << 20)
+#define CC_RESERVE (5u << 20)
 static uint8_t *cc_base;
 static mspace cc_space;
 static void cc_reserve(void)
@@ -408,11 +452,78 @@ struct gtex {
     uint32_t w, h, stride, seen;  // seen: the last frame that drew with it
     int levels, skip, uploaded, rt, cube, valid, packed;
 };
-struct gbuf { struct blk *mem; uint32_t seen; };
+struct gbuf {
+    struct blk *mem;
+    uint32_t seen, size;
+    struct gbuf *prev, *next;
+    struct buffer_slot slot;
+};
+static struct gbuf resident = { .prev = &resident, .next = &resident };
+static struct buffer_store geometry;
+static unsigned stored, restored;
+static char geometry_path[256];
+
+static void unlist_buffer(struct gbuf *g)
+{
+    if (!g->prev) return;
+    g->prev->next = g->next;
+    g->next->prev = g->prev;
+    g->prev = g->next = NULL;
+}
+
+static void touch_buffer(struct gbuf *g)
+{
+    if (resident.next == g) return;
+    unlist_buffer(g);
+    g->next = resident.next;
+    g->prev = &resident;
+    g->next->prev = g;
+    resident.next = g;
+}
 static struct gtex white, white_cube;
 static uint64_t tex_bytes;
 static uint32_t buf_bytes, rt_bytes, nbufs;
 static unsigned long uploads;
+
+// Cold static geometry has a CPU-readable copy in mapped memory. Only
+// recycle it after the GPU fence and a successful backing write. Never
+// recycle streams already selected for the pending draw.
+static int page_out_buffer(void)
+{
+    if (!geometry_path[0]) return 0;
+    for (struct gbuf *g = resident.prev; g != &resident; g = g->prev) {
+        if (g->seen && (frame - g->seen < 3 || (int32_t)(*fence - g->seen) < 0)) continue;
+        if (!buffer_save(&geometry, &g->slot, at(g->mem), g->size, geometry_path)) {
+            static int warned;
+            if (!warned++) plat_log("[geometry] cannot back more buffers on card");
+            return 0;
+        }
+        unlist_buffer(g);
+        blk_free(g->mem);
+        g->mem = NULL;
+        buf_bytes -= g->size;
+        if (++stored == 1) plat_log("[geometry] paging inactive static buffers");
+        return 1;
+    }
+    return 0;
+}
+
+static int ensure_buffer(struct gbuf *g)
+{
+    if (!g->mem) {
+        struct blk *b = gpu_alloc_in(g->size, 1);
+        if (!b) return 0;
+        if (!buffer_load(&geometry, &g->slot, at(b))) {
+            blk_free(b);
+            bl_fatal("cannot restore %u bytes of static geometry", g->size);
+        }
+        g->mem = b;
+        buf_bytes += g->size;
+        restored++;
+    }
+    touch_buffer(g);
+    return 1;
+}
 
 static struct gtex *gtex_of(struct obj *o)
 {
@@ -526,27 +637,22 @@ static void list_kinds(void)
         b->bytes = 0;
     }
 }
+static uint32_t detail_bytes[BL_DETAIL_COUNT];
+static unsigned original[BL_DETAIL_COUNT], allocated[BL_DETAIL_COUNT];
+
 static uint32_t tex_room(const struct obj *o)
 {
-    uint32_t max = (uint32_t)tex_max(), left = pool_size[0] + pool_size[1] - pool_used[0] - pool_used[1];
-    // Keep room for the geometry and single-level lightmaps. Spend only a
-    // fraction of larger GameOS pools on more detail, with a separate ceiling
-    // for faces. BL_GXM_TEX_MAX remains an explicit hard cap.
-    const uint32_t mb = 1u << 20;
-    uint32_t extra = pool_size[0] > 64 * mb ? (pool_size[0] - 64 * mb) / 2 : 0;
-    uint32_t room = mip_bytes > 13 * mb + extra || left < 8 * mb ? 16
-                  : mip_bytes > 9 * mb + extra || left < 12 * mb ? 32
-                  : mip_bytes > 5 * mb + extra / 2 ? 64 : max;
-    if (o->detail && left >= 6 * mb && mip_bytes < 16 * mb + extra && !(o->usage & 1)) {
-        uint32_t want = o->detail == BL_DETAIL_FACE ? (extra >= 12 * mb ? 512 : 256)
-                      : o->detail == BL_DETAIL_MODEL ? (mip_bytes < 10 * mb + extra ? 128 : 64)
-                      : o->width >= 8 * o->height || o->height >= 8 * o->width ? 1024
-                      : o->width >= 4 * o->height || o->height >= 4 * o->width ? 512
-                      : extra ? 256 : 128;
-        if (room < want) room = want;
-        if (!getenv("BL_GXM_TEX_MAX") && want > max) max = want;
+    uint32_t left = pool_size[0] + pool_size[1] - pool_used[0] - pool_used[1];
+    // With working backing storage, late world and HUD textures may
+    // displace up to 8 MiB of static geometry. Preserve a 24 MiB working set.
+    if (geometry_path[0] && !geometry.failed && buf_bytes > (24u << 20) && left < (12u << 20)) {
+        uint32_t cold = buf_bytes - (24u << 20);
+        left += cold < (8u << 20) ? cold : 8u << 20;
     }
-    return room < max ? room : max;
+    int kind = dxt_kind(o->format);
+    unsigned unit = kind && o->type == OBJ_TEXTURE && pot(o->width) && pot(o->height) ? (kind == 1 ? 8 : 16) : 0;
+    return bl_texture_room(o->detail, o->width, o->height, pool_size[0], left, mip_bytes,
+                           detail_bytes[o->detail], unit, getenv("BL_GXM_TEX_MAX") ? (uint32_t)tex_max() : 0);
 }
 
 static struct gtex *texture_ready(struct obj *o)
@@ -652,7 +758,12 @@ again:;
         if (t->mem) tex_bytes -= t->mem->size;
         tex_bytes += mem->size;
         if (!t->mem) { struct tkind *k = kind_of(o, packed); k->n++, k->bytes += mem->size; }
-        if (t->levels > 1) mip_bytes += mem->size - (t->mem ? t->mem->size : 0);
+        if (t->levels > 1) {
+            uint32_t old = t->mem ? t->mem->size : 0;
+            mip_bytes = mip_bytes - old + mem->size;
+            detail_bytes[o->detail] = detail_bytes[o->detail] - old + mem->size;
+        }
+        int first = !t->mem;
         if (t->mem) gpu_free(t->mem);
         t->mem = mem, t->packed = packed;
         SceGxmTextureFormat fmt = blocks4 ? (kind == 1 ? SCE_GXM_TEXTURE_FORMAT_UBC1_ABGR : kind == 3 ? SCE_GXM_TEXTURE_FORMAT_UBC2_ABGR
@@ -662,6 +773,10 @@ again:;
                 : blocks4 ? sceGxmTextureInitSwizzled(&t->t, at(mem), fmt, w, h, (unsigned)count)
                           : sceGxmTextureInitLinear(&t->t, at(mem), fmt, w, h, 1);
         t->valid = r >= 0;
+        if (frame_stats && first && t->valid && t->levels > 1 && complete) {
+            allocated[o->detail]++;
+            if (!t->skip) original[o->detail]++;
+        }
         static int said;
         if (r < 0 && said++ < 8) plat_log("[gxm] texture %ux%u format %u levels %d: %08x", w, h, o->format, count, r);
     }
@@ -710,7 +825,9 @@ static int nrts;
 static int in_scene;
 static struct obj *scene_color, *scene_depth;
 static uint32_t scene_w, scene_h, nscenes, ndraws;
-static const struct shader *quad_vs, *clear_ps, *blit_ps;
+static const struct shader *quad_vs, *clear_ps, *blit_ps, *display_ps;
+static int tone_enabled;
+static unsigned frame_scenes;
 static const SceGxmProgramParameter *clear_col;
 
 static SceGxmRenderTarget *render_target(uint32_t w, uint32_t h)
@@ -799,7 +916,7 @@ static void begin(struct obj *color, struct obj *depth)
     }
     t->seen = frame;
     state_cache.valid = 0;
-    in_scene = 1, scene_color = color, scene_depth = depth, scene_w = t->w, scene_h = t->h, nscenes++;
+    in_scene = 1, scene_color = color, scene_depth = depth, scene_w = t->w, scene_h = t->h, nscenes++, frame_scenes++;
 }
 
 static void viewport(float x, float y, float w, float h, float z0, float z1)
@@ -925,6 +1042,11 @@ void gxm_render_init(uint32_t window)
     char dir[256];
     snprintf(dir, sizeof dir, "%s/shader_cache_gxm", plat_user_dir());
     sceIoMkdir(dir, 0777);
+    const char *paging = getenv("BL_GXM_PAGING");
+    if (!paging || atoi(paging)) {
+        int n = snprintf(geometry_path, sizeof geometry_path, "%s/geometry_gxm.tmp", plat_user_dir());
+        if (n < 0 || (size_t)n >= sizeof geometry_path) geometry_path[0] = 0;
+    }
     SceGxmInitializeParams ip;
     memset(&ip, 0, sizeof ip);
     ip.displayQueueMaxPendingCount = 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
@@ -999,6 +1121,13 @@ void gxm_render_init(uint32_t window)
     blit_ps = shader_from_glsl("precision highp float;\nvarying vec4 v_t0;\nuniform sampler2D s0;\n"
                                "void main() {\n    gl_FragColor = texture2D(s0, v_t0.xy);\n}\n", 1);
     if (!quad_vs->prog || !clear_ps->prog || !blit_ps->prog) bl_fatal("the GXM shader compiler does not work (libshacccg.suprx?)");
+    const char *tone = getenv("BL_GXM_TONE");
+    tone_enabled = !tone || atoi(tone) != 0;
+    display_ps = shader_from_glsl("precision highp float;\nvarying vec4 v_t0;\nuniform sampler2D s0;\nuniform sampler2D s1;\n"
+        "void main() {\n    vec4 c = texture2D(s0, v_t0.xy);\n"
+        "    vec3 uv = c.rgb * (255.0 / 256.0) + vec3(0.5 / 256.0);\n"
+        "    gl_FragColor = vec4(texture2D(s1, vec2(uv.x,0.5)).r, texture2D(s1, vec2(uv.y,0.5)).g, "
+        "texture2D(s1, vec2(uv.z,0.5)).b, c.a);\n}\n", 1);
     clear_col = sceGxmProgramFindParameterByName(clear_ps->prog, "col");
     ready = 1;
     unsigned helpers = d3d_pack_init();
@@ -1375,7 +1504,11 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
     uint32_t verts, first = indexed ? min_index : 0, size = 0;
     prim(type, count, &verts);
     uint32_t nv = indexed ? nverts : verts;
-    for (int i = 0; i < 16; i++) size += s->stream[i] ? ALIGN(nv * s->stream_stride[i] + 64, 16) : 0;
+    // Only transient CPU streams are copied to the ring. Static world
+    // geometry already lives in mapped memory, including restored buffers.
+    for (int i = 0; i < 16; i++)
+        if (s->stream[i] && (d3d_draw_data ? d3d_draw_data->stream[i] != NULL : s->stream[i]->mem != 0))
+            size += ALIGN(nv * s->stream_stride[i] + 64, 16);
     need(size + verts * 4);
     const uint8_t *base[16] = { 0 };
     for (int i = 0; i < 16; i++) {
@@ -1396,6 +1529,7 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
                 if (bad++ < 8) plat_log("[gxm] a draw past its vertex buffer: %lld + %u * %u of %u", (long long)from, nv, stride, b->size);
                 return;
             }
+            if (!ensure_buffer(g)) return;
             g->seen = frame, base[i] = (const uint8_t *)at(g->mem) + off;
         }
     }
@@ -1410,6 +1544,7 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         if (!idx) {
             struct gbuf *g = ib->gpu;
             if (!g || off + verts * (wide ? 4u : 2u) > ib->size) return;
+            if (!ensure_buffer(g)) return;
             g->seen = frame, ibg = (const uint8_t *)at(g->mem) + off;
         }
     }
@@ -1521,9 +1656,46 @@ static void shot(void)
     fclose(f);
 }
 
-static void to_screen(struct gtex *t, uint32_t w, uint32_t h)
+// Upload each frame's table into its own fenced ring segment. The GPU
+// may still be sampling the previous table during a fade or settings change.
+static const struct shader *display_program(const uint16_t gamma[3][256], int tone)
+{
+    if (!gamma || !display_ps->prog || display_ps->samp[0] < 0 || display_ps->samp[1] < 0) return blit_ps;
+    static uint16_t last[3][256];
+    static uint8_t lut[256][4];
+    static int previous = -1, apply;
+    if (previous != tone || memcmp(last, gamma, sizeof last)) {
+        memcpy(last, gamma, sizeof last);
+        apply = bl_display_lut(lut, last, tone);
+        previous = tone;
+        static int logged;
+        if (frame_stats && logged++ < 10)
+            plat_log("[display] tone %d, ramp %u/%u/%u, output %u/%u/%u", tone,
+                     last[0][32], last[0][128], last[0][255], lut[32][0], lut[128][0], lut[255][0]);
+    }
+    if (!apply || ring_at + sizeof lut + 256 > SEG) return blit_ps;
+    void *p = scratch(sizeof lut);
+    SceGxmTexture curve;
+    if (!p || sceGxmTextureInitLinear(&curve, p, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, 256, 1, 1) < 0)
+        return blit_ps;
+    memcpy(p, lut, sizeof lut);
+    sceGxmTextureSetUAddrMode(&curve, SCE_GXM_TEXTURE_ADDR_CLAMP);
+    sceGxmTextureSetVAddrMode(&curve, SCE_GXM_TEXTURE_ADDR_CLAMP);
+    sceGxmTextureSetMinFilter(&curve, SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMagFilter(&curve, SCE_GXM_TEXTURE_FILTER_LINEAR);
+    GXM(sceGxmSetFragmentTexture(ctx, (unsigned)display_ps->samp[1], &curve));
+    return display_ps;
+}
+
+static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gamma[3][256])
 {
     end_scene();
+    // Avoid a ring flush inside the display scene, which has no D3D
+    // object to resume. Include the optional native-screen keyboard.
+    unsigned keys = atomic_load_explicit(&vita_keyboard, memory_order_relaxed);
+    need((keys & KB_ACTIVE) ? 480*120*4 : 0);
+    int tone = tone_enabled && frame_scenes > 1;
+    frame_scenes = 0;
     SceGxmColorSurface cs;
     GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
                                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
@@ -1534,8 +1706,22 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h)
     if (t && t->mem) {
         float sx = (float)SCREEN_W / w, sy = (float)SCREEN_H / h, sc = sx < sy ? sx : sy, x = w * sc / SCREEN_W, y = h * sc / SCREEN_H;
         const float q[4] = { -x, -y, x, y }, uv[4] = { 0, 0, 1, 1 };
-        bind_texture(0, t, smooth);
-        quad(blit_ps, opaque, 1, q, uv, 0, NULL);
+        const struct shader *ps = display_program(gamma, tone);
+        bind_texture(ps == blit_ps ? 0u : (unsigned)ps->samp[0], t, smooth);
+        quad(ps, opaque, 1, q, uv, 0, NULL);
+    }
+    if ((keys & KB_ACTIVE) && ring_at + 480*120*4 + 512 <= SEG) {
+        uint32_t *pixels = scratch(480*120*4);
+        SceGxmTexture keyboard;
+        if (pixels && sceGxmTextureInitLinear(&keyboard, pixels, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, 480, 120, 1) >= 0) {
+            kb_draw(pixels, keys);
+            sceGxmTextureSetMinFilter(&keyboard, SCE_GXM_TEXTURE_FILTER_POINT);
+            sceGxmTextureSetMagFilter(&keyboard, SCE_GXM_TEXTURE_FILTER_POINT);
+            GXM(sceGxmSetFragmentTexture(ctx, 0, &keyboard));
+            float y = keys & KB_TOP ? -1.0f : 1.0f - 480.0f / SCREEN_H;
+            const float q[] = {-1, y, 1, y + 480.0f / SCREEN_H}, uv[] = {0, 0, 1, 1};
+            quad(blit_ps, opaque, 1, q, uv, 0, NULL);
+        }
     }
     SceGxmNotification done = { fence, frame };
     GXM(sceGxmEndScene(ctx, NULL, &done));
@@ -1559,7 +1745,7 @@ void gxm_render_present(struct d3d_state *s)
     struct obj *bb = s->back_buffer;
     uint64_t t0 = frame_stats ? plat_us() : 0;
     static uint64_t swap_us, last;
-    to_screen(bb ? target_of(bb) : NULL, bb ? bb->width : 1, bb ? bb->height : 1);
+    to_screen(bb ? target_of(bb) : NULL, bb ? bb->width : 1, bb ? bb->height : 1, s->gamma);
     uint64_t now = frame_stats ? plat_us() : 0;
     if (frame_stats) bl_frame_sample("gxm", now);
     swap_us += now - t0;
@@ -1569,9 +1755,15 @@ void gxm_render_present(struct d3d_state *s)
         last = now;
         plat_log("[gxm] frame %lu: %.1f ms/frame (%.1f fps), %.0f draws, %.1f scenes; draw %.1f ms, present %.1f ms; %u + %u KiB used: textures %u, buffers %u (%u), targets %u, waiting %u; "
                  "%lu uploads, %d shaders (%d compiled now)", frames, ms, ms > 0 ? 1000.0 / ms : 0.0, ndraws / 60.0, nscenes / 60.0, draw_us / 60000.0,
-                 swap_us / 60000.0, pool_used[0] >> 10, pool_used[1] >> 10, (unsigned)(tex_bytes >> 10), buf_bytes >> 10, nbufs, rt_bytes >> 10, ntrash, uploads, nshaders, ncompiled);
+                 swap_us / 60000.0, pool_used[0] >> 10, (pool_used[1] + pool_used[2]) >> 10, (unsigned)(tex_bytes >> 10), buf_bytes >> 10, nbufs, rt_bytes >> 10, ntrash, uploads, nshaders, ncompiled);
         plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);
         if (frames % 600 == 0) {
+            if (stored) plat_log("[geometry] %u evicted, %u restored, %u KiB backed", stored, restored, geometry.live >> 10);
+            plat_log("[texture] native/total mip uploads: world %u/%u, model %u/%u, face %u/%u, UI %u/%u, beam %u/%u, cast %u/%u, doors %u/%u, surfaces %u/%u, props %u/%u; live %u KiB",
+                     original[0], allocated[0], original[1], allocated[1], original[2], allocated[2],
+                     original[3], allocated[3], original[4], allocated[4], original[5], allocated[5],
+                     original[6], allocated[6], original[7], allocated[7],
+                     original[8], allocated[8], mip_bytes >> 10);
             SceKernelFreeMemorySizeInfo fm = { .size = sizeof fm };
             if (sceKernelGetFreeMemorySize(&fm) >= 0)
                 plat_log("[mem] newlib used %u KiB, kernel free user %u KiB, CDRAM %u KiB, phycont %u KiB",
@@ -1596,7 +1788,7 @@ void gxm_render_present_pixels(const void *pixels, uint32_t w, uint32_t h, int b
     for (uint32_t y = 0; y < h; y++)
         memcpy((uint8_t *)at(t.mem) + y * t.stride, (const uint8_t *)pixels + (size_t)(bottom_up ? h - 1 - y : y) * w * 4, w * 4);
     GXM(sceGxmTextureInitLinearStrided(&t.t, at(t.mem), SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1RGB, w, h, t.stride));
-    to_screen(&t, w, h);
+    to_screen(&t, w, h, NULL);
     gpu_free(t.mem);
     if (!d3d_render_threaded) pin_frame(hwnd);
 }
@@ -1620,9 +1812,13 @@ void gxm_buffer_changed(struct obj *b)
         struct blk *m = gpu_alloc_in(b->size, 1);
         if (!m) return;  // stays in guest memory: copied for each draw
         g = b->gpu = calloc(1, sizeof *g);
+        g->size = b->size;
         g->mem = m, buf_bytes += b->size, nbufs++;
+        touch_buffer(g);
         memcpy(at(m), src, b->size);
     } else {
+        if (!ensure_buffer(g)) bl_fatal("cannot update static geometry");
+        buffer_discard(&geometry, &g->slot);
         if ((int32_t)(*fence - g->seen) < 0) {
             struct blk *m = gpu_alloc_in(b->size, 1);
             if (m) memcpy(at(m), at(g->mem), b->size), gpu_free(g->mem), g->mem = m;
@@ -1639,13 +1835,26 @@ void gxm_render_free(struct obj *o)
     if (!o->gpu) return;
     if (o == scene_color || o == scene_depth || (scene_color && tex_owner(scene_color) == o)) end_scene();
     if (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER) {
-        gpu_free(((struct gbuf *)o->gpu)->mem), buf_bytes -= o->size, nbufs--;
+        struct gbuf *g = o->gpu;
+        unlist_buffer(g);
+        buffer_discard(&geometry, &g->slot);
+        if (g->mem) buf_bytes -= o->size;
+        gpu_release(g->mem, g->seen);
+        nbufs--;
     } else if (o->type == OBJ_SURFACE || o->type == OBJ_TEXTURE || o->type == OBJ_CUBETEXTURE || o->type == OBJ_VOLUMETEXTURE) {
         struct gtex *t = o->gpu;
-        if (t->mem && !t->rt) tex_bytes -= t->mem->size, mip_bytes -= t->levels > 1 ? t->mem->size : 0;
+        if (t->mem && !t->rt) {
+            tex_bytes -= t->mem->size;
+            if (t->levels > 1) {
+                mip_bytes -= t->mem->size;
+                detail_bytes[o->detail] -= t->mem->size;
+            }
+        }
         if (t->rt && t->mem) rt_bytes -= t->mem->size;
         if (t->depth) rt_bytes -= t->depth->size;
-        gpu_free(t->mem), gpu_free(t->depth);
+        if (t->rt || o->type == OBJ_SURFACE) gpu_free(t->mem);
+        else gpu_release(t->mem, t->seen);
+        gpu_free(t->depth);
     } else {
         return;
     }

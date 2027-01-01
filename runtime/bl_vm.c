@@ -112,7 +112,7 @@ void bl_vm_init(void)
     // previous scene is still live. Leave larger GameOS heaps unchanged.
     const char *gxm = getenv("BL_GXM");
     compact_heap = gxm && atoi(gxm) && total >= (256u << 20) && total < (280u << 20);
-    allow_pressure = compact_heap && total < (270u << 20) && !env;
+    allow_pressure = compact_heap && !env;
     uint32_t small_mb = compact_heap ? 34 : BL_SMALL_MB_DEFAULT;
     const char *se = getenv("BL_SMALL_MB");
     if (se) {
@@ -125,11 +125,12 @@ void bl_vm_init(void)
         arenas[0].end = arenas[narenas].base;
         small_arena = narenas++;
     }
-    // Keep a contiguous extent for large assets across scene changes. It
+    // A ~6 MiB animation can coexist with a 4,209,504 byte save buffer.
+    // Keep a contiguous extent for both across scene changes. It
     // remains available to ordinary requests after cold cache entries are
     // reclaimed. Carve this from an existing block, never from GPU memory.
     const char *le = getenv("BL_LARGE_MB");
-    unsigned long large_mb = le ? strtoul(le, NULL, 10) : compact_heap ? 9 : 0;
+    unsigned long large_mb = le ? strtoul(le, NULL, 10) : compact_heap ? 11 : 0;
     if (large_mb > 8 && large_mb <= 64 && narenas < MAX_ARENAS &&
         (size_t)(arenas[0].end - arenas[0].base) > ((large_mb + 64u) << 20)) {
         arenas[narenas].base = arenas[0].end - (large_mb << 20);
@@ -286,10 +287,11 @@ static uint8_t *arena_alloc(uint32_t size)
     return block;
 }
 
-static uint32_t bl_guest_malloc_unlocked(uint32_t size)
+static uint32_t bl_guest_malloc_unlocked(uint32_t size, uint32_t slack)
 {
     if (size > 0x7fffffffu - HDR) return 0;
-    uint8_t *block = arena_alloc(size);
+    uint8_t *block = slack ? arena_alloc(size + slack) : NULL;
+    if (!block) block = arena_alloc(size);
     // Full: let the model cache (bl_cache.c) give back old entries, one at a time.
     extern uint32_t (*bl_heap_reclaim)(void);
     for (uint32_t victim; !block && bl_heap_reclaim && (victim = bl_heap_reclaim());) {
@@ -405,9 +407,14 @@ static void bl_guest_free_unlocked(uint32_t addr)
     mspace_free(arenas[i].ms, block);
 }
 
+// vampire.dll 1025C855 grows the item tree by whole 0x5f324-byte nodes.
+// Reserve its tail on the first growth, before models and sound effects
+// can split the grow arena. The reservation belongs to the allocation and
+// is returned on free. The logical size remains what the client requested.
+#define ITEM_NODE 0x5f324u
 static uint32_t bl_guest_realloc_unlocked(uint32_t addr, uint32_t size)
 {
-    if (!addr) return bl_guest_malloc_unlocked(size);
+    if (!addr) return bl_guest_malloc_unlocked(size, 0);
     uint8_t *block = (uint8_t *)bl_g2h(addr) - HDR;
     uint32_t old = *(uint32_t *)(block + 8);
     int a = arena_of(block);
@@ -415,9 +422,29 @@ static uint32_t bl_guest_realloc_unlocked(uint32_t addr, uint32_t size)
     size_t need = (size_t)size + HDR, capacity = mspace_usable_size(block);
     // Keep small amounts of slack for frequent resizes. Return large tails
     // to the owning arena so neighbouring free chunks can coalesce.
-    if (a >= 0 && need <= capacity && capacity - need >= 4096)
+    // Tables growing a few hundred bytes per insert otherwise move a
+    // multi-megabyte block on each insert when adjacent chunks are busy.
+    // Ask for slack only on actual growth. Never evict to obtain it.
+    uint32_t slack = compact_heap && old >= (1u << 20) && size > old && size - old <= 4096 &&
+                     size < (64u << 20) ? 65536 : 0;
+    int item_tree = grow_arena >= 0 && old && size && !(old % ITEM_NODE) && !(size % ITEM_NODE);
+    if (item_tree && a != grow_arena && size > old && size <= 96u * ITEM_NODE) {
+        for (unsigned nodes = 96; nodes >= 80 && nodes * ITEM_NODE >= size; nodes -= 8) {
+            uint8_t *nb = mspace_malloc(arenas[grow_arena].ms, nodes * ITEM_NODE + HDR);
+            if (!nb) continue;
+            memcpy(nb, block, HDR + old);
+            *(uint32_t *)(nb + 8) = size;
+            live_bytes += size;
+            bl_guest_free_unlocked(addr);
+            if (live_bytes > live_peak) live_peak = live_bytes;
+            plat_log("[heap] item table reserved %u nodes, %u KiB", nodes, (nodes * ITEM_NODE) >> 10);
+            return bl_h2g(nb + HDR);
+        }
+    }
+    if (!item_tree && a >= 0 && size < old && capacity - need >= 4096)
         (void)mspace_realloc_in_place(arenas[a].ms, block, need);
-    if (need <= capacity || (a >= 0 && mspace_realloc_in_place(arenas[a].ms, block, need))) {
+    if (need <= capacity || (a >= 0 && ((slack && mspace_realloc_in_place(arenas[a].ms, block, need + slack)) ||
+                                         mspace_realloc_in_place(arenas[a].ms, block, need)))) {
         live_bytes += (uint64_t)size - old;
         *(uint32_t *)(block + 8) = size;
         return addr;
@@ -434,7 +461,7 @@ static uint32_t bl_guest_realloc_unlocked(uint32_t addr, uint32_t size)
             return bl_h2g(nb + HDR);
         }
     }
-    uint32_t n = bl_guest_malloc_unlocked(size);
+    uint32_t n = bl_guest_malloc_unlocked(size, slack);
     if (!n) return 0;
     memcpy(bl_g2h(n), bl_g2h(addr), old < size ? old : size);
     bl_guest_free_unlocked(addr);
@@ -444,7 +471,7 @@ static uint32_t bl_guest_realloc_unlocked(uint32_t addr, uint32_t size)
 uint32_t bl_guest_malloc(uint32_t size)
 {
     pthread_mutex_lock(&heap_lock);
-    uint32_t g = bl_guest_malloc_unlocked(size);
+    uint32_t g = bl_guest_malloc_unlocked(size, 0);
     pthread_mutex_unlock(&heap_lock);
     return g;
 }

@@ -1,5 +1,5 @@
-// StudioRender 2C004F00 (DrawModel): faces of distant models are not worth their cost. Beyond BL_FACE_DIST units from
-// the camera (300 if unset, about 7.5 metres; 0: always drawn) a model has no flexes, eyes or teeth animated: the
+// StudioRender 2C004F00 (DrawModel): preserve scripted cinematic actors. Beyond BL_FACE_DIST units from
+// the camera (300 if unset, about 7.5 metres; 0: always drawn) a regular model has no flexes, eyes or teeth animated: the
 // renderer's own switches (r_flex, r_eyes, r_teeth) are turned off for that one call.
 #include <stdint.h>
 #include <stdlib.h>
@@ -8,6 +8,7 @@
 #include "llasm_cpu.h"
 #include "plat.h"
 #include "bl_vm.h"
+#include "bl_studio_detail.h"
 
 extern void StudioRender_DrawModelOrig(void *cpu);
 
@@ -27,6 +28,20 @@ void bl_studio_DrawModel(void *vcpu)
         const float *o = bl_g2h(a[1]), *eye = (const float *)((uint8_t *)bl_g2h(self) + 0x9E0);
         float x = o[0] - eye[0], y = o[1] - eye[1], z = o[2] - eye[2];
         distant = x * x + y * y + z * z > far2;
+    }
+    if (distant && a[0]) {
+        // DrawModelInfo_t starts with the studio header. Keep the engine's
+        // original flags for cinematic actors, even on a distant origin.
+        uint32_t hdr;
+        memcpy(&hdr, bl_g2h(a[0]), sizeof hdr);
+        if (hdr && !memcmp(bl_g2h(hdr), "IDST", 4) && bl_cinematic_model(bl_g2h(hdr + 12))) {
+            static unsigned traced;
+            if (traced < 4 && getenv("BL_FRAME_STATS")) {
+                plat_log("[studio] %.96s distant %d flex %u flags %x", (char *)bl_g2h(hdr + 12), distant, on[2], a[4]);
+                traced++;
+            }
+            distant = 0;
+        }
     }
     if (distant) memcpy(kept, on, 2), on[0] = on[1] = 0, a[4] |= 4;
     eax = bl_call_guest(cpu, bl_h2g((void *)StudioRender_DrawModelOrig), BL_THISCALL, self, 5, a);

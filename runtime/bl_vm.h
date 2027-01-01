@@ -14,6 +14,7 @@ struct _cpu_s;
 // Maps the guest heap. Aborts with a message if it cannot.
 void bl_vm_init(void);
 int bl_heap_compact(void);  // set during VM initialization
+void bl_cache_map_read(const char *map);
 void bl_cache_present(void);  // advance the model eviction clock once per displayed frame
 
 static inline void *bl_g2h(uint32_t guest) { return (void *)(uintptr_t)guest; }

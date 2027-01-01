@@ -273,3 +273,157 @@ void bl_client_FilterSame(_cpu *cpu)
     esp -= 4;
     *(uint32_t *)REG2PTR(esp) = skip;
 }
+
+// CHudDialog::Paint calls its layout routine once per response. At
+// 0x10053c1d the local height includes every wrapped line of the current
+// response. Capture the draw pass only. The size calculation uses it too.
+#ifdef BL_VITA
+#include "plat_input.h"
+#include "plat.h"
+#include "dialog_input.h"
+struct dialog_rows vita_replies;
+#endif
+void bl_dialog_Row(_cpu *cpu)
+{
+#ifdef BL_VITA
+    const uint32_t *stack = REG2PTR(esp);
+    const uint8_t *panel = REG2PTR(ebx);
+    if (!(stack[6] & 255) || !panel[0x1b1] || !panel[0x1b4] || panel[0x1b3]) return;
+    const int *fields = (const int *)panel;
+    dialog_row(&vita_replies, pin_frame_number(), (int)esi, fields[0x1228/4],
+               fields[0x1a0/4], fields[0x194/4], 480 - fields[0x19c/4], (int)stack[4]);
+#else
+    (void)cpu;
+#endif
+}
+
+// Capture CHudUseIcon's sprite arguments before CHUDSprite::Draw pushes
+// its return address. Both the simple and extended HUD use game pixels.
+#ifdef BL_VITA
+struct use_icon vita_use_icon;
+#endif
+void bl_use_Icon(_cpu *cpu)
+{
+#ifdef BL_VITA
+    const int *a = REG2PTR(esp);
+    if (a[4] <= 0 || a[0] < -854 || a[0] > 854 || a[1] < -480 || a[1] > 480 ||
+        a[2] <= 0 || a[2] > 854 || a[3] <= 0 || a[3] > 480) {
+        vita_use_icon.w = 0;
+        return;
+    }
+    vita_use_icon = (struct use_icon){ pin_frame_number(), a[0], a[1], a[2], a[3] };
+#else
+    (void)cpu;
+#endif
+}
+
+#ifdef BL_VITA
+#include "vita_keyboard.h"
+int vita_terminal_prompt;
+unsigned long vita_barter_frame;
+#endif
+
+void bl_terminal_Prompt(_cpu *cpu)
+{
+#ifdef BL_VITA
+    const uint8_t *terminal = REG2PTR(ebx);
+    if (getenv("BL_FRAME_STATS")) plat_log("[terminal] focused %d prompt %d", terminal[0xf04], terminal[0xe88]);
+    if (terminal[0xf04] && terminal[0xe88]) vita_terminal_prompt = 1;
+#else
+    (void)cpu;
+#endif
+}
+
+#ifdef BL_VITA
+static int loot_open;
+struct loot_press vita_loot;
+extern char client_PanelBounds[];
+
+static uint32_t panel_method(_cpu *cpu, uint32_t self, int slot, int args)
+{
+    uint32_t fn = ((const uint32_t *)bl_g2h(*(const uint32_t *)bl_g2h(self)))[slot];
+    return bl_call_guest(cpu, fn, BL_THISCALL, self, args, (const uint32_t[]){0});
+}
+
+static int panel_hit(_cpu *cpu, uint32_t self, int x, int y)
+{
+    if (!self || !(panel_method(cpu, self, 22, 0) & 255)) return 0;
+    int r[4] = {0};
+    uint32_t args[] = {bl_h2g(r), bl_h2g(r+1), bl_h2g(r+2), bl_h2g(r+3)};
+    bl_call_guest(cpu, bl_h2g(client_PanelBounds), BL_THISCALL, self, 4, args);
+    return x >= r[0] && y >= r[1] && x < r[0]+r[2] && y < r[1]+r[3];
+}
+
+static void loot_click(_cpu *cpu, const uint32_t *panel, int x, int y)
+{
+    // Do not infer the contents or transfer items directly. VGUI tests
+    // left-button enablement, then fires the button's existing command.
+    for (int i = 0; i < 3; i++) {
+        uint32_t btn = panel[0x438/4 + i];
+        if (!panel_hit(cpu, btn, x, y)) continue;
+        int enabled = panel_method(cpu, btn, 149, 1) & 255;
+        if (getenv("BL_FRAME_STATS")) plat_log("[barter] button %d enabled %d", i, enabled);
+        if (enabled) panel_method(cpu, btn, 150, 0);
+        return;
+    }
+    // Both inventories use VBarterLabel. A single release selects the
+    // item. Never synthesize a double-click, which would transfer it.
+    for (int i = 0; i < 24+32; i++) {
+        uint32_t label = panel[0x188/4 + i*3];
+        if (!panel_hit(cpu, label, x, y)) continue;
+        if (getenv("BL_FRAME_STATS")) plat_log("[barter] select slot %d", i);
+        panel_method(cpu, label, 89, 1);
+        return;
+    }
+}
+#endif
+
+void bl_barter_Loot(_cpu *cpu)
+{
+    (void)cpu;
+#ifdef BL_VITA
+    loot_open = 1;
+    vita_loot.pending = 0;
+#endif
+}
+
+void bl_barter_Shop(_cpu *cpu)
+{
+    (void)cpu;
+#ifdef BL_VITA
+    loot_open = 0;
+    vita_loot.pending = 0;
+#endif
+}
+
+void bl_barter_Frame(_cpu *cpu)
+{
+#ifdef BL_VITA
+    const uint8_t *panel = REG2PTR(ecx);
+    if (!panel[0x4d8] || panel[0x181] || !loot_open) {
+        vita_barter_frame = 0;
+        vita_loot.pending = 0;
+        return;
+    }
+    unsigned long frame = pin_frame_number();
+    if (frame - vita_barter_frame > 2 && getenv("BL_FRAME_STATS")) plat_log("[barter] container open");
+    vita_barter_frame = frame;
+    if (vita_loot.pending) {
+        vita_loot.pending = 0;  // callbacks can recursively refresh the panel
+        if (frame - vita_loot.frame > 2) return;
+        _cpu saved = *cpu;
+        loot_click(cpu, (const uint32_t *)panel, vita_loot.x, vita_loot.y);
+        *cpu = saved;
+    }
+#else
+    (void)cpu;
+#endif
+}
+
+void bl_barter_Action(_cpu *cpu)
+{
+    (void)cpu;
+#ifdef BL_VITA
+    if (getenv("BL_FRAME_STATS")) plat_log("[barter] ActionClicked");
+#endif
+}

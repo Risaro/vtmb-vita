@@ -18,6 +18,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include "bl_studio_detail.h"
 
 #include "bl_vm.h"
 #include "llasm_cpu.h"
@@ -110,6 +112,38 @@ static void init(void)
     stats = getenv("BL_FRAME_STATS") != NULL;
 #endif
     bl_heap_reclaim = reclaim;
+}
+
+// A bulk read from a different BSP marks a new working set. Retire
+// unused scene-specific data before the next map populates the cache.
+// Keep the usual protection window and pinned includes. Cache_Flush is
+// reserved for the engine: active models can still reference their bones.
+void bl_cache_map_read(const char *map)
+{
+    static char current[128];
+    if (!map || !*map || strlen(map) >= sizeof current) return;
+    pthread_once(&once, init);
+    pthread_mutex_lock(&lock);
+    if (strcasecmp(map, current)) {
+        uint32_t now = frame_now(), bytes = 0, removed = 0;
+        if (*current) {
+            for (struct ent *e = head.prev, *prev; e != &head; e = prev) {
+                prev = e->prev;
+                if (e->pinned || now - e->last < KEEP_FRAMES) continue;
+                if (!bl_cinematic_model(e->name) && strncasecmp(e->name, "models/scenery/", 15)) continue;
+                uint32_t sys = e->sys;
+                bytes += e->size;
+                removed++;
+                drop(e);
+                free(e);
+                bl_guest_free(sys);
+            }
+        }
+        plat_log("[transition] %s -> %s: released %u cold entries, %u KiB; kept %u entries, %u KiB",
+                 *current ? current : "start", map, removed, bytes >> 10, count, total >> 10);
+        strcpy(current, map);
+    }
+    pthread_mutex_unlock(&lock);
 }
 
 // void *Cache_Alloc(cache_user_t *c, int size, const char *name)

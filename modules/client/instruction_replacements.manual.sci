@@ -5,3 +5,11 @@ loc_1019DA7D,4,;cmp edi, eax; je loc_1019DACD ; protean-improved Filter Load Fix
 loc_100A7AA0,4,;test eax, eax; jne loc_100A7AA8 ; first-person body: C_BasePlayer::ShouldDraw draws the local player in first person too (runtime/bl_client.c); 1 pushed back draws|PUSH eax|call bl_client_BodyShown $|POP tmp0|ctcallz tmp0, loc_100A7AA0_after|tcall loc_100A7AA8|endp|proc loc_100A7AA0_after
 loc_10094040,4,;push esi; push edi; mov edi, ecx ; first-person body: C_BaseAnimating::GetRenderOrigin sets the local player's body back from the camera (runtime/bl_client.c); 1 pushed back returns eax|PUSH loc_1027BA58|PUSH eax|call bl_client_BodyOrigin $|POP tmp0|add esp, esp, 4|ctcallz tmp0, loc_10094040_go|tcall loc_10094040_skip|endp|proc loc_10094040_skip|POP tmp1|tcall tmp1|endp|proc loc_10094040_go|PUSH esi|PUSH edi|mov edi, ecx|tcall loc_10094040_after|endp|proc loc_10094040_after
 loc_10091C64,5,;call loc_100AD7A0 ; first-person body: C_BaseAnimating::SetupBones, once BuildTransformations has made the bones, hides the body's head (runtime/bl_client.c)|call bl_client_BodyBones $|PUSH loc_10091C64_after|tcall loc_100AD7A0|endp|proc loc_10091C64_after
+loc_10053C1D,1,;dec esi ; Record the actual row bounds after CHudDialog lays out each reply|call bl_dialog_Row $|sub esi, esi, 1
+loc_1005EB23,1,;push edx ; CHudUseIcon visible sprite bounds|PUSH edx|call bl_use_Icon $
+loc_1005ECD6,1,;push eax ; CHudUseIcon visible sprite bounds|PUSH eax|call bl_use_Icon $
+loc_100C8397,1,;pop esi ; C_BaseTerminal installed the text callback|call bl_terminal_Prompt $|POP esi
+loc_1016D150,6,;sub esp, 0xe4 ; VBarterUI updates the item panels|call bl_barter_Frame $|sub esp, esp, 228|tcall loc_1016D150_keep|endp|proc client_PanelBounds global c_client_PanelBounds|tcall loc_101A9980|endp|proc loc_1016D150_keep
+loc_10170580,3,;sub esp, 0x20 ; VBarterUI received ActionClicked|call bl_barter_Action $|sub esp, esp, 32
+loc_1016F0FF,2,;push 0x0 ; distinguish loot from trade|call bl_barter_Loot $|PUSH 0x0
+loc_1016EF40,1,;push esi ; distinguish loot from trade|call bl_barter_Shop $|PUSH esi

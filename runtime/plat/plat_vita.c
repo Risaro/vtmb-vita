@@ -32,6 +32,7 @@
 
 #include "plat.h"
 #include "plat_input.h"
+#include "dialog_input.h"
 #include "bl_vm.h"
 #include "llasm_cpu.h"
 
@@ -418,16 +419,177 @@ static void key_by_name(const char *name, int down)
     if (k) pin_key(k->dik, k->vk, down, k->ch);
 }
 
+// The game accepts answers on digit key-up. Preserve ordinary controls
+// outside the visible answer list and consume held buttons until release.
+static const char *const digits[] = { NULL, "1", "2", "3", "4" };
+static uint32_t reply_buttons(uint32_t raw, int count)
+{
+    static const uint32_t keys[] = {
+        SCE_CTRL_LEFT | SCE_CTRL_CROSS, SCE_CTRL_RIGHT | SCE_CTRL_CIRCLE,
+        SCE_CTRL_UP | SCE_CTRL_SQUARE, SCE_CTRL_DOWN | SCE_CTRL_TRIANGLE
+    };
+    static uint32_t last, held;
+    static int answer;
+    uint32_t pressed = raw & ~last;
+    last = raw;
+    held &= raw;
+    if (answer && !(keys[answer-1] & held)) {
+        key_by_name(digits[answer], 0);
+        answer = 0;
+    }
+    if (count && !(raw & SCE_CTRL_SELECT)) {
+        for (int i = 0; i < 4; i++) {
+            if (!(pressed & keys[i])) continue;
+            held |= pressed & keys[i];
+            if (!answer && i < count) {
+                answer = i+1;
+                key_by_name(digits[answer], 1);
+            }
+        }
+    }
+    return raw & ~held;
+}
+
+#include "vita_keyboard.h"
+_Atomic unsigned vita_keyboard;
+
+
+// All text passes through the game's keyboard path, including the terminal's
+// own limits, password checks and command parsing.
+static void keyboard_key(int key, int upper, int down)
+{
+    if (key == KB_HACK) {
+        if (down) key_by_name("ctrl", 1);
+        key_by_name("c", down);
+        if (!down) key_by_name("ctrl", 0);
+    } else if (key == KB_ENTER) key_by_name("enter", down);
+    else if (key == KB_ESC) key_by_name("esc", down);
+    else if (key == KB_SPACE) key_by_name("space", down);
+    else if (key == 29) key_by_name("back", down);
+    else {
+        int base = kb_char(key, 0), vk = base;
+        if (base >= 'a' && base <= 'z') vk -= 32;
+        if (base == '-') vk = 0xbd;
+        if (base == '.') vk = 0xbe;
+        if (base == '/') vk = 0xbf;
+        if (upper && down) key_by_name("shift", 1);
+        pin_key(kb_scan(key), vk, down, kb_char(key, upper));
+        if (upper && !down) key_by_name("shift", 0);
+    }
+}
+
+static int keyboard_poll(SceCtrlData *pad, SceTouchData *t)
+{
+    static int enabled = -1, active, focus = 10, upper, top, contact, held = -1, held_shift;
+    static uint32_t last, swallow;
+    static uint64_t select_start;
+    if (enabled < 0) enabled = getenv("BL_GXM") && atoi(getenv("BL_GXM"));
+    if (!enabled) return 0;
+    uint32_t raw = pad->buttons, pressed = raw & ~last;
+    last = raw;
+    swallow &= raw;
+    if (held >= 0) keyboard_key(held, held_shift, 0), held = -1;
+    if (!active && !vita_terminal_prompt) {
+        if (pressed & SCE_CTRL_SELECT) select_start = plat_ms();
+        if (raw & SCE_CTRL_SELECT) {
+            pad->buttons &= ~SCE_CTRL_SELECT;
+            if (!(swallow & SCE_CTRL_SELECT) && plat_ms() - select_start >= 400) active = 1;
+        } else if (select_start && !(swallow & SCE_CTRL_SELECT)) {
+            pad->buttons |= SCE_CTRL_SELECT;  // short tap retains Tab
+            select_start = 0;
+        }
+    }
+    if (vita_terminal_prompt) {
+        vita_terminal_prompt = 0;
+        active = 1;
+        pressed = 0;
+        contact = t->reportNum > 0;
+    }
+    if (!active) {
+        pad->buttons &= ~swallow;
+        if (contact && t->reportNum) t->reportNum = 0;
+        else contact = 0;
+        return 0;
+    }
+    select_start = 0;
+    swallow = raw;
+    int key = -1;
+    if (pressed & SCE_CTRL_LEFT) focus = kb_move(focus,-1,0);
+    if (pressed & SCE_CTRL_RIGHT) focus = kb_move(focus,1,0);
+    if (pressed & SCE_CTRL_UP) focus = kb_move(focus,0,-1);
+    if (pressed & SCE_CTRL_DOWN) focus = kb_move(focus,0,1);
+    if (pressed & SCE_CTRL_LTRIGGER) top ^= 1;
+    if (pressed & SCE_CTRL_RTRIGGER) upper ^= 1;
+    if (pressed & SCE_CTRL_CROSS) key = focus;
+    if (pressed & SCE_CTRL_SQUARE) key = 29;
+    if (pressed & SCE_CTRL_TRIANGLE) key = KB_SPACE;
+    if (pressed & SCE_CTRL_START) key = KB_ENTER;
+    if (pressed & SCE_CTRL_CIRCLE) key = KB_HIDE;
+    if (t->reportNum && !contact) {
+        key = kb_hit(t->report[0].x / 2, t->report[0].y / 2, top);
+        if (key >= 0) focus = key;
+    }
+    contact = t->reportNum > 0;
+    if (key == KB_SHIFT) upper ^= 1;
+    else if (key == KB_HIDE) active = 0;
+    else if (key >= 0) {
+        keyboard_key(key, upper, 1);
+        held = key;
+        held_shift = upper;
+        if (key == KB_ENTER || key == KB_ESC) active = 0;
+    }
+    if (!active) upper = top = 0;
+    unsigned state = active ? KB_ACTIVE | focus | (upper ? KB_UPPER : 0) | (top ? KB_TOP : 0)
+                   | (key == focus ? KB_PRESSED : 0) : 0;
+    atomic_store_explicit(&vita_keyboard, state, memory_order_relaxed);
+    pad->buttons = 0;
+    pad->lx = pad->ly = pad->rx = pad->ry = 128;
+    t->reportNum = 0;
+    return 1;
+}
+
 void plat_input_poll(uint32_t hwnd)
 {
     (void)hwnd;
     static uint32_t old;
     static int stick_keys;  // W A S D held by the left stick (bits 0-3)
-    static int touching;
+    static struct pointer_tap tap;
     SceCtrlData pad;
     memset(&pad, 0, sizeof pad);
     sceCtrlPeekBufferPositive(0, &pad, 1);
-    uint32_t now = pad.buttons, changed = now ^ old;
+    int replies = dialog_visible(&vita_replies, pin_frame_number());
+    static int previous_count;
+    if (replies != previous_count) {
+        if (replies && getenv("BL_FRAME_STATS"))
+            plat_log("[dialog] %d choices x %d..%d y %d..%d", replies, vita_replies.left, vita_replies.right,
+                     vita_replies.y[0], vita_replies.y[replies]);
+        previous_count = replies;
+    }
+    SceTouchData t = {0};
+    sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1);
+    int keyboard = keyboard_poll(&pad, &t);
+    int barter = vita_barter_frame && pin_frame_number() - vita_barter_frame <= 2;
+    static uint32_t captured;
+    captured &= pad.buttons;
+    if (barter) captured |= pad.buttons & (SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
+    uint32_t action = captured & pad.buttons;
+    pad.buttons &= ~captured;
+    static int touch_answer, touch_use;
+    int x = 0, y = 0;
+    if (t.reportNum > 0) {
+        x = t.report[0].x * 854 / 1920;
+        y = t.report[0].y * 480 / 1088;
+        if (!tap.active && !touch_answer && !touch_use && !replies && !barter &&
+            use_icon_hit(&vita_use_icon, pin_frame_number(), x, y)) {
+            touch_use = 1;
+            if (getenv("BL_FRAME_STATS")) plat_log("[use] tap %d,%d, icon %d,%d %dx%d",
+                x, y, vita_use_icon.x, vita_use_icon.y, vita_use_icon.w, vita_use_icon.h);
+        }
+    } else touch_use = 0;
+    // Keep ownership until lift, even if the use action opens a dialogue.
+    uint32_t now = reply_buttons(pad.buttons, replies);
+    if (touch_use) now |= SCE_CTRL_CROSS;
+    uint32_t changed = now ^ old;
     for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
         if (!(changed & buttons[i].button)) continue;
         int down = (now & buttons[i].button) != 0;
@@ -454,17 +616,40 @@ void plat_input_poll(uint32_t hwnd)
     int dx = abs(rx) > 20 ? (rx * abs(rx)) / 600 : 0, dy = abs(ry) > 20 ? (ry * abs(ry)) / 600 : 0;
     if (dx || dy) pin_motion(dx, dy);
 
-    // Front touch: the cursor follows the finger, the left button is held while it touches.
-    SceTouchData t;
-    memset(&t, 0, sizeof t);
-    sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1);
-    if (t.reportNum > 0) {
-        // Touch panel 1920x1088 -> the game's 854x480, drawn scaled to fit the screen.
-        int x = t.report[0].x * 854 / 1920, y = t.report[0].y * 480 / 1088;
-        pin_cursor_to(x, y);
-        if (!touching) pin_button(0, 1), touching = 1;
-    } else if (touching) {
-        pin_button(0, 0), touching = 0;
+    if (keyboard) {
+        if (tap.down) pin_button(0, 0);
+        tap = (struct pointer_tap){0};
+    }
+    if (touch_use) return;
+    if (t.reportNum && !tap.active && !touch_answer && replies) {
+        touch_answer = dialog_hit(&vita_replies, x, y);
+        if (touch_answer) key_by_name(digits[touch_answer], 1);
+    }
+    if (touch_answer) {
+        if (!t.reportNum) key_by_name(digits[touch_answer], 0), touch_answer = 0;
+        return;
+    }
+    int contact = t.reportNum > 0;
+    // Use VBarterUI's actual Action and Exit buttons. Leave disabled
+    // controls, item validation and transfers to the client.
+    if (barter && !contact && action) {
+        x = action & SCE_CTRL_CIRCLE ? 545 : 308;
+        y = 445;
+        contact = 1;
+    }
+    static int loot_held;
+    if (!contact) loot_held = 0;
+    if (barter && contact && !loot_held && !tap.active && (action || y >= 425 || x < 225 || x >= 670)) {
+        vita_loot = (struct loot_press){ pin_frame_number(), x, y, 1 };
+        loot_held = 1;
+    }
+    if (loot_held) return;
+    int edge = pointer_step(&tap, pin_frame_number(), contact, x, y);
+    if (tap.active || edge) pin_cursor_to(tap.x, tap.y);
+    if (edge) {
+        if (barter && getenv("BL_FRAME_STATS"))
+            plat_log("[barter] pointer %d at %d,%d", edge, tap.x, tap.y);
+        pin_button(0, edge > 0);
     }
 }
 

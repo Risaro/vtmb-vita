@@ -67,10 +67,10 @@ int bl_main(const char *cmdline_in)
 {
     seed_video_mode();
     bl_vm_init();
-    // With models outside the level hunk, compact GXM heaps can return
-    // 4 MiB to the shared allocator. Explicit launch arguments still win.
+    // The engine also stages shared animation files in the level hunk.
+    // A cold sp_tutorial_1 load needs more than 20 MiB for move_and_ranged.
 #ifdef BL_VITA
-    const char *defaults = bl_heap_compact() ? " -heapsize 20480" : " -heapsize 24576";
+    const char *defaults = " -heapsize 24576";
 #else
     const char *defaults = " ";
 #endif

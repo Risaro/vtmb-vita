@@ -79,6 +79,8 @@ funcv bl_dialog_Paint $
 funcv bl_dialog_Pos $
 funcv bl_dialog_Size $
 funcv bl_dialog_Key $
+funcv bl_dialog_Row $
+funcv bl_use_Icon $
 funcv bl_hud_Health $
 funcv bl_hud_Blood $
 funcv bl_hud_Discipline $
@@ -103,3 +105,11 @@ funcv bl_options_KeyCapture $
 funcv bl_vgui_VideoApply $
 funcv bl_vgui_VideoCurrent $
 funcv bl_vgui_VideoNote $
+
+funcv bl_terminal_Prompt $
+
+funcv bl_barter_Frame $
+
+funcv bl_barter_Action $
+funcv bl_barter_Loot $
+funcv bl_barter_Shop $
