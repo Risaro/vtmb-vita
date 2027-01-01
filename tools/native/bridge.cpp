@@ -16,6 +16,9 @@
 #include <set>
 #include <sstream>
 
+#include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/SHA256.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/GetElementPtrTypeIterator.h"
 #include "llvm/IR/InstIterator.h"
@@ -37,6 +40,26 @@ using namespace llvm;
 typedef uint32_t u32;
 
 static std::string gmod;
+
+// Optional experiment for the pinned server. The PE and both input blocks
+// must match the inspected ABI. A stale input keeps the ordinary bridge.
+static bool server_pair;
+static bool matches_file(const std::string &path, StringRef expected) {
+    auto buf = MemoryBuffer::getFile(path);
+    return buf && toHex(SHA256::hash(arrayRefFromStringRef((*buf)->getBuffer())), true) == expected;
+}
+
+static bool server_inputs(const std::string &dir, const std::string &table) {
+    const char *pe = getenv("BRIDGE_SERVER_PE");
+    if (gmod != "vampire" || !pe || !*pe) return false;
+    bool ok = matches_file(pe, "f8c61cccdf36351b7f9ba8c528419e484b38a31ab3d6a8b7b03dd3a0360a5d12") &&
+        matches_file(table, "62c7fe9278feb8426c4a7893940bb851e8da16bbb635e9fbf8e1c5c3c29237e5") &&
+        matches_file(dir + "/1003bad0.bc", "654d09de05613acfc73043379bc63092e34554044851f9d82bc8f26593e6825e") &&
+        matches_file(dir + "/1003bdd0.bc", "7e2e1e527e2b9efb5fb6e39c1199a4ff8275941f481765328421c7aa2076f274");
+    if (!ok) errs() << "Server experiment disabled: input mismatch\n";
+    return ok;
+}
+
 struct Sec { std::string name; u32 va, size; };
 static std::vector<Sec> secs;
 static std::map<std::string, u32> sym;
@@ -283,6 +306,23 @@ struct Lower {
     }
     static std::string type_key(FunctionType *ft) { std::string s; raw_string_ostream o(s); ft->print(o); return o.str(); }
 
+    // The guest lookup has an indirect tail jump at 101CDA1C. regs.py
+    // conservatively sets stk to 1 MiB. Only the two cdecl call sites at
+    // 1003BBB3 and 1003BEFC were audited. Keep the lookup itself in guest
+    // code and leave the sentinel in place for every other caller.
+    bool server_lookup(u32 a, const std::string &n, CallInst *ci, const Sig &s) {
+        if (!server_pair || a != 0x101cd9e0 ||
+            !((va == 0x1003bad0 && n == "?sub_101cd9e0@@YAPAUCPlrE@@H@Z") ||
+              (va == 0x1003bdd0 && n == "?sub_101cd9e0@@YAPAXH@Z"))) return false;
+        FunctionType *ft = ci->getFunctionType();
+        return ci->getCallingConv() == CallingConv::C && !ft->isVarArg() &&
+            ft->getReturnType()->isPointerTy() && ft->getNumParams() == 1 &&
+            ft->getParamType(0)->isIntegerTy(32) && s.stack == 4 && !s.pops &&
+            !s.sret && !s.a[0].byref && calls.at(va).count(0x1000ac8b) &&
+            real_fn(0x1000ac8b) == a && stk.at(a) == (1u << 20) &&
+            pops.at(a) == 0 && !live.count(a);
+    }
+
     void call(CallInst *ci, Value *cpu) {
         IRBuilder<> B(ci);
         Value *cv = ci->getCalledOperand()->stripPointerCasts();
@@ -337,8 +377,10 @@ struct Lower {
             auto si = sym.find(n);
             if (si != sym.end()) {
                 a = real_fn(si->second);
-                check_regs(a, sig(ft, ci->getCallingConv(), ci->getAttributes(), args.size(), [&](unsigned i) { return args[i]->getType(); }), ft->isVarArg());
-                if (!ft->isVarArg() && !mem && blk.count(a) && !deny.count(a) && procs.count(a)) {
+                Sig s = sig(ft, ci->getCallingConv(), ci->getAttributes(), args.size(), [&](unsigned i) { return args[i]->getType(); });
+                bool guest_lookup = server_lookup(a, n, ci, s);
+                if (!guest_lookup) check_regs(a, s, ft->isVarArg());
+                if (!guest_lookup && !ft->isVarArg() && !mem && blk.count(a) && !deny.count(a) && procs.count(a)) {
                     // Maybe native: settled after every block is in (finish_calls).
                     FunctionType *nt = native_type(ft, P);
                     std::vector<Type *> tys; for (auto v : args) tys.push_back(v->getType());
@@ -590,12 +632,35 @@ static void check_defined(Module &M) {
     }
 }
 
+// Vampire!1003BB56..1003BB71 compares a float timestamp against an
+// unrounded curtime - 1. The SR ARM version uses vadd.f64 and vcmp.f64.
+// The decompilation uses float throughout and can skip a different tick.
+static void server_timestamp(Function &F) {
+    FCmpInst *cmp = nullptr;
+    for (auto &I : instructions(F)) if (auto *c = dyn_cast<FCmpInst>(&I)) {
+        if (cmp) reject("unexpected second server time check");
+        cmp = c;
+    }
+    auto *sub = cmp ? dyn_cast<BinaryOperator>(cmp->getOperand(1)) : nullptr;
+    auto *one = sub ? dyn_cast<ConstantFP>(sub->getOperand(1)) : nullptr;
+    if (!one || !one->getType()->isFloatTy() || !one->isExactlyValue(1.0) ||
+        sub->getOpcode() != Instruction::FSub || !sub->hasOneUse() ||
+        cmp->getPredicate() != FCmpInst::FCMP_OGT) reject("unexpected server time check");
+    IRBuilder<> B(cmp);
+    auto extend = [&](Value *v) { return B.CreateFPExt(v, B.getDoubleTy()); };
+    auto *limit = B.CreateFSub(extend(sub->getOperand(0)), extend(one));
+    cmp->replaceAllUsesWith(B.CreateFCmpOGT(extend(cmp->getOperand(0)), limit));
+    cmp->eraseFromParent();
+    sub->eraseFromParent();
+}
+
 static bool block(Module &M, u32 a, const std::string &want) {
     std::set<u32> callees; for (u32 x : calls[a]) callees.insert(real_fn(x));
     clean(M);
     Function *T = nullptr;
     for (auto &F : M) if (!F.isDeclaration()) { u32 x; if (symname(F) == want) T = &F; else if (!T && addr_of(F, x) && real_fn(x) == a) T = &F; }
     if (!T) reject("block without its function");
+    if (server_pair && a == 0x1003bad0) server_timestamp(*T);
     if (T->isVarArg()) reject("variadic");
     if (!M.getModuleInlineAsm().empty()) reject("inline asm");
     if (auto *ct = M.getGlobalVariable("llvm.global_ctors")) ct->eraseFromParent();
@@ -697,6 +762,7 @@ int main(int argc, char **argv) {
         else if (k == "amb") { s >> x; amb.insert(h(x)); }
         else if (k == "deny") { s >> x; deny.insert(h(x)); }
     }
+    server_pair = server_inputs(dir, argv[3]);
     LLVMContext C;
     auto Out = std::make_unique<Module>(gmod + "_native", C);
     Linker Lk(*Out);
