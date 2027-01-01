@@ -481,6 +481,67 @@ static void alias(Function &F, MDNode *scopes, const std::set<Value *> &cpuptr) 
     }
 }
 
+static long zero_tails;
+
+static int word_offset(Value *p, Value *cpu) {
+    if (p == cpu) return 0;
+    auto *g = dyn_cast<GEPOperator>(p);
+    APInt off(32, 0);
+    if (!g || g->getPointerOperand() != cpu || !g->accumulateConstantOffset(DL0, off)) return -1;
+    return off.getZExtValue() < 32 && !(off.getZExtValue() & 3) ? int(off.getZExtValue()) : -1;
+}
+
+static bool rep_call(CallInst *c, Value *cpu, StringRef name) {
+    auto *f = c->getCalledFunction();
+    return f && f->isDeclaration() && f->getName() == name && c->arg_size() == 1 &&
+           c->getArgOperand(0) == cpu && c->getType()->isVoidTy() &&
+           !c->isMustTailCall() && !c->hasOperandBundles();
+}
+
+static bool aligned_tail(CallInst *tail, Value *cpu) {
+    auto *s = dyn_cast_or_null<StoreInst>(tail->getPrevNode());
+    if (!s || !s->isSimple() || word_offset(s->getPointerOperand(), cpu) != 4) return false;
+    auto *mask = dyn_cast<BinaryOperator>(s->getValueOperand());
+    if (!mask || mask->getType() != I32 || mask->getOpcode() != Instruction::And ||
+        mask->getOperand(1) != ConstantInt::get(I32, 3)) return false;
+    auto *load = dyn_cast<LoadInst>(mask->getOperand(0));
+    if (!load || !load->isSimple() || load->getParent() != tail->getParent() ||
+        word_offset(load->getPointerOperand(), cpu) != 0) return false;
+    bool copied = false;
+    for (auto *i = s->getPrevNode(); i; i = i->getPrevNode()) {
+        if (auto *call = dyn_cast<CallInst>(i)) {
+            if (copied || !rep_call(call, cpu, "x86_rep_movsd") || !call->comesBefore(load)) return false;
+            copied = true;
+        } else if (i->mayWriteToMemory()) {
+            auto *write = dyn_cast<StoreInst>(i);
+            if (!copied || !write || !write->isSimple() || write->getValueOperand()->getType() != I32)
+                return false;
+            int off = word_offset(write->getPointerOperand(), cpu);
+            if (off < 0) return false;
+            if (off) continue;
+            auto *shift = dyn_cast<BinaryOperator>(write->getValueOperand());
+            if (!shift || shift->getOpcode() != Instruction::Shl) return false;
+            auto *bits = dyn_cast<ConstantInt>(shift->getOperand(1));
+            return bits && bits->getZExtValue() >= 2 && bits->getZExtValue() < 32;
+        }
+    }
+    return false;
+}
+
+static void fold_copy_tail(Function &F) {
+    auto *cpu = F.getArg(0);
+    for (auto &block : F) {
+        for (auto it = block.begin(); it != block.end();) {
+            auto *c = dyn_cast<CallInst>(&*it++);
+            if (c && rep_call(c, cpu, "x86_rep_movsb") && aligned_tail(c, cpu)) {
+                c->getPrevNode()->eraseFromParent();
+                c->eraseFromParent();
+                ++zero_tails;
+            }
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     LLVMContext C; SMDiagnostic e; auto M = parseIRFile(argv[1], e, C);
     if (!M) { e.print(argv[0], errs()); return 1; }
@@ -495,10 +556,13 @@ int main(int argc, char **argv) {
     FunctionAnalysisManager FA; LoopAnalysisManager LA; CGSCCAnalysisManager GA; ModuleAnalysisManager MA; PassBuilder pb;
     pb.registerModuleAnalyses(MA); pb.registerCGSCCAnalyses(GA); pb.registerFunctionAnalyses(FA); pb.registerLoopAnalyses(LA); pb.crossRegisterProxies(LA, FA, GA, MA);
     FunctionPassManager early; if (auto x = pb.parsePassPipeline(early, "sroa,early-cse<memssa>,instcombine<no-verify-fixpoint>,simplifycfg,gvn,instcombine<no-verify-fixpoint>")) { errs() << "passes\n"; return 1; }
+    const char *rep = getenv("X87_REP_TAIL");
+    bool tails = rep && StringRef(rep) == "1";
     long num = 0;
     for (auto &F : *M) {
         if (F.isDeclaration() || F.arg_size() != 1 || !F.getArg(0)->getType()->isPointerTy()) continue;
         long k = num++;
+        if (tails) fold_copy_tail(F);
         X87 x(F); if (on("X87_NOFP") && k >= lo && k < hi) x.run();
         else for (auto &I : instructions(F)) if (auto *c = dyn_cast<CallInst>(&I); c && c->getType() == I32) x.cpuptr.insert(c);
         if (getenv("X87_VERIFY") && verifyFunction(F, &errs())) { errs() << F.getName() << "\n"; return 1; }
@@ -537,6 +601,7 @@ int main(int argc, char **argv) {
     }
     { raw_string_ostream os(er); if (verifyModule(*M, &os)) { errs() << er.substr(0, 2000) << "\n"; return 1; } }
     std::error_code ec; raw_fd_ostream o(argv[2], ec); WriteBitcodeToFile(*M, o);
+    if (tails) outs() << "zero REP tails " << zero_tails << ", ";
     outs() << "calls " << n_calls << ", pushed functions " << n_args << ", rets " << n_rets << ", functions " << num << ", blocks merged " << n_merged << "; x87 inline " << n_inline << ", comparisons " << n_tri << ", write-backs " << n_syncs << "; still called:";
     for (auto &g : generic) outs() << " " << g.first << "=" << g.second; outs() << "\n";
 }
