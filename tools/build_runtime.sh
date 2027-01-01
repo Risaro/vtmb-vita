@@ -35,7 +35,7 @@ else
     CC="$VITASDK/bin/arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -marm"
     AR="$VITASDK/bin/arm-vita-eabi-ar"
     TRIPLE="armv7a-none-eabihf"; LLC_FLAGS="-mcpu=cortex-a9 -mattr=+neon,+vfp3,-thumb-mode -float-abi=hard -relocation-model=static"
-    PFLAGS="-DBL_VITA=1"
+    PFLAGS="-DBL_VITA=1 -fmacro-prefix-map=$HERE=${VITA_MACRO_ROOT:-.}"
     if [ "${GAMEOS:-0}" = 1 ]; then
         PFLAGS="$PFLAGS -DBL_GAMEOS=1 -I$SDK/include"
     fi

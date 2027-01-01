@@ -21,6 +21,7 @@ echo "Building $OUT_DIR (see build.log)" >&2
 trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' EXIT
 (
     printf 'commit=%s\nX87_OUT=%s\nJOBS=%s\nVITASDK=%s\n' "$commit" "$X87_OUT" "$JOBS" "$VITASDK" > "$OUT_DIR/build.info"
+    printf 'VITA_MACRO_ROOT=%s\n' "${VITA_MACRO_ROOT:-.}" >> "$OUT_DIR/build.info"
     git status --porcelain -- runtime third_party tools >> "$OUT_DIR/build.info"
     arm-vita-eabi-gcc --version
     llc --version | head -n 3
