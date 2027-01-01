@@ -35,6 +35,57 @@ Fixed spawn, idle camera, frames 361–600. Entries link to local captures. The 
 | BEACH | [visit45_BEACH_512](../build/bench/runs/visit45_BEACH_512/screen.png) | 9.40 | 7.48 | 106.39 | 118.11 | 132.29 | 135.59 | 11.99 | 0.00 | 1700.50 | 1256.43 | 1838.48 | p99_ms |
 | CITY | [visit45_CITY_512](../build/bench/runs/visit45_CITY_512/screen.png) | 14.37 | 9.71 | 69.58 | 88.57 | 95.83 | 116.75 | 6.60 | 0.00 | 984.00 | 499.74 | 1065.31 | none |
 | CITY | [visit45_CITY_64](../build/bench/runs/visit45_CITY_64/screen.png) | 14.90 | 9.95 | 67.10 | 84.62 | 97.37 | 106.35 | 6.23 | 0.00 | 889.00 | 485.85 | 971.15 | none |
+| CITY | [traps46_CITY](../build/bench/runs/traps46_CITY/screen.png) | 15.56 | 9.98 | 64.28 | 80.45 | 96.69 | 102.50 | 6.39 | 0.00 | 924.00 | 468.59 | 1005.54 | none |
+| BEACH | [traps46_BEACH](../build/bench/runs/traps46_BEACH/screen.png) | 9.37 | 8.28 | 106.68 | 117.40 | 120.36 | 121.63 | 11.49 | 0.00 | 1700.50 | 1261.68 | 1838.45 | none |
+| BEACH | [paging47_BEACH](../build/bench/runs/paging47_BEACH/screen.png) | 9.20 | 8.16 | 108.73 | 119.21 | 122.41 | 122.83 | 11.52 | 0.00 | 1700.25 | 1224.32 | 1838.42 | none |
+| CITY | [paging47_CITY](../build/bench/runs/paging47_CITY/screen.png) | 15.33 | 9.20 | 65.25 | 82.47 | 94.56 | 116.29 | 6.43 | 0.00 | 928.00 | 470.28 | 1009.48 | none |
+| BEACH | [recheck47_BEACH](../build/bench/runs/recheck47_BEACH/screen.png) | 9.11 | 8.14 | 109.73 | 120.42 | 122.48 | 123.19 | 11.83 | 0.00 | 1700.50 | 1273.53 | 1838.43 | none |
+| CITY | [reverse47_CITY](../build/bench/runs/reverse47_CITY/screen.png) | 14.99 | 9.58 | 66.71 | 85.14 | 94.53 | 118.95 | 6.45 | 0.00 | 934.75 | 472.48 | 1016.50 | none |
+| CITY | [reverse46_CITY](../build/bench/runs/reverse46_CITY/screen.png) | 13.43 | 8.58 | 74.45 | 94.89 | 101.87 | 140.93 | 6.88 | 0.00 | 979.75 | 507.74 | 1060.78 | p95_ms |
+
+## Linux host during capture
+
+Snapshots use the last logged frame batch. Changes in power or clock speed can invalidate a timing comparison. Missing entries have no samples.
+
+| Run | AC throughout samples | Samples | Min MHz | Median MHz | Max MHz |
+|---|---|---:|---:|---:|---:|
+| city40ac | yes | 9 | 2700 | 2800 | 2894 |
+| city41 | yes | 8 | 2725 | 2800 | 2875 |
+| city42 | yes | 8 | 2765 | 2800 | 2825 |
+| beach42 | yes | 14 | 900 | 2800 | 2871 |
+| rain42full | yes | 11 | 2700 | 2700 | 2806 |
+| rain42half | yes | 10 | 2700 | 2801 | 2860 |
+| city43 | yes | 8 | 2700 | 2800 | 2836 |
+| city44 | yes | 7 | 2700 | 2800 | 2870 |
+| beach44 | yes | 13 | 2700 | 2800 | 2869 |
+| beach43 | yes | 13 | 2700 | 2800 | 2873 |
+| visit45_BEACH_64 | yes | 13 | 2700 | 2800 | 2873 |
+| visit45_BEACH_512 | yes | 13 | 2700 | 2800 | 2869 |
+| visit45_CITY_512 | yes | 9 | 2700 | 2800 | 2879 |
+| visit45_CITY_64 | yes | 8 | 2700 | 2800 | 2873 |
+| traps46_CITY | yes | 7 | 2700 | 2800 | 2870 |
+| traps46_BEACH | yes | 13 | 2700 | 2816 | 2978 |
+| pack45_packed_full | yes | 13 | 2700 | 2800 | 2878 |
+| pack45_packed_half | no | 11 | 2320 | 2600 | 2871 |
+| paging47_BEACH | no | 13 | 2400 | 2500 | 2800 |
+| paging47_CITY | yes | 8 | 2700 | 2800 | 2857 |
+| scale47 | yes | 13 | 2700 | 2800 | 2895 |
+| recheck47_BEACH | yes | 13 | 2700 | 2735 | 2883 |
+| reverse47_CITY | yes | 8 | 2700 | 2800 | 2893 |
+| reverse46_CITY | yes | 9 | 2800 | 2800 | 2848 |
+
+## Geometry paging
+
+Elapsed time starts at the first logged map read and ends at camera activation. It includes other work during loading. Search counts include the loading phase.
+
+| Run | Read to camera (ms) | Evictions | Restores | Backed KiB | List visits avoided |
+|---|---:|---:|---:|---:|---:|
+| visit45_CITY_512 | 44299 | 1525 | 202 | 22647 | – |
+| visit45_CITY_64 | 43905 | 1525 | 185 | 22647 | – |
+| traps46_CITY | 42012 | 1525 | 202 | 22647 | – |
+| paging47_CITY | 42187 | 1525 | 202 | 22647 | 1162050 |
+| reverse47_CITY | 42070 | 1525 | 202 | 22647 | 1162050 |
+| reverse46_CITY | 42214 | 1525 | 202 | 22647 | – |
 
 ## Model cache and draw timing
 
@@ -46,3 +97,10 @@ Checks and locks are per frame on the game thread. The longest draw can occur ou
 | visit45_BEACH_512 | 512 | 2710.8 | 153.5 | 382 | 77.729 | 382 | 68.387 | 7035/7197 |
 | visit45_CITY_512 | 512 | 3443.5 | 150.8 | 460 | 6.764 | 399 | 4.816 | 1216/1299 |
 | visit45_CITY_64 | 64 | 3285.0 | 334.0 | 462 | 8.817 | 484 | 4.126 | 825/1433 |
+| traps46_CITY | 64 | 3195.0 | 337.4 | 468 | 6.533 | 382 | 4.626 | 1260/1299 |
+| traps46_BEACH | 64 | 2780.0 | 323.8 | 541 | 18.588 | 541 | 4.354 | 1128/1299 |
+| paging47_BEACH | 64 | 2719.9 | 285.1 | 419 | 12.150 | 459 | 3.984 | 1128/1299 |
+| paging47_CITY | 64 | 3231.7 | 348.6 | 463 | 6.440 | 426 | 6.113 | 1176/1299 |
+| recheck47_BEACH | 64 | 2777.3 | 290.1 | 598 | 12.037 | 559 | 4.416 | 1414/6426 |
+| reverse47_CITY | 64 | 3249.2 | 338.8 | 478 | 7.049 | 495 | 5.214 | 1166/1299 |
+| reverse46_CITY | 64 | 3678.1 | 343.1 | 447 | 7.766 | 372 | 3.876 | 1260/1299 |

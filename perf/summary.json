@@ -169,7 +169,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -259,7 +261,15 @@
         "draws": 495,
         "triangles": 131559,
         "present_ms": 0.076
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 15248,
+          "camera_ms": 77653,
+          "read_to_camera_ms": 62405
+        }
+      ]
     },
     "vita3k/CITY/city36/build/bench/runs/city36/result.json": {
       "environment": "vita3k",
@@ -367,7 +377,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": 1221,
         "geometry_restores": 148,
-        "geometry_backed_peak_kib": 20820
+        "geometry_backed_peak_kib": 20820,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -461,7 +473,15 @@
         "draws": 498,
         "triangles": 131798,
         "present_ms": 0.04
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 12636,
+          "camera_ms": 67326,
+          "read_to_camera_ms": 54690
+        }
+      ]
     },
     "vita3k/BEACH/beach35/build/bench/runs/beach35/result.json": {
       "environment": "vita3k",
@@ -510,7 +530,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -600,7 +622,15 @@
         "draws": 914,
         "triangles": 184962,
         "present_ms": 0.128
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 12548,
+          "camera_ms": 44191,
+          "read_to_camera_ms": 31643
+        }
+      ]
     },
     "vita3k/BEACH/beach36/build/bench/runs/beach36/result.json": {
       "environment": "vita3k",
@@ -708,7 +738,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -801,7 +833,15 @@
         "draws": 912,
         "triangles": 184632,
         "present_ms": 0.05
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 13109,
+          "camera_ms": 55434,
+          "read_to_camera_ms": 42325
+        }
+      ]
     },
     "vita3k/CITY/city37c/build/bench/runs/city37c/result.json": {
       "environment": "vita3k",
@@ -911,7 +951,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": 1221,
         "geometry_restores": 129,
-        "geometry_backed_peak_kib": 20820
+        "geometry_backed_peak_kib": 20820,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -1002,7 +1044,15 @@
         "draws": 466,
         "triangles": 120244,
         "present_ms": 0.047
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11961,
+          "camera_ms": 51818,
+          "read_to_camera_ms": 39857
+        }
+      ]
     },
     "vita3k/BEACH/beach37b/build/bench/runs/beach37b/result.json": {
       "environment": "vita3k",
@@ -1112,7 +1162,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -1356,7 +1408,15 @@
         "draws": 902,
         "triangles": 184293,
         "present_ms": 0.057
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11094,
+          "camera_ms": 41440,
+          "read_to_camera_ms": 30346
+        }
+      ]
     },
     "vita3k/CITY/city37full/build/bench/runs/city37full/result.json": {
       "environment": "vita3k",
@@ -1418,7 +1478,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -1510,7 +1572,15 @@
         "draws": 501,
         "triangles": 132134,
         "present_ms": 0.034
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11413,
+          "camera_ms": 49888,
+          "read_to_camera_ms": 38475
+        }
+      ]
     },
     "vita3k/CITY/city38/build/bench/runs/city38/result.json": {
       "environment": "vita3k",
@@ -1572,7 +1642,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -1664,7 +1736,15 @@
         "draws": 467,
         "triangles": 120318,
         "present_ms": 0.076
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11792,
+          "camera_ms": 49921,
+          "read_to_camera_ms": 38129
+        }
+      ]
     },
     "vita3k/BEACH/beach37full/build/bench/runs/beach37full/result.json": {
       "environment": "vita3k",
@@ -1726,7 +1806,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -1818,7 +1900,15 @@
         "draws": 912,
         "triangles": 185181,
         "present_ms": 0.055
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11404,
+          "camera_ms": 40456,
+          "read_to_camera_ms": 29052
+        }
+      ]
     },
     "vita3k/BEACH/beach38/build/bench/runs/beach38/result.json": {
       "environment": "vita3k",
@@ -1880,7 +1970,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -1972,7 +2064,15 @@
         "draws": 910,
         "triangles": 184353,
         "present_ms": 0.083
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 14549,
+          "camera_ms": 45242,
+          "read_to_camera_ms": 30693
+        }
+      ]
     },
     "vita3k/CITY/city39/build/bench/runs/city39/result.json": {
       "environment": "vita3k",
@@ -2082,7 +2182,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": 1221,
         "geometry_restores": 148,
-        "geometry_backed_peak_kib": 20820
+        "geometry_backed_peak_kib": 20820,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -2173,7 +2275,15 @@
         "draws": 450,
         "triangles": 113936,
         "present_ms": 0.071
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11792,
+          "camera_ms": 49670,
+          "read_to_camera_ms": 37878
+        }
+      ]
     },
     "vita3k/BEACH/beach39/build/bench/runs/beach39/result.json": {
       "environment": "vita3k",
@@ -2283,7 +2393,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -2374,7 +2486,15 @@
         "draws": 902,
         "triangles": 184027,
         "present_ms": 0.065
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 12406,
+          "camera_ms": 42773,
+          "read_to_camera_ms": 30367
+        }
+      ]
     },
     "vita3k/BEACH/beach39repeat/build/bench/runs/beach39repeat/result.json": {
       "environment": "vita3k",
@@ -2484,7 +2604,9 @@
         "targets_peak_kib": 3220,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -2575,7 +2697,15 @@
         "draws": 903,
         "triangles": 184513,
         "present_ms": 0.044
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11910,
+          "camera_ms": 42361,
+          "read_to_camera_ms": 30451
+        }
+      ]
     },
     "vita3k/CITY/CITY_trig01_control/build/bench/runs/CITY_trig01_control/result.json": {
       "environment": "vita3k",
@@ -2637,7 +2767,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -2729,7 +2861,15 @@
         "draws": 467,
         "triangles": 120209,
         "present_ms": 0.048
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11747,
+          "camera_ms": 57561,
+          "read_to_camera_ms": 45814
+        }
+      ]
     },
     "vita3k/CITY/CITY_trig01_paired/build/bench/runs/CITY_trig01_paired/result.json": {
       "environment": "vita3k",
@@ -2791,7 +2931,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -2883,7 +3025,15 @@
         "draws": 457,
         "triangles": 117251,
         "present_ms": 0.055
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 16971,
+          "camera_ms": 61807,
+          "read_to_camera_ms": 44836
+        }
+      ]
     },
     "vita3k/BEACH/BEACH_trig01_control/build/bench/runs/BEACH_trig01_control/result.json": {
       "environment": "vita3k",
@@ -2945,7 +3095,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3037,7 +3189,15 @@
         "draws": 911,
         "triangles": 185287,
         "present_ms": 0.046
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11903,
+          "camera_ms": 44879,
+          "read_to_camera_ms": 32976
+        }
+      ]
     },
     "vita3k/BEACH/BEACH_trig01_paired/build/bench/runs/BEACH_trig01_paired/result.json": {
       "environment": "vita3k",
@@ -3099,7 +3259,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3191,7 +3353,15 @@
         "draws": 913,
         "triangles": 185174,
         "present_ms": 0.072
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 18506,
+          "camera_ms": 53956,
+          "read_to_camera_ms": 35450
+        }
+      ]
     },
     "vita3k/BEACH/beach40/build/bench/runs/beach40/result.json": {
       "environment": "vita3k",
@@ -3253,7 +3423,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3345,7 +3517,15 @@
         "draws": 911,
         "triangles": 184149,
         "present_ms": 0.049
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 12222,
+          "camera_ms": 44321,
+          "read_to_camera_ms": 32099
+        }
+      ]
     },
     "vita3k/BEACH/beach41/build/bench/runs/beach41/result.json": {
       "environment": "vita3k",
@@ -3408,7 +3588,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3501,7 +3683,15 @@
         "draws": 913,
         "triangles": 184797,
         "present_ms": 0.058
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 16825,
+          "camera_ms": 59250,
+          "read_to_camera_ms": 42425
+        }
+      ]
     },
     "vita3k/CITY/city40ac/build/bench/runs/city40ac/result.json": {
       "environment": "vita3k",
@@ -3563,7 +3753,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 204,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3655,7 +3847,15 @@
         "draws": 443,
         "triangles": 111516,
         "present_ms": 0.088
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 18120,
+          "camera_ms": 74411,
+          "read_to_camera_ms": 56291
+        }
+      ]
     },
     "vita3k/CITY/city41/build/bench/runs/city41/result.json": {
       "environment": "vita3k",
@@ -3718,7 +3918,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3811,7 +4013,15 @@
         "draws": 484,
         "triangles": 125953,
         "present_ms": 0.032
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11525,
+          "camera_ms": 55447,
+          "read_to_camera_ms": 43922
+        }
+      ]
     },
     "vita3k/CITY/city42/build/bench/runs/city42/result.json": {
       "environment": "vita3k",
@@ -3874,7 +4084,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -3967,7 +4179,15 @@
         "draws": 468,
         "triangles": 120014,
         "present_ms": 0.037
-      }
+      },
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11639,
+          "camera_ms": 55961,
+          "read_to_camera_ms": 44322
+        }
+      ]
     },
     "vita3k/BEACH/beach42/build/bench/runs/beach42/result.json": {
       "environment": "vita3k",
@@ -4030,7 +4250,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -4123,7 +4345,15 @@
       },
       "eboot_sha256": "6b918d5f447934a5e5565c01bf04d1e069ce4c7988186f4a5f5aa137ab1a640e",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7325
+      "emulator_sigsegv_lines": 7325,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11822,
+          "camera_ms": 46921,
+          "read_to_camera_ms": 35099
+        }
+      ]
     },
     "vita3k/BEACH/rain42full/build/bench/runs/rain42full/result.json": {
       "environment": "vita3k",
@@ -4186,7 +4416,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -4279,7 +4511,15 @@
       },
       "eboot_sha256": "6b918d5f447934a5e5565c01bf04d1e069ce4c7988186f4a5f5aa137ab1a640e",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7205
+      "emulator_sigsegv_lines": 7205,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11974,
+          "camera_ms": 43885,
+          "read_to_camera_ms": 31911
+        }
+      ]
     },
     "vita3k/BEACH/rain42half/build/bench/runs/rain42half/result.json": {
       "environment": "vita3k",
@@ -4342,7 +4582,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -4435,7 +4677,15 @@
       },
       "eboot_sha256": "6b918d5f447934a5e5565c01bf04d1e069ce4c7988186f4a5f5aa137ab1a640e",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7389
+      "emulator_sigsegv_lines": 7389,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11478,
+          "camera_ms": 44215,
+          "read_to_camera_ms": 32737
+        }
+      ]
     },
     "vita3k/CITY/city43/build/bench/runs/city43/result.json": {
       "environment": "vita3k",
@@ -4498,7 +4748,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -4591,7 +4843,15 @@
       },
       "eboot_sha256": "76aa5f0c37b0696c298254c7aca0686caef723755d2e2cba773f5cfc14925a5d",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 6576
+      "emulator_sigsegv_lines": 6576,
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11586,
+          "camera_ms": 55722,
+          "read_to_camera_ms": 44136
+        }
+      ]
     },
     "vita3k/CITY/city44/build/bench/runs/city44/result.json": {
       "environment": "vita3k",
@@ -4654,7 +4914,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -4747,7 +5009,15 @@
       },
       "eboot_sha256": "e769069c4b638f4f80c5129f9d930e82b36f20a868dfe4ad0a79818a3e00da06",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 6544
+      "emulator_sigsegv_lines": 6544,
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11178,
+          "camera_ms": 52710,
+          "read_to_camera_ms": 41532
+        }
+      ]
     },
     "vita3k/BEACH/beach44/build/bench/runs/beach44/result.json": {
       "environment": "vita3k",
@@ -4810,7 +5080,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -4903,7 +5175,15 @@
       },
       "eboot_sha256": "e769069c4b638f4f80c5129f9d930e82b36f20a868dfe4ad0a79818a3e00da06",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7313
+      "emulator_sigsegv_lines": 7313,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11866,
+          "camera_ms": 42634,
+          "read_to_camera_ms": 30768
+        }
+      ]
     },
     "vita3k/BEACH/beach43/build/bench/runs/beach43/result.json": {
       "environment": "vita3k",
@@ -4966,7 +5246,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -5059,7 +5341,15 @@
       },
       "eboot_sha256": "76aa5f0c37b0696c298254c7aca0686caef723755d2e2cba773f5cfc14925a5d",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 6874
+      "emulator_sigsegv_lines": 6874,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11203,
+          "camera_ms": 42280,
+          "read_to_camera_ms": 31077
+        }
+      ]
     },
     "vita3k/BEACH/visit45_BEACH_64/build/bench/runs/visit45_BEACH_64/result.json": {
       "environment": "vita3k",
@@ -5133,7 +5423,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -5227,7 +5519,15 @@
       },
       "eboot_sha256": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7322
+      "emulator_sigsegv_lines": 7322,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11073,
+          "camera_ms": 41206,
+          "read_to_camera_ms": 30133
+        }
+      ]
     },
     "vita3k/BEACH/visit45_BEACH_512/build/bench/runs/visit45_BEACH_512/result.json": {
       "environment": "vita3k",
@@ -5301,7 +5601,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": null,
         "geometry_restores": null,
-        "geometry_backed_peak_kib": null
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -5395,7 +5697,15 @@
       },
       "eboot_sha256": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7289
+      "emulator_sigsegv_lines": 7289,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11066,
+          "camera_ms": 45702,
+          "read_to_camera_ms": 34636
+        }
+      ]
     },
     "vita3k/CITY/visit45_CITY_512/build/bench/runs/visit45_CITY_512/result.json": {
       "environment": "vita3k",
@@ -5469,7 +5779,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 202,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -5563,7 +5875,15 @@
       },
       "eboot_sha256": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 7060
+      "emulator_sigsegv_lines": 7060,
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11837,
+          "camera_ms": 56136,
+          "read_to_camera_ms": 44299
+        }
+      ]
     },
     "vita3k/CITY/visit45_CITY_64/build/bench/runs/visit45_CITY_64/result.json": {
       "environment": "vita3k",
@@ -5637,7 +5957,9 @@
         "targets_peak_kib": 4324,
         "geometry_evictions": 1525,
         "geometry_restores": 185,
-        "geometry_backed_peak_kib": 22647
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
       },
       "game_phases": {
         "windows": 1,
@@ -5731,7 +6053,2006 @@
       },
       "eboot_sha256": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
       "emulator_exit": null,
-      "emulator_sigsegv_lines": 6677
+      "emulator_sigsegv_lines": 6677,
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 15330,
+          "camera_ms": 59235,
+          "read_to_camera_ms": 43905
+        }
+      ]
+    },
+    "vita3k/CITY/traps46_CITY/build/bench/runs/traps46_CITY/result.json": {
+      "environment": "vita3k",
+      "scenario": "CITY",
+      "build": "traps46_CITY",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1203,
+        "uniforms_kib_per_frame": 924.0,
+        "longest_draw": {
+          "frame": 382,
+          "ms": 4.626,
+          "primitive": 4,
+          "count": 1319,
+          "vertex_shader": 1260,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 3195.0333333333333,
+        "cache_locked_checks_per_frame": 337.42083333333335,
+        "queue_bytes_per_frame": 479835.4666666667,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 53.266666666666666,
+        "saved_vs_kib_per_frame": 213.89583333333334,
+        "staging_saved_bytes_per_frame": 1029670.6,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 30.1375,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_hub_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": 3,
+        "newlib_peak_kib": 11580,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1247,
+        "scratch_warning_lines": 0,
+        "pressure_logged": true,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 1024,
+        "cdram_pool_peak_kib": 64512,
+        "mapped_pool_peak_kib": 16178,
+        "textures_peak_kib": 42520,
+        "buffers_peak_kib": 34618,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": 1525,
+        "geometry_restores": 202,
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.7,
+        "latest_wait_input_ms": 0.7,
+        "server_ms": 21.4,
+        "latest_server_ms": 21.4,
+        "client_ms": 10.8,
+        "latest_client_ms": 10.8,
+        "screen_ms": 45.0,
+        "latest_screen_ms": 45.0,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.9,
+        "latest_sound2_ms": 0.9,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 74,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 1,
+      "asset_stall_ms": 176.889,
+      "max_bulk_read_ms": 176.889,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 468,
+        "frame_ms": 102.5,
+        "render_ms": 6.533,
+        "draws": 469,
+        "triangles": 120426,
+        "present_ms": 0.073
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 15.556578400585394,
+      "fps_median": 15.984017095813332,
+      "fps_1pct_low": 9.98209876953996,
+      "frame_ms": 64.2814875,
+      "p95_ms": 80.449,
+      "p99_ms": 96.693,
+      "worst_ms": 102.5,
+      "draws": 462.8125,
+      "triangles": 118473.08333333333,
+      "render_ms": 6.3926125,
+      "present_ms": 0.05552083333333334,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_traps46_CITY",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_hub_1 +fps_max 240"
+      },
+      "eboot_sha256": "32cc078e42ed2bdee0fab4d695b18357824d9fbd51f29f0417f9eff79dfac355",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 6533,
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11195,
+          "camera_ms": 53207,
+          "read_to_camera_ms": 42012
+        }
+      ]
+    },
+    "vita3k/BEACH/traps46_BEACH/build/bench/runs/traps46_BEACH/result.json": {
+      "environment": "vita3k",
+      "scenario": "BEACH",
+      "build": "traps46_BEACH",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2455,
+        "uniforms_kib_per_frame": 1700.5,
+        "longest_draw": {
+          "frame": 541,
+          "ms": 4.354,
+          "primitive": 4,
+          "count": 62,
+          "vertex_shader": 1128,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2780.0208333333335,
+        "cache_locked_checks_per_frame": 323.8041666666667,
+        "queue_bytes_per_frame": 1291961.9333333333,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.003075,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1882568.4,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 889.8708333333333,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_pier_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10187,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2480,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33738,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.9,
+        "latest_wait_input_ms": 0.9,
+        "server_ms": 18.4,
+        "latest_server_ms": 18.4,
+        "client_ms": 1.6,
+        "latest_client_ms": 1.6,
+        "screen_ms": 75.4,
+        "latest_screen_ms": 75.4,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.5,
+        "latest_sound2_ms": 0.5,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 64,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 2,
+      "asset_stall_ms": 285.132,
+      "max_bulk_read_ms": 282.82,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 541,
+        "frame_ms": 121.629,
+        "render_ms": 18.588,
+        "draws": 911,
+        "triangles": 184663,
+        "present_ms": 0.052
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 9.373450817562144,
+      "fps_median": 9.300208847377863,
+      "fps_1pct_low": 8.279173738460901,
+      "frame_ms": 106.68429583333334,
+      "p95_ms": 117.401,
+      "p99_ms": 120.358,
+      "worst_ms": 121.629,
+      "draws": 911.8708333333333,
+      "triangles": 184742.36666666667,
+      "render_ms": 11.489316666666667,
+      "present_ms": 0.100125,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_traps46_BEACH",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240"
+      },
+      "eboot_sha256": "32cc078e42ed2bdee0fab4d695b18357824d9fbd51f29f0417f9eff79dfac355",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 7309,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11252,
+          "camera_ms": 42229,
+          "read_to_camera_ms": 30977
+        }
+      ]
+    },
+    "vita3k/BEACH/pack45_packed_full/build/bench/runs/pack45_packed_full/result.json": {
+      "environment": "vita3k",
+      "scenario": "BEACH",
+      "build": "pack45_packed_full",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2476,
+        "uniforms_kib_per_frame": 1700.5,
+        "longest_draw": {
+          "frame": 491,
+          "ms": 6.497,
+          "primitive": 4,
+          "count": 2,
+          "vertex_shader": 710,
+          "pixel_shader": 712
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2778.454166666667,
+        "cache_locked_checks_per_frame": 288.3875,
+        "queue_bytes_per_frame": 1298256.0,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0028541666666666667,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1882527.6,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 889.9375,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_pier_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10170,
+        "compiler_peak_kib": 2573,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2476,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 0,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33738,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.9,
+        "latest_wait_input_ms": 0.9,
+        "server_ms": 19.2,
+        "latest_server_ms": 19.2,
+        "client_ms": 2.6,
+        "latest_client_ms": 2.6,
+        "screen_ms": 95.2,
+        "latest_screen_ms": 95.2,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.7,
+        "latest_sound2_ms": 0.7,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 63,
+        "compile_attempts_at_last_frame": 13,
+        "failed_keys": [],
+        "logged_attempts": 13,
+        "logged_ms": 5986,
+        "max_logged_ms": 1360,
+        "events": [
+          {
+            "key": "c583f9fcfb390772",
+            "ms": 1360,
+            "compiler_peak_kib": 1766,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "4fc2527f846c09d0",
+            "ms": 1080,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "435f5f80fbe07eb5",
+            "ms": 657,
+            "compiler_peak_kib": 1777,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "558fc00b2c2b9a51",
+            "ms": 405,
+            "compiler_peak_kib": 1910,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "f2ec6a4664e30662",
+            "ms": 386,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "c1c437f9e8825abf",
+            "ms": 353,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "0149eadb2ac44977",
+            "ms": 299,
+            "compiler_peak_kib": 1930,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "6b9e2b1e0beea07a",
+            "ms": 281,
+            "compiler_peak_kib": 1891,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "d3e673ea9427afc8",
+            "ms": 275,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "c09bbdcdbabb5b0d",
+            "ms": 272,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "739f304624a4abaa",
+            "ms": 232,
+            "compiler_peak_kib": 1769,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "2c760250b5146228",
+            "ms": 205,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "3ea6af6d4a3a1abc",
+            "ms": 181,
+            "compiler_peak_kib": 1922,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          }
+        ]
+      },
+      "asset_stalls": 156,
+      "asset_stall_ms": 2593.553,
+      "max_bulk_read_ms": 122.451,
+      "shader_stall_ms": 5986,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 431,
+        "frame_ms": 399.838,
+        "render_ms": 10.679,
+        "draws": 913,
+        "triangles": 185272,
+        "present_ms": 0.053
+      },
+      "mode": "packed_full",
+      "eligible": false,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 9.26088098529291,
+      "fps_median": 9.364875179170788,
+      "fps_1pct_low": 4.300877952552715,
+      "frame_ms": 107.9810875,
+      "p95_ms": 117.924,
+      "p99_ms": 147.434,
+      "worst_ms": 399.838,
+      "draws": 911.9375,
+      "triangles": 184887.10833333334,
+      "render_ms": 11.512854166666665,
+      "present_ms": 0.0750375,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "packed_full",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_pack45_packed_full",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240"
+      },
+      "eboot_sha256": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 7345,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 17578,
+          "camera_ms": 58593,
+          "read_to_camera_ms": 41015
+        }
+      ]
+    },
+    "vita3k/BEACH/pack45_packed_half/build/bench/runs/pack45_packed_half/result.json": {
+      "environment": "vita3k",
+      "scenario": "BEACH",
+      "build": "pack45_packed_half",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2246,
+        "uniforms_kib_per_frame": 1700.5,
+        "longest_draw": {
+          "frame": 426,
+          "ms": 4.812,
+          "primitive": 4,
+          "count": 4,
+          "vertex_shader": 5145,
+          "pixel_shader": 5147
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2696.8875,
+        "cache_locked_checks_per_frame": 289.725,
+        "queue_bytes_per_frame": 1047636.0,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1883444.8,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 889.2541666666667,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_pier_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10187,
+        "compiler_peak_kib": 2573,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2246,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 0,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33738,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.9,
+        "latest_wait_input_ms": 0.9,
+        "server_ms": 17.1,
+        "latest_server_ms": 17.1,
+        "client_ms": 2.6,
+        "latest_client_ms": 2.6,
+        "screen_ms": 90.5,
+        "latest_screen_ms": 90.5,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.5,
+        "latest_sound2_ms": 0.5,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 64,
+        "compile_attempts_at_last_frame": 13,
+        "failed_keys": [],
+        "logged_attempts": 13,
+        "logged_ms": 5920,
+        "max_logged_ms": 1357,
+        "events": [
+          {
+            "key": "c583f9fcfb390772",
+            "ms": 1357,
+            "compiler_peak_kib": 1766,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "4fc2527f846c09d0",
+            "ms": 1069,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "435f5f80fbe07eb5",
+            "ms": 649,
+            "compiler_peak_kib": 1777,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "558fc00b2c2b9a51",
+            "ms": 413,
+            "compiler_peak_kib": 1910,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "f2ec6a4664e30662",
+            "ms": 381,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "c1c437f9e8825abf",
+            "ms": 337,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "0149eadb2ac44977",
+            "ms": 288,
+            "compiler_peak_kib": 1930,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "6b9e2b1e0beea07a",
+            "ms": 273,
+            "compiler_peak_kib": 1891,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "c09bbdcdbabb5b0d",
+            "ms": 268,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "pixel"
+          },
+          {
+            "key": "d3e673ea9427afc8",
+            "ms": 266,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "739f304624a4abaa",
+            "ms": 232,
+            "compiler_peak_kib": 1769,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "2c760250b5146228",
+            "ms": 202,
+            "compiler_peak_kib": 2573,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          },
+          {
+            "key": "3ea6af6d4a3a1abc",
+            "ms": 185,
+            "compiler_peak_kib": 1922,
+            "map": "sm_pier_1",
+            "after_frame": 180,
+            "stage": "vertex"
+          }
+        ]
+      },
+      "asset_stalls": 164,
+      "asset_stall_ms": 2405.046,
+      "max_bulk_read_ms": 94.193,
+      "shader_stall_ms": 5920,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 596,
+        "frame_ms": 223.516,
+        "render_ms": 37.162,
+        "draws": 910,
+        "triangles": 181662,
+        "present_ms": 0.087
+      },
+      "mode": "packed_half",
+      "eligible": false,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 10.737813029620257,
+      "fps_median": 11.014430025643232,
+      "fps_1pct_low": 4.926860752134562,
+      "frame_ms": 93.12883333333333,
+      "p95_ms": 112.321,
+      "p99_ms": 184.586,
+      "worst_ms": 223.516,
+      "draws": 911.2541666666667,
+      "triangles": 181910.30833333332,
+      "render_ms": 11.849283333333332,
+      "present_ms": 0.07274166666666666,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "packed_half",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_pack45_packed_half",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240"
+      },
+      "eboot_sha256": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 6975,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 16014,
+          "camera_ms": 61438,
+          "read_to_camera_ms": 45424
+        }
+      ]
+    },
+    "vita3k/BEACH/paging47_BEACH/build/bench/runs/paging47_BEACH/result.json": {
+      "environment": "vita3k",
+      "scenario": "BEACH",
+      "build": "paging47_BEACH",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2447,
+        "uniforms_kib_per_frame": 1700.25,
+        "longest_draw": {
+          "frame": 459,
+          "ms": 3.984,
+          "primitive": 4,
+          "count": 137,
+          "vertex_shader": 1128,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2719.9333333333334,
+        "cache_locked_checks_per_frame": 285.12083333333334,
+        "queue_bytes_per_frame": 1253704.9333333333,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.00345,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1882537.6,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 889.2958333333333,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_pier_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10186,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2492,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33738,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.9,
+        "latest_wait_input_ms": 0.9,
+        "server_ms": 19.7,
+        "latest_server_ms": 19.7,
+        "client_ms": 2.1,
+        "latest_client_ms": 2.1,
+        "screen_ms": 77.2,
+        "latest_screen_ms": 77.2,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.5,
+        "latest_sound2_ms": 0.5,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 64,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 3,
+      "asset_stall_ms": 44.276,
+      "max_bulk_read_ms": 39.565,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 419,
+        "frame_ms": 122.826,
+        "render_ms": 12.15,
+        "draws": 912,
+        "triangles": 184017,
+        "present_ms": 0.067
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 9.197307304340507,
+      "fps_median": 9.097278778064167,
+      "fps_1pct_low": 8.158137334083882,
+      "frame_ms": 108.72747500000001,
+      "p95_ms": 119.207,
+      "p99_ms": 122.409,
+      "worst_ms": 122.826,
+      "draws": 911.2958333333333,
+      "triangles": 184404.86666666667,
+      "render_ms": 11.517541666666666,
+      "present_ms": 0.06093333333333333,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_paging47_BEACH",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240"
+      },
+      "eboot_sha256": "256d259f0843c06bdf3a3191824e80cefd139f4ffc9619e760e7288e35ec5298",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 7311,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 10913,
+          "camera_ms": 41447,
+          "read_to_camera_ms": 30534
+        }
+      ]
+    },
+    "vita3k/CITY/paging47_CITY/build/bench/runs/paging47_CITY/result.json": {
+      "environment": "vita3k",
+      "scenario": "CITY",
+      "build": "paging47_CITY",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1208,
+        "uniforms_kib_per_frame": 928.0,
+        "longest_draw": {
+          "frame": 426,
+          "ms": 6.113,
+          "primitive": 4,
+          "count": 1143,
+          "vertex_shader": 1176,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 3231.704166666667,
+        "cache_locked_checks_per_frame": 348.65,
+        "queue_bytes_per_frame": 481563.26666666666,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 54.07083333333333,
+        "saved_vs_kib_per_frame": 217.12083333333334,
+        "staging_saved_bytes_per_frame": 1033710.6,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 30.1375,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_hub_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": 3,
+        "newlib_peak_kib": 11581,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1247,
+        "scratch_warning_lines": 0,
+        "pressure_logged": true,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 1024,
+        "cdram_pool_peak_kib": 64512,
+        "mapped_pool_peak_kib": 16178,
+        "textures_peak_kib": 42520,
+        "buffers_peak_kib": 34618,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": 1525,
+        "geometry_restores": 202,
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": 1162050,
+        "geometry_backed_slots": 1525
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.7,
+        "latest_wait_input_ms": 0.7,
+        "server_ms": 22.2,
+        "latest_server_ms": 22.2,
+        "client_ms": 10.8,
+        "latest_client_ms": 10.8,
+        "screen_ms": 45.5,
+        "latest_screen_ms": 45.5,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.9,
+        "latest_sound2_ms": 0.9,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 74,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 3,
+      "asset_stall_ms": 41.408,
+      "max_bulk_read_ms": 36.023,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 463,
+        "frame_ms": 116.291,
+        "render_ms": 6.44,
+        "draws": 484,
+        "triangles": 126317,
+        "present_ms": 0.041
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 15.326824414175244,
+      "fps_median": 15.628208200225988,
+      "fps_1pct_low": 9.196417075907226,
+      "frame_ms": 65.2450875,
+      "p95_ms": 82.469,
+      "p99_ms": 94.557,
+      "worst_ms": 116.291,
+      "draws": 464.5541666666667,
+      "triangles": 119111.99166666667,
+      "render_ms": 6.4341625,
+      "present_ms": 0.055674999999999995,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_paging47_CITY",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_hub_1 +fps_max 240"
+      },
+      "eboot_sha256": "256d259f0843c06bdf3a3191824e80cefd139f4ffc9619e760e7288e35ec5298",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 6532,
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11763,
+          "camera_ms": 53950,
+          "read_to_camera_ms": 42187
+        }
+      ]
+    },
+    "vita3k/BEACH/scale47/build/bench/runs/scale47/result.json": {
+      "environment": "vita3k",
+      "scenario": "BEACH",
+      "build": "scale47",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2475,
+        "uniforms_kib_per_frame": 1700.5,
+        "longest_draw": {
+          "frame": 522,
+          "ms": 2.324,
+          "primitive": 4,
+          "count": 48,
+          "vertex_shader": 1126,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2816.0833333333335,
+        "cache_locked_checks_per_frame": 288.7,
+        "queue_bytes_per_frame": 1293517.4666666666,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0034458333333333333,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1882592.0,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 889.925,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_pier_1"
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10170,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2475,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33738,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.8,
+        "latest_wait_input_ms": 0.8,
+        "server_ms": 18.7,
+        "latest_server_ms": 18.7,
+        "client_ms": 1.5,
+        "latest_client_ms": 1.5,
+        "screen_ms": 73.8,
+        "latest_screen_ms": 73.8,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.5,
+        "latest_sound2_ms": 0.5,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 63,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 1,
+      "asset_stall_ms": 45.478,
+      "max_bulk_read_ms": 45.478,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 518,
+        "frame_ms": 127.709,
+        "render_ms": 16.47,
+        "draws": 912,
+        "triangles": 185067,
+        "present_ms": 0.046
+      },
+      "mode": "particle_half",
+      "eligible": false,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 9.293606521478589,
+      "fps_median": 9.174901291817338,
+      "fps_1pct_low": 8.058299107946288,
+      "frame_ms": 107.60085416666666,
+      "p95_ms": 118.146,
+      "p99_ms": 121.507,
+      "worst_ms": 127.709,
+      "draws": 911.925,
+      "triangles": 184967.725,
+      "render_ms": 11.528908333333332,
+      "present_ms": 0.06242916666666667,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "particle_half",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_scale47",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_PARTICLE_SCALE": "0.5",
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240"
+      },
+      "eboot_sha256": "256d259f0843c06bdf3a3191824e80cefd139f4ffc9619e760e7288e35ec5298",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 7294,
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11259,
+          "camera_ms": 41555,
+          "read_to_camera_ms": 30296
+        }
+      ]
+    },
+    "vita3k/BEACH/recheck47_BEACH/build/bench/runs/recheck47_BEACH/result.json": {
+      "environment": "vita3k",
+      "scenario": "BEACH",
+      "build": "recheck47_BEACH",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2480,
+        "uniforms_kib_per_frame": 1700.5,
+        "longest_draw": {
+          "frame": 559,
+          "ms": 4.416,
+          "primitive": 4,
+          "count": 2757,
+          "vertex_shader": 1414,
+          "pixel_shader": 6426
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2777.2708333333335,
+        "cache_locked_checks_per_frame": 290.0833333333333,
+        "queue_bytes_per_frame": 1304090.6666666667,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0032083333333333334,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1882551.2,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 889.9666666666667,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_pier_1"
+      ],
+      "map_loads": [
+        {
+          "map": "sm_pier_1",
+          "read_ms": 11274,
+          "camera_ms": 41674,
+          "read_to_camera_ms": 30400
+        }
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10192,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2480,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58558,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33786,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.9,
+        "latest_wait_input_ms": 0.9,
+        "server_ms": 18.9,
+        "latest_server_ms": 18.9,
+        "client_ms": 1.5,
+        "latest_client_ms": 1.5,
+        "screen_ms": 76.1,
+        "latest_screen_ms": 76.1,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.5,
+        "latest_sound2_ms": 0.5,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 64,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 2,
+      "asset_stall_ms": 42.452,
+      "max_bulk_read_ms": 40.432,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 598,
+        "frame_ms": 123.192,
+        "render_ms": 12.037,
+        "draws": 912,
+        "triangles": 185113,
+        "present_ms": 0.067
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 9.11325382272519,
+      "fps_median": 9.056699482056253,
+      "fps_1pct_low": 8.140847516498784,
+      "frame_ms": 109.73029166666667,
+      "p95_ms": 120.421,
+      "p99_ms": 122.483,
+      "worst_ms": 123.192,
+      "draws": 911.9666666666667,
+      "triangles": 185167.70833333334,
+      "render_ms": 11.829245833333333,
+      "present_ms": 0.10296666666666666,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_recheck47_BEACH",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240"
+      },
+      "eboot_sha256": "256d259f0843c06bdf3a3191824e80cefd139f4ffc9619e760e7288e35ec5298",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 7299
+    },
+    "vita3k/CITY/reverse47_CITY/build/bench/runs/reverse47_CITY/result.json": {
+      "environment": "vita3k",
+      "scenario": "CITY",
+      "build": "reverse47_CITY",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1213,
+        "uniforms_kib_per_frame": 934.75,
+        "longest_draw": {
+          "frame": 495,
+          "ms": 5.214,
+          "primitive": 4,
+          "count": 1143,
+          "vertex_shader": 1166,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 3249.15,
+        "cache_locked_checks_per_frame": 338.8333333333333,
+        "queue_bytes_per_frame": 483820.26666666666,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.004595833333333334,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 51.833333333333336,
+        "saved_vs_kib_per_frame": 208.13333333333333,
+        "staging_saved_bytes_per_frame": 1040900.2,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 30.1875,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_hub_1"
+      ],
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11230,
+          "camera_ms": 53300,
+          "read_to_camera_ms": 42070
+        }
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": 3,
+        "newlib_peak_kib": 11499,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1213,
+        "scratch_warning_lines": 0,
+        "pressure_logged": true,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 1024,
+        "cdram_pool_peak_kib": 64512,
+        "mapped_pool_peak_kib": 16346,
+        "textures_peak_kib": 42503,
+        "buffers_peak_kib": 34618,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": 1525,
+        "geometry_restores": 202,
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": 1162050,
+        "geometry_backed_slots": 1525
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.7,
+        "latest_wait_input_ms": 0.7,
+        "server_ms": 20.1,
+        "latest_server_ms": 20.1,
+        "client_ms": 10.6,
+        "latest_client_ms": 10.6,
+        "screen_ms": 43.5,
+        "latest_screen_ms": 43.5,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.8,
+        "latest_sound2_ms": 0.8,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 69,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 1,
+      "asset_stall_ms": 39.632,
+      "max_bulk_read_ms": 39.632,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 478,
+        "frame_ms": 118.952,
+        "render_ms": 7.049,
+        "draws": 484,
+        "triangles": 125928,
+        "present_ms": 0.045
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 14.991286314829503,
+      "fps_median": 15.31123932372752,
+      "fps_1pct_low": 9.577596087232745,
+      "frame_ms": 66.70541666666666,
+      "p95_ms": 85.145,
+      "p99_ms": 94.525,
+      "worst_ms": 118.952,
+      "draws": 464.10833333333335,
+      "triangles": 119021.0875,
+      "render_ms": 6.453333333333333,
+      "present_ms": 0.06405,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_reverse47_CITY",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_hub_1 +fps_max 240"
+      },
+      "eboot_sha256": "256d259f0843c06bdf3a3191824e80cefd139f4ffc9619e760e7288e35ec5298",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 7053
+    },
+    "vita3k/CITY/reverse46_CITY/build/bench/runs/reverse46_CITY/result.json": {
+      "environment": "vita3k",
+      "scenario": "CITY",
+      "build": "reverse46_CITY",
+      "start": 360,
+      "end": 600,
+      "frames": 240,
+      "complete": true,
+      "crash": false,
+      "valid": true,
+      "issues": [],
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1257,
+        "uniforms_kib_per_frame": 979.75,
+        "longest_draw": {
+          "frame": 372,
+          "ms": 3.876,
+          "primitive": 4,
+          "count": 1916,
+          "vertex_shader": 1260,
+          "pixel_shader": 1299
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 3678.116666666667,
+        "cache_locked_checks_per_frame": 343.075,
+        "queue_bytes_per_frame": 519930.86666666664,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 58.25,
+        "saved_vs_kib_per_frame": 233.90416666666667,
+        "staging_saved_bytes_per_frame": 1086235.3333333333,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 29.908333333333335,
+        "start": 360,
+        "end": 600
+      },
+      "maps": [
+        "sm_hub_1"
+      ],
+      "map_loads": [
+        {
+          "map": "sm_hub_1",
+          "read_ms": 11273,
+          "camera_ms": 53487,
+          "read_to_camera_ms": 42214
+        }
+      ],
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": 3,
+        "newlib_peak_kib": 11562,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 1257,
+        "scratch_warning_lines": 0,
+        "pressure_logged": true,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 1024,
+        "cdram_pool_peak_kib": 64512,
+        "mapped_pool_peak_kib": 16384,
+        "textures_peak_kib": 42455,
+        "buffers_peak_kib": 34618,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": 1525,
+        "geometry_restores": 202,
+        "geometry_backed_peak_kib": 22647,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "game_phases": {
+        "windows": 1,
+        "invalid_windows": 0,
+        "wait_input_ms": 0.7,
+        "latest_wait_input_ms": 0.7,
+        "server_ms": 25.1,
+        "latest_server_ms": 25.1,
+        "client_ms": 10.7,
+        "latest_client_ms": 10.7,
+        "screen_ms": 46.5,
+        "latest_screen_ms": 46.5,
+        "sound1_ms": 0.0,
+        "latest_sound1_ms": 0.0,
+        "sound_ms": 0.0,
+        "latest_sound_ms": 0.0,
+        "sound2_ms": 0.9,
+        "latest_sound2_ms": 0.9,
+        "tail_ms": 0.0,
+        "latest_tail_ms": 0.0
+      },
+      "over_30fps_budget": 240,
+      "shader_compiles": {
+        "last_reported_frame": 600,
+        "programs_loaded": 73,
+        "compile_attempts_at_last_frame": 0,
+        "failed_keys": [],
+        "logged_attempts": 0,
+        "logged_ms": 0,
+        "max_logged_ms": null,
+        "events": []
+      },
+      "asset_stalls": 1,
+      "asset_stall_ms": 36.499,
+      "max_bulk_read_ms": 36.499,
+      "shader_stall_ms": 0,
+      "gpu_ms": null,
+      "cpu_ms": null,
+      "visible_objects": null,
+      "culled_objects": null,
+      "active_threads": null,
+      "ram_kib": null,
+      "vram_kib": null,
+      "worst_frame": {
+        "frame": 447,
+        "frame_ms": 140.927,
+        "render_ms": 7.766,
+        "draws": 498,
+        "triangles": 131813,
+        "present_ms": 0.068
+      },
+      "mode": "production",
+      "eligible": true,
+      "native_cpu_ms": null,
+      "guest_cpu_ms": null,
+      "emulator_overhead_ms": null,
+      "fps_avg": 13.43257619125123,
+      "fps_median": 13.483311279891769,
+      "fps_1pct_low": 8.579517831097892,
+      "frame_ms": 74.44588333333333,
+      "p95_ms": 94.893,
+      "p99_ms": 101.872,
+      "worst_ms": 140.927,
+      "draws": 481.23333333333335,
+      "triangles": 125934.52916666666,
+      "render_ms": 6.88405,
+      "present_ms": 0.05695416666666667,
+      "config": {
+        "BL_GAMEOS": 0,
+        "BL_GXM": 1,
+        "BL_SKIP_INTRO": 1,
+        "BL_FRAME_STATS": 1,
+        "BL_BENCH": 1,
+        "BL_BENCH_MODE": "production",
+        "BL_GAME_MOD": "Unofficial_Patch_RU",
+        "BL_FONT_CODEPAGE": 1251,
+        "BL_BULK_WORKERS": 1,
+        "BL_ASYNC_IMAGES": 1,
+        "BL_RENDER_STREAMS": 0,
+        "BL_MESH_WORKERS": 0,
+        "BL_RENDER_BATCH": 16,
+        "BL_VITA_USER_MB": 251,
+        "BL_DATA_DIR": "ux0:data/vtmb/test_reverse46_CITY",
+        "BL_DYNAMIC_LIGHTS": 0,
+        "BL_SHADOW_LEVEL": 1,
+        "BL_RING_MB": 3,
+        "BL_VS_REUSE": 1,
+        "BL_CACHE_SLOTS": 64,
+        "BL_DIRECT_UNIFORMS": 1,
+        "BL_CMDLINE": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_hub_1 +fps_max 240"
+      },
+      "eboot_sha256": "32cc078e42ed2bdee0fab4d695b18357824d9fbd51f29f0417f9eff79dfac355",
+      "emulator_exit": null,
+      "emulator_sigsegv_lines": 6342
     }
   },
   "fastest_observed_run": {
@@ -6316,6 +8637,141 @@
       },
       "threshold_pct": 5,
       "regressions": []
+    },
+    {
+      "before": "city35",
+      "after": "traps46_CITY",
+      "change_pct": {
+        "fps_avg": 12.488127575869612,
+        "fps_median": 13.390583006921663,
+        "fps_1pct_low": 78.30390832440493,
+        "frame_ms": -11.101729440244057,
+        "p95_ms": -8.146465107782252,
+        "p99_ms": -20.40418175831413,
+        "worst_ms": -53.288490284005974,
+        "draws": -3.626740705392395,
+        "triangles": -5.681411905166134,
+        "render_ms": -10.779384364161649,
+        "present_ms": -45.19167489305692
+      },
+      "threshold_pct": 5,
+      "regressions": []
+    },
+    {
+      "before": "beach35",
+      "after": "traps46_BEACH",
+      "change_pct": {
+        "fps_avg": 1.0665776292988483,
+        "fps_median": 0.05907809542540221,
+        "fps_1pct_low": 10.28521753528997,
+        "frame_ms": -1.0553218030306066,
+        "p95_ms": 0.014482382607505784,
+        "p99_ms": -4.346443926979104,
+        "worst_ms": -14.802361989619007,
+        "draws": -0.19382142889717846,
+        "triangles": -0.0004352889814818184,
+        "render_ms": -53.892754147114864,
+        "present_ms": 32.53543654514368
+      },
+      "threshold_pct": 5,
+      "regressions": []
+    },
+    {
+      "before": "beach35",
+      "after": "paging47_BEACH",
+      "change_pct": {
+        "fps_avg": -0.8326398946847058,
+        "fps_median": -2.1242057411622217,
+        "fps_1pct_low": 8.672915799864578,
+        "frame_ms": 0.83963099733666,
+        "p95_ms": 1.5530225584406754,
+        "p99_ms": -2.716428111613556,
+        "worst_ms": -13.963897703154228,
+        "draws": -0.25675638698614556,
+        "triangles": -0.18312133820193033,
+        "render_ms": -53.779485703746666,
+        "present_ms": -19.342562462081524
+      },
+      "threshold_pct": 5,
+      "regressions": []
+    },
+    {
+      "before": "city35",
+      "after": "paging47_CITY",
+      "change_pct": {
+        "fps_avg": 10.826798518228165,
+        "fps_median": 10.866475464502589,
+        "fps_1pct_low": 64.26977382944936,
+        "frame_ms": -9.769116010734036,
+        "p95_ms": -5.840107782243342,
+        "p99_ms": -22.162495884096145,
+        "worst_ms": -47.00362754748624,
+        "draws": -3.2640666348531577,
+        "triangles": -5.17276529762849,
+        "render_ms": -10.199478014501151,
+        "present_ms": -45.03948667324779
+      },
+      "threshold_pct": 5,
+      "regressions": []
+    },
+    {
+      "before": "beach35",
+      "after": "recheck47_BEACH",
+      "change_pct": {
+        "fps_avg": -1.7389227450487432,
+        "fps_median": -2.560790232429644,
+        "fps_1pct_low": 8.442601597776989,
+        "frame_ms": 1.769696398235987,
+        "p95_ms": 2.587235057588777,
+        "p99_ms": -2.657617204574525,
+        "worst_ms": -13.707525164435664,
+        "draws": -0.1833322692156747,
+        "triangles": 0.2297987514694233,
+        "render_ms": -52.5286001147399,
+        "present_ms": 36.296949975180624
+      },
+      "threshold_pct": 5,
+      "regressions": []
+    },
+    {
+      "before": "city35",
+      "after": "reverse47_CITY",
+      "change_pct": {
+        "fps_avg": 8.400554677593641,
+        "fps_median": 8.617898934224444,
+        "fps_1pct_low": 71.07853309538328,
+        "frame_ms": -7.749549531899258,
+        "p95_ms": -2.7847552064304115,
+        "p99_ms": -22.188837668752058,
+        "worst_ms": -45.79095118305443,
+        "draws": -3.356904255780657,
+        "triangles": -5.245135767027143,
+        "render_ms": -9.931913923567748,
+        "present_ms": -36.77196446199408
+      },
+      "threshold_pct": 5,
+      "regressions": []
+    },
+    {
+      "before": "city35",
+      "after": "reverse46_CITY",
+      "change_pct": {
+        "fps_avg": -2.8703288496140122,
+        "fps_median": -4.349418689549078,
+        "fps_1pct_low": 53.250493322275275,
+        "frame_ms": 2.9551514131761714,
+        "p95_ms": 8.345131530873218,
+        "p99_ms": -16.140928547909127,
+        "worst_ms": -35.77645922199132,
+        "draws": 0.2091015574161581,
+        "triangles": 0.2587815661729831,
+        "render_ms": -3.9204739739984173,
+        "present_ms": -43.77673576834486
+      },
+      "threshold_pct": 5,
+      "regressions": [
+        "p95_ms"
+      ]
     }
   ],
   "capture_notes": [
@@ -6325,8 +8781,178 @@
     "Memory pools include shared allocations. Device headroom and 30 FPS have not been verified. See CONTINUE_OPTIMIZATION.md for hardware gates."
   ],
   "priorities": [
-    "Repeat CPU45 cache A/B with matched host clocks and warm shaders. Inspect per-window longest draw alongside queue waits.",
+    "Measure GameOS frame pacing, server thread load, memory pressure and paging during repeated transitions with the CPU46 runtime.",
     "Verify the particle emitter in the original pack and validate droplet and mist visibility before adapting density.",
     "Collect device-side GameOS profiles, memory headroom and 30 FPS gate data."
-  ]
+  ],
+  "host_power": {
+    "city40ac": {
+      "samples": 9,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2894
+    },
+    "city41": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2725,
+      "median_mhz": 2800,
+      "max_mhz": 2875
+    },
+    "city42": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2765,
+      "median_mhz": 2800,
+      "max_mhz": 2825
+    },
+    "beach42": {
+      "samples": 14,
+      "ac_throughout_samples": true,
+      "min_mhz": 900,
+      "median_mhz": 2800,
+      "max_mhz": 2871
+    },
+    "rain42full": {
+      "samples": 11,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2700,
+      "max_mhz": 2806
+    },
+    "rain42half": {
+      "samples": 10,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2801,
+      "max_mhz": 2860
+    },
+    "city43": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2836
+    },
+    "city44": {
+      "samples": 7,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2870
+    },
+    "beach44": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2869
+    },
+    "beach43": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2873
+    },
+    "visit45_BEACH_64": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2873
+    },
+    "visit45_BEACH_512": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2869
+    },
+    "visit45_CITY_512": {
+      "samples": 9,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2879
+    },
+    "visit45_CITY_64": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2873
+    },
+    "traps46_CITY": {
+      "samples": 7,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2870
+    },
+    "traps46_BEACH": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2816,
+      "max_mhz": 2978
+    },
+    "paging47_BEACH": {
+      "samples": 13,
+      "ac_throughout_samples": false,
+      "min_mhz": 2400,
+      "median_mhz": 2500,
+      "max_mhz": 2800
+    },
+    "paging47_CITY": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2857
+    },
+    "pack45_packed_full": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2878
+    },
+    "pack45_packed_half": {
+      "samples": 11,
+      "ac_throughout_samples": false,
+      "min_mhz": 2320,
+      "median_mhz": 2600,
+      "max_mhz": 2871
+    },
+    "scale47": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2895
+    },
+    "recheck47_BEACH": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2735,
+      "max_mhz": 2883
+    },
+    "reverse47_CITY": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2893
+    },
+    "reverse46_CITY": {
+      "samples": 9,
+      "ac_throughout_samples": true,
+      "min_mhz": 2800,
+      "median_mhz": 2800,
+      "max_mhz": 2848
+    }
+  }
 }

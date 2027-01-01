@@ -1,5 +1,6 @@
 [
   {
+    "workload_flags": [],
     "scene": "CITY",
     "before": "CITY_trig01_control",
     "after": "CITY_trig01_paired",
@@ -98,9 +99,11 @@
       "mean_max_channel_delta": 0.81,
       "mean_contrast_delta": 0.52
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "unavailable"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "BEACH_trig01_control",
     "after": "BEACH_trig01_paired",
@@ -198,9 +201,11 @@
       "mean_max_channel_delta": 0.27,
       "mean_contrast_delta": 0.18
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "unavailable"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "BEACH_trig01_control",
     "after": "beach40",
@@ -298,9 +303,11 @@
       "mean_max_channel_delta": 0.14,
       "mean_contrast_delta": 0.07
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "unavailable"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "beach40",
     "after": "beach41",
@@ -396,9 +403,11 @@
       "mean_max_channel_delta": 0.22,
       "mean_contrast_delta": 0.13
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "unavailable"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "beach41",
     "after": "beach42",
@@ -498,9 +507,11 @@
       "mean_max_channel_delta": 0.8,
       "mean_contrast_delta": 0.5
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "unavailable"
   },
   {
+    "workload_flags": [],
     "scene": "CITY",
     "before": "CITY_trig01_control",
     "after": "city40ac",
@@ -601,9 +612,11 @@
       "mean_max_channel_delta": 1.04,
       "mean_contrast_delta": 0.57
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "unavailable"
   },
   {
+    "workload_flags": [],
     "scene": "CITY",
     "before": "city40ac",
     "after": "city41",
@@ -699,9 +712,11 @@
       "mean_max_channel_delta": 0.89,
       "mean_contrast_delta": 0.54
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [],
     "scene": "CITY",
     "before": "city41",
     "after": "city42",
@@ -797,9 +812,11 @@
       "mean_max_channel_delta": 2.87,
       "mean_contrast_delta": 1.08
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [],
     "scene": "CITY",
     "before": "city42",
     "after": "city43",
@@ -895,9 +912,11 @@
       "mean_max_channel_delta": 2.41,
       "mean_contrast_delta": 0.76
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [],
     "scene": "CITY",
     "before": "city43",
     "after": "city44",
@@ -993,9 +1012,11 @@
       "mean_max_channel_delta": 0.99,
       "mean_contrast_delta": 0.78
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "beach42",
     "after": "beach43",
@@ -1091,9 +1112,11 @@
       "mean_max_channel_delta": 0.27,
       "mean_contrast_delta": 0.13
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "beach43",
     "after": "beach44",
@@ -1191,9 +1214,11 @@
       "mean_max_channel_delta": 0.44,
       "mean_contrast_delta": 0.28
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [],
     "scene": "BEACH",
     "before": "visit45_BEACH_64",
     "after": "visit45_BEACH_512",
@@ -1292,9 +1317,14 @@
       "mean_max_channel_delta": 0.47,
       "mean_contrast_delta": 0.29
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
   },
   {
+    "workload_flags": [
+      "draws",
+      "triangles"
+    ],
     "scene": "CITY",
     "before": "visit45_CITY_64",
     "after": "visit45_CITY_512",
@@ -1390,6 +1420,611 @@
       "mean_max_channel_delta": 0.22,
       "mean_contrast_delta": 0.17
     },
-    "reference_flags": []
+    "reference_flags": [],
+    "host_power": "AC sampled"
+  },
+  {
+    "workload_flags": [],
+    "scene": "CITY",
+    "before": "visit45_CITY_64",
+    "after": "traps46_CITY",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 4.388646886866132,
+      "fps_median": 7.889766705992551,
+      "fps_1pct_low": 0.3563609260725853,
+      "frame_ms": -4.204141942391937,
+      "p95_ms": -4.9313417314646335,
+      "p99_ms": -0.6952860223888302,
+      "worst_ms": -3.621934707386798,
+      "draws": 2.740676335651915,
+      "triangles": 4.714339088222164,
+      "render_ms": 2.528072429976813,
+      "present_ms": 3.656164916374971
+    },
+    "metrics": {
+      "fps_avg": [
+        14.902557763245301,
+        15.556578400585394
+      ],
+      "frame_ms": [
+        67.102575,
+        64.2814875
+      ],
+      "fps_1pct_low": [
+        9.946652785560113,
+        9.98209876953996
+      ],
+      "p95_ms": [
+        84.622,
+        80.449
+      ],
+      "p99_ms": [
+        97.37,
+        96.693
+      ],
+      "draws": [
+        450.46666666666664,
+        462.8125
+      ],
+      "triangles": [
+        113139.3125,
+        118473.08333333333
+      ],
+      "render_ms": [
+        6.2349875,
+        6.3926125
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        497506.13333333336,
+        479835.4666666667
+      ],
+      "staging_saved_bytes_per_frame": [
+        994453.7333333333,
+        1029670.6
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        889.0,
+        924.0
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        3284.9625,
+        3195.0333333333333
+      ],
+      "cache_locked_checks_per_frame": [
+        334.01666666666665,
+        337.42083333333335
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 1.51,
+      "mean_contrast_delta": 1.08
+    },
+    "reference_flags": [],
+    "host_power": "AC sampled"
+  },
+  {
+    "workload_flags": [],
+    "scene": "BEACH",
+    "before": "visit45_BEACH_64",
+    "after": "traps46_BEACH",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 0.08931336387332234,
+      "fps_median": -0.23387595170862863,
+      "fps_1pct_low": 2.3499054794331453,
+      "frame_ms": -0.08923366628427187,
+      "p95_ms": -0.5169009668590241,
+      "p99_ms": -1.6618733250539197,
+      "worst_ms": -2.725593224405576,
+      "draws": 0.024680637126062166,
+      "triangles": 0.06290185919768376,
+      "render_ms": 0.3290286360065675,
+      "present_ms": 50.20627578447308
+    },
+    "metrics": {
+      "fps_avg": [
+        9.365086543740281,
+        9.373450817562144
+      ],
+      "frame_ms": [
+        106.77957916666666,
+        106.68429583333334
+      ],
+      "fps_1pct_low": [
+        8.089087820530105,
+        8.279173738460901
+      ],
+      "p95_ms": [
+        118.011,
+        117.401
+      ],
+      "p99_ms": [
+        122.392,
+        120.358
+      ],
+      "draws": [
+        911.6458333333334,
+        911.8708333333333
+      ],
+      "triangles": [
+        184626.23333333334,
+        184742.36666666667
+      ],
+      "render_ms": [
+        11.4516375,
+        11.489316666666667
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1277691.2,
+        1291961.9333333333
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882582.0,
+        1882568.4
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        2811.891666666667,
+        2780.0208333333335
+      ],
+      "cache_locked_checks_per_frame": [
+        295.35833333333335,
+        323.8041666666667
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.13,
+      "mean_contrast_delta": 0.07
+    },
+    "reference_flags": [],
+    "host_power": "AC sampled"
+  },
+  {
+    "workload_flags": [],
+    "scene": "CITY",
+    "before": "traps46_CITY",
+    "after": "paging47_CITY",
+    "regressions": [
+      "fps_1pct_low"
+    ],
+    "change_pct": {
+      "fps_avg": -1.4768928005499227,
+      "fps_median": -2.2260292481828037,
+      "fps_1pct_low": -7.870906828033153,
+      "frame_ms": 1.4990318946804138,
+      "p95_ms": 2.510907531479556,
+      "p99_ms": -2.2090533957990655,
+      "worst_ms": 13.454634146341471,
+      "draws": 0.3763223047490438,
+      "triangles": 0.5392856464583762,
+      "render_ms": 0.6499690071938513,
+      "present_ms": 0.2776735459662172
+    },
+    "metrics": {
+      "fps_avg": [
+        15.556578400585394,
+        15.326824414175244
+      ],
+      "frame_ms": [
+        64.2814875,
+        65.2450875
+      ],
+      "fps_1pct_low": [
+        9.98209876953996,
+        9.196417075907226
+      ],
+      "p95_ms": [
+        80.449,
+        82.469
+      ],
+      "p99_ms": [
+        96.693,
+        94.557
+      ],
+      "draws": [
+        462.8125,
+        464.5541666666667
+      ],
+      "triangles": [
+        118473.08333333333,
+        119111.99166666667
+      ],
+      "render_ms": [
+        6.3926125,
+        6.4341625
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        479835.4666666667,
+        481563.26666666666
+      ],
+      "staging_saved_bytes_per_frame": [
+        1029670.6,
+        1033710.6
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        924.0,
+        928.0
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        3195.0333333333333,
+        3231.704166666667
+      ],
+      "cache_locked_checks_per_frame": [
+        337.42083333333335,
+        348.65
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.6,
+      "mean_contrast_delta": 0.38
+    },
+    "reference_flags": [],
+    "host_power": "AC sampled"
+  },
+  {
+    "workload_flags": [],
+    "scene": "BEACH",
+    "before": "traps46_BEACH",
+    "after": "paging47_BEACH",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": -1.8791746673659793,
+      "fps_median": -2.1819947556437014,
+      "fps_1pct_low": -1.4619382102678213,
+      "frame_ms": 1.9151639430217582,
+      "p95_ms": 1.5383173908229075,
+      "p99_ms": 1.7040828195882263,
+      "worst_ms": 0.9841402954887224,
+      "draws": -0.06305717640929798,
+      "triangles": -0.1826868444361529,
+      "render_ms": 0.2456629999753268,
+      "present_ms": -39.14273824386184
+    },
+    "metrics": {
+      "fps_avg": [
+        9.373450817562144,
+        9.197307304340507
+      ],
+      "frame_ms": [
+        106.68429583333334,
+        108.72747500000001
+      ],
+      "fps_1pct_low": [
+        8.279173738460901,
+        8.158137334083882
+      ],
+      "p95_ms": [
+        117.401,
+        119.207
+      ],
+      "p99_ms": [
+        120.358,
+        122.409
+      ],
+      "draws": [
+        911.8708333333333,
+        911.2958333333333
+      ],
+      "triangles": [
+        184742.36666666667,
+        184404.86666666667
+      ],
+      "render_ms": [
+        11.489316666666667,
+        11.517541666666666
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1291961.9333333333,
+        1253704.9333333333
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882568.4,
+        1882537.6
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.25
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        2780.0208333333335,
+        2719.9333333333334
+      ],
+      "cache_locked_checks_per_frame": [
+        323.8041666666667,
+        285.12083333333334
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.51,
+      "mean_contrast_delta": 0.29
+    },
+    "reference_flags": [],
+    "host_power": "battery observed"
+  },
+  {
+    "workload_flags": [],
+    "scene": "BEACH",
+    "before": "traps46_BEACH",
+    "after": "recheck47_BEACH",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": -2.7758933172129963,
+      "fps_median": -2.6183214733964455,
+      "fps_1pct_low": -1.670773271969439,
+      "frame_ms": 2.8551492134249346,
+      "p95_ms": 2.57238013304828,
+      "p99_ms": 1.7655660612506008,
+      "worst_ms": 1.2850553733073422,
+      "draws": 0.010509529401558915,
+      "triangles": 0.23023504263866013,
+      "render_ms": 2.9586543441080693,
+      "present_ms": 2.8381190178942806
+    },
+    "metrics": {
+      "fps_avg": [
+        9.373450817562144,
+        9.11325382272519
+      ],
+      "frame_ms": [
+        106.68429583333334,
+        109.73029166666667
+      ],
+      "fps_1pct_low": [
+        8.279173738460901,
+        8.140847516498784
+      ],
+      "p95_ms": [
+        117.401,
+        120.421
+      ],
+      "p99_ms": [
+        120.358,
+        122.483
+      ],
+      "draws": [
+        911.8708333333333,
+        911.9666666666667
+      ],
+      "triangles": [
+        184742.36666666667,
+        185167.70833333334
+      ],
+      "render_ms": [
+        11.489316666666667,
+        11.829245833333333
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1291961.9333333333,
+        1304090.6666666667
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882568.4,
+        1882551.2
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        2780.0208333333335,
+        2777.2708333333335
+      ],
+      "cache_locked_checks_per_frame": [
+        323.8041666666667,
+        290.0833333333333
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.43,
+      "mean_contrast_delta": 0.25
+    },
+    "reference_flags": [],
+    "host_power": "AC sampled"
+  },
+  {
+    "workload_flags": [
+      "triangles"
+    ],
+    "scene": "CITY",
+    "before": "reverse46_CITY",
+    "after": "reverse47_CITY",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 11.603955201039383,
+      "fps_median": 13.556966874760334,
+      "fps_1pct_low": 11.633267460755814,
+      "frame_ms": -10.397440825584036,
+      "p95_ms": -10.272622848892965,
+      "p99_ms": -7.211991518768645,
+      "worst_ms": -15.593179447515382,
+      "draws": -3.5585647987809055,
+      "triangles": -5.489710973165385,
+      "render_ms": -6.256733560428341,
+      "present_ms": 12.458848489282314
+    },
+    "metrics": {
+      "fps_avg": [
+        13.43257619125123,
+        14.991286314829503
+      ],
+      "frame_ms": [
+        74.44588333333333,
+        66.70541666666666
+      ],
+      "fps_1pct_low": [
+        8.579517831097892,
+        9.577596087232745
+      ],
+      "p95_ms": [
+        94.893,
+        85.145
+      ],
+      "p99_ms": [
+        101.872,
+        94.525
+      ],
+      "draws": [
+        481.23333333333335,
+        464.10833333333335
+      ],
+      "triangles": [
+        125934.52916666666,
+        119021.0875
+      ],
+      "render_ms": [
+        6.88405,
+        6.453333333333333
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        519930.86666666664,
+        483820.26666666666
+      ],
+      "staging_saved_bytes_per_frame": [
+        1086235.3333333333,
+        1040900.2
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        979.75,
+        934.75
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        3678.116666666667,
+        3249.15
+      ],
+      "cache_locked_checks_per_frame": [
+        343.075,
+        338.8333333333333
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 1.22,
+      "mean_contrast_delta": 0.83
+    },
+    "reference_flags": [],
+    "host_power": "AC sampled"
   }
 ]
