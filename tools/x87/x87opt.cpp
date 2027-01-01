@@ -548,6 +548,15 @@ int main(int argc, char **argv) {
     I32 = Type::getInt32Ty(C); F64 = Type::getDoubleTy(C); F32 = Type::getFloatTy(C); I8 = Type::getInt8Ty(C);
     Cpu = StructType::getTypeByName(C, "_cpu"); if (!Cpu) { errs() << "no %_cpu\n"; return 1; }
     auto on = [](const char *n) { return !getenv(n); };
+    if (auto *opt = getenv("X87_COLD_TRAPS"); opt && StringRef(opt) == "1") {
+        auto *trap = M->getFunction("bl_simd_trap");
+        if (trap && trap->isDeclaration() && !trap->isVarArg() && trap->arg_size() == 2 &&
+            trap->getReturnType()->isVoidTy() && trap->getArg(0)->getType()->isPointerTy() &&
+            trap->getArg(1)->getType() == I32) {
+            trap->addFnAttr(Attribute::NoReturn);
+            trap->addFnAttr(Attribute::Cold);
+        }
+    }
     if (on("X87_NOCALL")) calls(*M);
     if (on("X87_NOMERGE")) merge(*M);
     long lo = 0, hi = 1L << 40; if (auto *r = getenv("X87_RANGE")) sscanf(r, "%ld-%ld", &lo, &hi);
