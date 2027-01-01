@@ -52,3 +52,4 @@ bl_heap_dl.c
 bl_cache.c
 bl_occlude.c
 ../third_party/opensk/occ_neon.c
+bl_pose.c

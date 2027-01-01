@@ -72,6 +72,7 @@ else
         echo '.section .rodata.pad,"a",%progbits; .space 16384' | arm-vita-eabi-as -o "$OUT/pad.o" -
         PAD="$OUT/pad.o"; link_vita; echo "link: room added, gap now $(gap)"
     fi
+    python3 -I "$HERE/tools/hook_entries.py" "$OUT/vtmb.elf" arm-vita-eabi-nm
     arm-vita-eabi-size "$OUT/vtmb.elf"
     vita-elf-create "$OUT/vtmb.elf" "$OUT/vtmb.velf" > "$OUT/elf-create.log"
     vita-make-fself -c -at 0x0E "$OUT/vtmb.velf" "$OUT/eboot.bin"
