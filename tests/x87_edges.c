@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include "llasm_cpu.h"
 
+void bl_x87_fnsave(_cpu *, uint32_t);
+void bl_x87_frstor(_cpu *, uint32_t);
 void bl_x87_frndint(_cpu *);
 void bl_x87_fxam(_cpu *);
 void bl_x87_ftst(_cpu *);
@@ -13,6 +15,37 @@ void bl_x87_fstp80(_cpu *, uint32_t);
 void bl_x87_fld80(_cpu *, uint32_t);
 int nat_x_fist(float);
 int32_t nat_ftol(double);
+
+static void restore(void)
+{
+    static uint32_t env[27];
+    for (unsigned top = 0; top < 8; ++top) {
+        _cpu c = {._st_top = top, ._st_cw = 0x37f, ._st_sw_cond = 0x4100};
+        double expected[8];
+        for (unsigned i = 0; i < 8; ++i)
+            expected[i] = c._st[(top + i) & 7] = 0.125 + top * 8 + i;
+        bl_x87_fnsave(&c, PTR2REG(env));
+        assert(c._st_top == 0 && c._st_sw_cond == 0);
+#if defined(__x86_64__)
+        uint32_t original[27];
+        __asm__ volatile ("fnsave %0\n\tfrstor %2\n\t"
+                          "fstpl 0(%3)\n\tfstpl 8(%3)\n\tfstpl 16(%3)\n\tfstpl 24(%3)\n\t"
+                          "fstpl 32(%3)\n\tfstpl 40(%3)\n\tfstpl 48(%3)\n\tfstpl 56(%3)\n\t"
+                          "frstor %0"
+                          : "=&m"(original), "=m"(expected)
+                          : "m"(env), "r"(expected) : "memory");
+#endif
+        for (unsigned start = 0; start < 8; ++start) {
+            c._st_top = start;
+            bl_x87_frstor(&c, PTR2REG(env));
+            assert(c._st_top == top && c._st_sw_cond == 0x4100 && c._st_cw == 0x37f);
+            for (unsigned i = 0; i < 8; ++i) {
+                assert(expected[i] == 0.125 + top * 8 + i);
+                assert(c._st[(top + i) & 7] == expected[i]);
+            }
+        }
+    }
+}
 
 static void rounding(void)
 {
@@ -39,6 +72,7 @@ static void rounding(void)
 
 int main(void)
 {
+    restore();
     rounding();
     static const struct { double v; unsigned fxam, ftst; } cases[] = {
         {0., 0x4000, 0x4000}, {-0., 0x4200, 0x4000},

@@ -284,8 +284,8 @@ void bl_x87_fnsave(_cpu *cpu, uint32_t addr)
 
 void bl_x87_frstor(_cpu *cpu, uint32_t addr)
 {
-    for (int i = 7; i >= 0; i--) bl_x87_fld80(cpu, addr + 28 + 10 * (uint32_t)i);
     bl_x87_fldenv(cpu, addr);
+    for (int i = 7; i >= 0; i--) bl_x87_fld80(cpu, addr + 28 + 10 * (uint32_t)i);
 }
 
 // MMX, for code that uses it without checking cpuid (the engine's sound mixer). Each
