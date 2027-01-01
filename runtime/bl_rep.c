@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "bl_bulk.h"
+#include "bl_memstat.h"
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
@@ -17,6 +18,7 @@ void CCALL x86_rep_movsd(CPU)
 {
     uint32_t n = ecx, src = esi, dst = edi;
     if (!n) return;
+    BL_MEM(MEM_MOVS, n * 4);
     uint32_t gap = src > dst ? src - dst : dst - src;
     if ((eflags & DF) || n > gap / 4 || n > (UINT32_MAX - (src > dst ? src : dst)) / 4) {
         bl_scalar_movsd(cpu);
@@ -55,6 +57,7 @@ void CCALL x86_rep_stosd(CPU)
 {
     uint32_t n = ecx, dst = edi, v = eax;
     if (!n) return;
+    BL_MEM(MEM_STOS, n * 4);
     if ((eflags & DF) || n > (UINT32_MAX - dst) / 4) {
         bl_scalar_stosd(cpu);
         return;

@@ -8,6 +8,7 @@ bl_gdi.c
 bl_kernel32.c
 bl_kernel32w.c
 bl_loader.c
+bl_memstat.c
 bl_misc.c
 bl_msvcrt.c
 bl_registry.c

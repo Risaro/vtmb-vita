@@ -12,6 +12,7 @@
 #include "bl_bulk.h"
 #include <unistd.h>
 
+#include "bl_memstat.h"
 #include "bl_prof.h"
 #include "bl_arch_bench.h"
 #ifdef BL_TREE
@@ -973,6 +974,7 @@ void d3d_render_present(struct d3d_state *s)
     if (nbuf) flush_buffers();
     if (pending_level) flush_levels();
     bl_prof_frame();
+    bl_mem_frame();
     if (!d3d_render_threaded) {
         be_present(s);
         return;

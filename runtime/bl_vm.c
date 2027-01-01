@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bl_bulk.h"
+#include "bl_memstat.h"
 
 #include "llasm_cpu.h"
 #include "plat.h"
@@ -253,6 +254,14 @@ void bl_heap_arenas_log(void)
     pthread_mutex_unlock(&heap_lock);
 }
 
+// Every chunk of every arena, for BL_MEM_STATS.
+void bl_heap_walk(void (*fn)(void *, size_t, int))
+{
+    pthread_mutex_lock(&heap_lock);
+    for (int i = 0; i < narenas; i++) bl_mspace_walk(arenas[i].ms, fn);
+    pthread_mutex_unlock(&heap_lock);
+}
+
 int bl_heap_arena(int i, uint32_t *base, uint32_t *size)
 {
     if (i < 0 || i >= narenas) return -1;
@@ -476,6 +485,7 @@ static uint32_t bl_guest_realloc_unlocked(uint32_t addr, uint32_t size)
 
 uint32_t bl_guest_malloc(uint32_t size)
 {
+    BL_MEM(MEM_MALLOC, size);
     pthread_mutex_lock(&heap_lock);
     uint32_t g = bl_guest_malloc_unlocked(size, 0);
     pthread_mutex_unlock(&heap_lock);
@@ -484,6 +494,7 @@ uint32_t bl_guest_malloc(uint32_t size)
 
 uint32_t bl_guest_realloc(uint32_t addr, uint32_t size)
 {
+    BL_MEM(MEM_REALLOC, size);
     pthread_mutex_lock(&heap_lock);
     uint32_t g = bl_guest_realloc_unlocked(addr, size);
     pthread_mutex_unlock(&heap_lock);
@@ -492,6 +503,7 @@ uint32_t bl_guest_realloc(uint32_t addr, uint32_t size)
 
 void bl_guest_free(uint32_t addr)
 {
+    BL_MEM(MEM_FREE, 0);
     pthread_mutex_lock(&heap_lock);
     bl_guest_free_unlocked(addr);
     pthread_mutex_unlock(&heap_lock);

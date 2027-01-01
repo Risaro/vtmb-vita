@@ -35,3 +35,15 @@ size_t bl_mspace_largest(mspace space)
     }
     return largest >= MIN_CHUNK_SIZE ? largest - CHUNK_OVERHEAD : 0;
 }
+
+void bl_mspace_walk(mspace space, void (*fn)(void *, size_t, int))
+{
+    mstate arena = (mstate)space;
+    for (msegmentptr seg = &arena->seg; seg; seg = seg->next) {
+        mchunkptr chunk = align_as_chunk(seg->base);
+        while (segment_holds(seg, chunk) && chunk != arena->top && chunk->head != FENCEPOST_HEAD) {
+            fn(chunk2mem(chunk), chunksize(chunk), is_inuse(chunk));
+            chunk = next_chunk(chunk);
+        }
+    }
+}
