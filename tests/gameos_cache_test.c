@@ -43,6 +43,7 @@ void bl_guest_free(uint32_t a)
 int main(int argc, char **argv)
 {
     _cpu state = {0}, *cpu = &state;
+    if (argc < 2) bl_cache_main_cpu(cpu);
     esp = bl_h2g(stack);
     stack[1] = bl_h2g(&handle);
     stack[2] = 128;

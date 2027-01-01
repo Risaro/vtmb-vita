@@ -1,5 +1,5 @@
 // Run from the repo after building the runtime:
-// cc -O2 -ffunction-sections -Wl,--gc-sections -Ibuild/runtime-vita-gameos -Iruntime -Iruntime/plat -Iruntime/d3d9 tests/gameos_d3d_stats_test.c runtime/d3d9/d3d9_device.c runtime/d3d9/d3d9_resources.c -o build/d3d_stats_test && build/d3d_stats_test
+// cc -no-pie -O2 -ffunction-sections -Wl,--gc-sections -Ibuild/runtime-vita-gameos -Iruntime -Iruntime/plat -Iruntime/d3d9 tests/gameos_d3d_stats_test.c runtime/d3d9/d3d9_device.c runtime/d3d9/d3d9_resources.c -o build/d3d_stats_test && build/d3d_stats_test
 #include <assert.h>
 #include <stdarg.h>
 #include <string.h>
@@ -56,5 +56,19 @@ int main(void)
     assert(!counts.SetFVF && !counts.SetVertexDeclaration && !counts.IndexBuffer_Unlock);
     present(60);
     assert(logs == 2 && strstr(line, "[d3d] frame=120 window=60 ") && strstr(line, " SetFVF=0 "));
+    static uint8_t input[65];
+    uint32_t src = bl_h2g(input + 1);
+    assert((uintptr_t)(input + 1) == src);
+    const uint32_t words[4] = {0x80000000u, 0x7fc04000u, 0, 0xffffffffu};
+    memcpy(input+1, words, 16);
+    for (unsigned i = 0; i < 16; ++i) {
+        input[i+1] ^= 1;
+        for (int repeat = 0; repeat < 2; ++repeat)
+            assert(!bl_IDirect3DDevice9_SetVertexShaderConstantF_c(0,255,src,1));
+        assert(!memcmp(st.vs_f[255],input+1,16) && touches == i+6);
+    }
+    assert(bl_IDirect3DDevice9_SetVertexShaderConstantF_c(0,255,src,2) == D3DERR_INVALIDCALL);
+    assert(!bl_IDirect3DDevice9_SetPixelShaderConstantF_c(0,11,src,4));
+    assert(!memcmp(st.ps_f[11],input+1,64));
     return 0;
 }

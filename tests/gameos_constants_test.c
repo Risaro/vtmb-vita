@@ -62,6 +62,16 @@ static void translated(void)
     char *cg = d3d_glsl_to_cg(glsl, 1);
     d3d_cg_pack(cg, 1, &map);
     assert(map.count == 1 && map.source[0] == 0);
+    assert(strstr(glsl, "discard;") && strstr(glsl, "mix(bl_fogc"));
+    variant.omit_alpha_fog = 1;
+    char *simple = d3d_ff_ps_glsl(&key, &variant, err, sizeof err);
+    assert(simple && !strstr(simple, "discard;") && !strstr(simple, "mix(bl_fogc"));
+    assert(strstr(simple, "gl_FragColor = clamp(oc0"));
+    char *translated = d3d_glsl_to_cg(simple, 1);
+    assert(translated && !strstr(translated, "discard;"));
+    free(translated);
+    free(simple);
+    variant.omit_alpha_fog = 0;
     free(cg);
     free(glsl);
     // vs_1_1: add oPos, c90, c2

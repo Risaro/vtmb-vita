@@ -101,6 +101,9 @@ int bl_main(const char *cmdline_in)
     }
     if (getenv("BL_START_DELAY")) sleep((unsigned)atoi(getenv("BL_START_DELAY")));
     void *cpu = bl_cpu_new(1u << 20);
+#ifdef BL_GAMEOS
+    bl_cache_main_cpu(cpu);
+#endif
     bl_win32_init(plat_game_dir(), cmdline);
     bl_loader_init();
 

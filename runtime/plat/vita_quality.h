@@ -16,6 +16,8 @@ static inline void vita_quality(void)
     setenv("BL_SHADOW_LEVEL", fast ? "0" : high ? "3" : "1", 0);
     setenv("BL_FACE_DIST", fast ? "200" : high ? "450" : "300", 0);
     if (fast) {
+        setenv("BL_RING_MB", "3", 0);
+        setenv("BL_VS_REUSE", "1", 0);
         setenv("BL_GEOMETRY_DETAIL", "2", 0);
         setenv("BL_PARTICLE_SCALE", "0.5", 0);
     }

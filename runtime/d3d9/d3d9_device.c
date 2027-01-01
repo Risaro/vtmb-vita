@@ -651,7 +651,16 @@ static uint32_t consts(void *bank, uint32_t nregs, uint32_t regsize, uint32_t st
     char *b = (char *)bank + start * regsize;
     uint32_t bytes = count * regsize;
     if (set) {
-        if (bytes && memcmp(b, bl_g2h(data), bytes)) {
+        if (bytes == 16) {
+            uint32_t old[4], value[4];
+            memcpy(old, b, 16);
+            memcpy(value, bl_g2h(data), 16);
+            if ((old[0] ^ value[0]) | (old[1] ^ value[1]) |
+                (old[2] ^ value[2]) | (old[3] ^ value[3])) {
+                memcpy(b, value, 16);
+                d3d_touch(b, 16);
+            }
+        } else if (bytes && memcmp(b, bl_g2h(data), bytes)) {
             memcpy(b, bl_g2h(data), bytes);
             d3d_touch(b, bytes);
         }

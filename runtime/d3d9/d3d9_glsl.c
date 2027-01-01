@@ -753,8 +753,12 @@ static void ps_samplers(struct gen *g, struct out *o, uint32_t mask)
         if (mask & (1u << i)) put(o, "uniform %s s%u;\n", tex_kind(g, i) == D3D_TEX_CUBE ? "samplerCube" : "sampler2D", i);
 }
 
-static void ps_tail(struct out *o)
+static void ps_tail(struct out *o, const struct d3d_shader_variant *v)
 {
+    if (v && v->omit_alpha_fog) {
+        line(o, "gl_FragColor = clamp(oc0, 0.0, 1.0);");
+        return;
+    }
     line(o, "if (!bl_cmp(bl_alpha.y, oc0.w, bl_alpha.x)) discard;");
     line(o, "if (bl_fog.w > 0.5) {");
     line(o, "    float z = v_fog.y, f = v_fog.x;");
@@ -801,7 +805,7 @@ char *d3d_shader_glsl(const uint32_t *code, const struct d3d_shader_variant *v, 
         line(o, "vec3 _m = vec3(0.0); int aL = 0;");
         if (gen_body(&g)) goto failed;
         if (g.ps.major == 1) line(o, "oc0 = r0;");
-        ps_tail(o);
+        ps_tail(o, v);
         put(o, "}\n");
     }
     return o->s;
@@ -913,7 +917,7 @@ char *d3d_ff_ps_glsl(const struct d3d_ff_ps *k, const struct d3d_shader_variant 
     }
     if (k->specular) line(o, "cur.xyz = clamp(cur.xyz + v_d1.xyz, 0.0, 1.0);");
     line(o, "vec4 oc0 = cur;");
-    ps_tail(o);
+    ps_tail(o, v);
     put(o, "}\n");
     return o->s;
 }

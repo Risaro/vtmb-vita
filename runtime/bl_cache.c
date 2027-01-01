@@ -49,9 +49,17 @@ static uint32_t frame_now(void)
 // Cache_Check can visit the same animation many times in a frame. Only
 // remember which handles we already moved to the LRU head this frame.
 // Always read the current guest pointer, never dereference a saved entry.
-static _Thread_local struct visit { uint32_t user, data, frame; } recent[64];
+struct visit { uint32_t user, data, frame; };
+struct visits { struct visit recent[64]; unsigned hits, checks; };
+static _Thread_local struct visits worker_visits;
+static struct visits game_visits;
+static void *game_cpu;
 static int skip_repeats, stats;
-static _Thread_local unsigned hits, checks;
+
+void bl_cache_main_cpu(void *cpu)
+{
+    game_cpu = cpu;
+}
 #endif
 
 struct ent {
@@ -210,15 +218,17 @@ void bl_engine_CacheCheck(_cpu *cpu)
     uint32_t data = __atomic_load_n(g32(user), __ATOMIC_ACQUIRE);
     if (data) {
 #ifdef BL_GAMEOS
-        struct visit *v = &recent[((user >> 4) ^ (user >> 10)) & 63];
+        struct visit *v = NULL;
         if (skip_repeats) {
-            if (stats && ++checks == 100000) {
-                plat_log("[cache] skipped %u repeated LRU updates in %u checks", hits, checks - 1);
-                hits = 0;
-                checks = 1;
+            struct visits *table = cpu == game_cpu ? &game_visits : &worker_visits;
+            v = &table->recent[((user >> 4) ^ (user >> 10)) & 63];
+            if (stats && ++table->checks == 100000) {
+                plat_log("[cache] skipped %u repeated LRU updates in %u checks", table->hits, table->checks - 1);
+                table->hits = 0;
+                table->checks = 1;
             }
             if (v->data == data && v->user == user && v->frame == frame_now()) {
-                if (stats) hits++;
+                if (stats) table->hits++;
                 eax = data;
                 return;
             }
@@ -233,7 +243,7 @@ void bl_engine_CacheCheck(_cpu *cpu)
             e->last = frame_now();
             if (head.next != e) unlink_ent(e), push_front(e);
 #ifdef BL_GAMEOS
-            if (skip_repeats) *v = (struct visit){user, data, e->last};
+            if (v) *v = (struct visit){user, data, e->last};
 #endif
         }
         pthread_mutex_unlock(&lock);

@@ -35,6 +35,7 @@ struct d3d_shader_info {
 
 // What the generated code depends on beyond the bytecode.
 struct d3d_shader_variant {
+    uint8_t omit_alpha_fog;
     uint8_t input_kind[D3D_SHADER_MAX_INPUTS];   // vertex: enum d3d_input_kind per v<n>
     uint8_t tex_kind[D3D_SHADER_MAX_SAMPLERS];   // pixel: enum d3d_tex_kind per sampler (0 = 2D)
     uint8_t projected[D3D_SHADER_MAX_SAMPLERS];  // ps_1_x: divide texcoords by component 3 or 4 (0 = no)

@@ -1,7 +1,7 @@
 // The D3D9 renderer on sceGxm (BL_GXM=1; docs/GXM_PLAN.md). Runs on the render thread (d3d9_render_mt.c).
 //
 // Memory: one CDRAM pool for textures, static buffers and render targets, freed blocks reused once the GPU is past
-// the frames that saw them; a ring of three segments for what a frame writes (uniforms, copied vertices). Shaders:
+// the frames that saw them; a ring of fenced segments for what a frame writes (uniforms, copied vertices). Shaders:
 // d3d9_glsl.c -> d3d9_cg.c -> vitashark, the result kept on the card by its text's hash.
 //
 // Clip space and rows are the GL renderer's: y negated in the shader, row 0 the top, z in -w..w.
@@ -201,7 +201,8 @@ static uint64_t overflow_us, fence_us;
 static unsigned fence_waits;
 static struct bl_vertex_snapshot last_vertex;
 static unsigned saved_uniforms, saved_draws;
-static int reuse_constants;
+static int reuse_constants, specialize;
+static unsigned specialized_draws, eligible_draws;
 static struct bl_resolution internal;
 static float scene_sx = 1, scene_sy = 1;
 static unsigned physical_w, physical_h;
@@ -1167,6 +1168,7 @@ void gxm_render_init(uint32_t window)
     if (!sp.bufferMem) bl_fatal("no memory for GXM shader patcher");
     GXM(sceGxmShaderPatcherCreate(&sp, &patcher));
     if (!patcher) bl_fatal("no GXM shader patcher");
+    specialize = getenv("BL_GXM_SPECIALIZE") && atoi(getenv("BL_GXM_SPECIALIZE"));
     reuse_constants = getenv("BL_VS_REUSE") && atoi(getenv("BL_VS_REUSE"));
     const char *layout = getenv("BL_RING_MB");
     if (layout && !strcmp(layout, "3")) SEG = 3u << 20, segments = 2;
@@ -1319,7 +1321,7 @@ static int attribute_format(uint8_t type, uint8_t *fmt, uint8_t *n)
     return 1;
 }
 
-struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra; uint16_t pad[3]; const struct shader *v, *p; int nvc, npc; struct program *next; struct cg_registers vertex, pixel; };
+struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra, omit_alpha_fog; uint16_t pad[2]; const struct shader *v, *p; int nvc, npc; struct program *next; struct cg_registers vertex, pixel; };
 #define KEY offsetof(struct program, v)
 static struct program *programs[1024];
 
@@ -1367,6 +1369,10 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     }
     struct program k;
     memset(&k, 0, KEY);
+    if (!s->rs[28] && (!s->rs[15] || s->rs[25] == 8)) {
+        k.omit_alpha_fog = specialize != 0;
+        if (bench) eligible_draws++;
+    }
     k.vs = vcode ? s->vs->serial : (1ull << 63) | (uint64_t)d3d_ff_vs_index(&fv);
     k.ps = pcode ? s->ps->serial : (1ull << 63) | (uint64_t)d3d_ff_ps_index(&fp);
     for (int i = 0; i < 16; i++) {
@@ -1395,6 +1401,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         p->next = programs[h], programs[h] = p;
         struct d3d_shader_variant vv, pv;
         memset(&vv, 0, sizeof vv), memset(&pv, 0, sizeof pv);
+        pv.omit_alpha_fog = k.omit_alpha_fog;
         memcpy(pv.tex_kind, k.tex_kind, 16), memcpy(pv.projected, k.projected, 16), memcpy(pv.signed_tex, k.signed_tex, 16);
         vv.input_kind[0] = (uint8_t)(k.bgra & 0xff), vv.input_kind[1] = (uint8_t)(k.bgra >> 8);
         const struct shader_src *vt = d3d_shader_text(k.vs, &vv, vcode, NULL, &fv, 0), *pt = d3d_shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
@@ -1415,6 +1422,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     }
     if (!p->v || !p->p || !p->v->prog || !p->p->prog) return 0;
     const struct shader *vs = p->v, *ps = p->p;
+    if (bench) specialized_draws += k.omit_alpha_fog;
 
     // The vertex layout: one GXM stream for each D3D stream used, and one of zeros for inputs with nothing bound.
     SceGxmVertexAttribute a[16];
@@ -1939,6 +1947,8 @@ void gxm_render_present(struct d3d_state *s)
         plat_log("[scratch] %u flushes, %u KiB peak, %u KiB uniforms/frame, %u bindings reused",
                  flushes, peak_ring >> 10, (unsigned)(uniform_bytes / (60 * 1024)), reused_bindings);
         if (bench) {
+            plat_log("[shader] %u specialized, %u eligible", specialized_draws, eligible_draws);
+            specialized_draws = eligible_draws = 0;
             plat_log("[uniform] reused %u buffers, saved %u KiB", saved_draws, saved_uniforms >> 10);
             saved_uniforms = saved_draws = 0;
             plat_log("[sync] overflow %llu us, segment %u waits %llu us",
