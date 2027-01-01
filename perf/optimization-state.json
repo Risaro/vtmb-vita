@@ -16,9 +16,9 @@
     "hardware": {},
     "vita3k": {
       "BEACH": {
-        "label": "beach37b",
-        "fps": 9.742242982581194,
-        "frame_ms": 102.64576666666666
+        "label": "beach39",
+        "fps": 9.878579091526353,
+        "frame_ms": 101.22913333333334
       },
       "CITY": {
         "label": "city37c",
@@ -29,7 +29,7 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "BEACH screen phase, 76.3 ms in one CPU36 sample. Draw submission overlaps and is only 11.63 ms. CPU35 forced one scratch flush per frame. Eliminating it alone did not improve FPS. Guest versus native wall-time split unresolved.",
+  "current_bottleneck": "BEACH screen wall time 75.0 ms in one CPU38 window includes waits and overlaps GXM draw submission at 11.55 ms. In prof35 the leading guest marker loc_200CC960 accounted for 3695 of 28212 samples. Its exclusive CPU time is unknown.",
   "agent_assignments": {
     "agent01": "Performance dashboard and benchmark ranking",
     "agent02": "ARMv7 Morton uploads, NEON and compiler layout",
@@ -50,18 +50,22 @@
     "Opt-in two by three MiB fenced scratch segments and vertex constant reuse. BEACH CPU36 had 0 vs 240 flushes and 1700.5 vs 2431.5 KiB uniforms per frame.",
     "Explicit scaled targets, four selectable internal sizes, three presets, model lookup fast path and distance detail guard.",
     "x87 TOP range metadata with X87_NOTOPRANGE escape hatch. Synthetic SR differential tests and real shaderapidx9 before/after builds. Static ARM instructions 187376 to 186409 with matching exported symbols. CPU38 uses this one regenerated module.",
+    "FRSTOR previously loaded slots relative to the old TOP. CPU39 restores environment first. Pre-fix host assertion reproduced, fixed all 64 incoming and saved TOP combinations with x86 hardware reference under GCC and Clang.",
     "Native ABI contract registry and profile markers, bulk I/O, queue waits, memory and game phase reports."
   ],
   "failed_experiments": [
     "CPU36 reduced resolution missed tail regression gates on both maps. Keep overrides opt-in.",
     "Early EFLAGS sinking regressed 17690 to 17841 trace instructions. Late sinking saved 4 bytes with unchanged count. Both are offline.",
     "ARM -O3 grew sample text. Default PGO link lacks gcov helpers. No compiler flag change.",
-    "External SIGTERM during beach37 and city37b startup. Partial logs retained. Retried under new labels."
+    "External SIGTERM during beach37 and city37b startup. Partial logs retained. Retried under new labels.",
+    "CPU39 BEACH showed 6.59 FPS 1% low and 138.31 ms p99. The repeat reached 8.14 and 118.82 ms. Preserve both, investigate tail variability and keep PERFORMANCE optional.",
+    "Unrestricted FSINCOS substitution grew a live-stack ARM fixture from 4 to 80 bytes. Restrict it to same-block paired float pops."
   ],
   "pending_experiments": [
+    "Use the matched engine control and paired builds to measure the experimental FSINCOS lowering. The engine A/B driver has passed shell syntax and invalid-label checks only.",
     "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
     "Confirm each diagnostic cvar took effect using independent camera, draw and simulation counters. Check other resolutions on device before dynamic scaling.",
-    "Measure guest and native hotspots with a profile build. Validate any candidate replacement against the original guest, including carry and FP edge cases.",
+    "BEACH profiled on prof35. Profile CITY on matching modules and validate any candidate replacement against the original guest, including carry and FP edge cases.",
     "Check device CPU masks, memory, frame budget, rendering and save/load integrity before accepting any release."
   ],
   "builds": {
@@ -112,18 +116,40 @@
         "vtmb.vpk": "99272ff91a5f0137fbb63c65d5873ed1ad1ca54b5ca8b4dffe3b1cf6390ddd14",
         "vtmb_ru.vpk": "170494990acd11d7432169465ee2a89361f698ff1554d08af7ecdf6eec92d454"
       }
+    },
+    "cpu39": {
+      "info": {
+        "commit": "aec2daf75bf4bf1ef24ec664735b66374155d283",
+        "X87_OUT": "guest38",
+        "JOBS": "2",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu39",
+      "sha256": {
+        "vtmb.elf": "8a330961c14282852b32b514f9520792bb7a3668ee7ac75e65e4789ad14d15a7",
+        "vtmb.velf": "520f672c5cc97fa49ef1454379436f8f01f8f17ffca80ecc6544425d437d13d6",
+        "eboot.bin": "dfff8cbade499d43e43ffaef44f939c2d12662dbc01d8e4c43d7f51332f6f873",
+        "vtmb.vpk": "e0ea916bc01d9e62a8e749c30ce34cf42fd9bda3cd07d37d115441770bac891d",
+        "vtmb_ru.vpk": "4d0d30f5773ae1dce4c32e80aca27010fd03568161fbf8121fbb4b372d71f517"
+      }
     }
   },
-  "last_successful_build": "cpu38",
+  "last_successful_build": "cpu39",
   "benchmark_configuration": {
     "runs": [
       "city35",
       "city36",
       "city37c",
       "city37full",
+      "city38",
+      "city39",
       "beach35",
       "beach36",
-      "beach37b"
+      "beach37b",
+      "beach37full",
+      "beach38",
+      "beach39",
+      "beach39repeat"
     ],
     "summary": "perf/summary.json",
     "log_directory": "build/bench/runs",
@@ -132,9 +158,167 @@
     "hardware": null,
     "emulator": "Vita3K SDL Vulkan Xvfb, v-sync, +fps_max 240",
     "mod": "Unofficial_Patch_RU",
-    "guest_objects": "x87cpu35, CPU38 substitutes shaderapidx9",
+    "guest_objects": "x87cpu35, CPU38 and CPU39 substitute shaderapidx9",
     "threshold_pct": 5
   },
-  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full beach35 beach36 beach37b",
-  "next_executable_action": "python3 tools/vita_benchmark/run.py --xvfb \"$PWD/build/emulator/isolated/usr/bin/Xvfb\" build/bench/cpu37/eboot.bin BEACH beach37_repeat --ring 3 --reuse"
+  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat",
+  "next_executable_action": "sh tools/vita_benchmark/engine_ab.sh trig01",
+  "beach_profile": {
+    "samples": 28212,
+    "last_gxm_frames": [
+      360,
+      420,
+      480,
+      540,
+      600
+    ],
+    "unreported": 5599,
+    "top": [
+      {
+        "symbol": "loc_200CC960",
+        "samples": 3695,
+        "percent": 13.097
+      },
+      {
+        "symbol": "loc_20114780",
+        "samples": 1314,
+        "percent": 4.658
+      },
+      {
+        "symbol": "draw",
+        "samples": 1004,
+        "percent": 3.559
+      },
+      {
+        "symbol": "loc_200305E0",
+        "samples": 993,
+        "percent": 3.52
+      },
+      {
+        "symbol": "loc_2A01D100",
+        "samples": 795,
+        "percent": 2.818
+      },
+      {
+        "symbol": "loc_200CE380",
+        "samples": 760,
+        "percent": 2.694
+      },
+      {
+        "symbol": "loc_200BB6F0",
+        "samples": 588,
+        "percent": 2.084
+      },
+      {
+        "symbol": "loc_200CEEF0",
+        "samples": 531,
+        "percent": 1.882
+      },
+      {
+        "symbol": "loc_200CF760",
+        "samples": 463,
+        "percent": 1.641
+      },
+      {
+        "symbol": "loc_20030AA0",
+        "samples": 390,
+        "percent": 1.382
+      },
+      {
+        "symbol": "loc_2A022180",
+        "samples": 342,
+        "percent": 1.212
+      },
+      {
+        "symbol": "loc_20163EFC",
+        "samples": 331,
+        "percent": 1.173
+      },
+      {
+        "symbol": "loc_20030D70",
+        "samples": 305,
+        "percent": 1.081
+      },
+      {
+        "symbol": "loc_2A012017",
+        "samples": 280,
+        "percent": 0.992
+      },
+      {
+        "symbol": "loc_200BBA40",
+        "samples": 234,
+        "percent": 0.829
+      },
+      {
+        "symbol": "loc_2A01D290",
+        "samples": 222,
+        "percent": 0.787
+      },
+      {
+        "symbol": "loc_2000F310",
+        "samples": 219,
+        "percent": 0.776
+      },
+      {
+        "symbol": "loc_20042330",
+        "samples": 214,
+        "percent": 0.759
+      },
+      {
+        "symbol": "loc_20036060",
+        "samples": 208,
+        "percent": 0.737
+      },
+      {
+        "symbol": "loc_2016455A",
+        "samples": 205,
+        "percent": 0.727
+      }
+    ],
+    "elf_sha256": "47f390f171cf3f37452b53e2fc217550eabb5bd9a32cccbb1648d8f008c9eba8",
+    "eboot_sha256": "6255c1adfe8479104c94ac29b9e09d57146d8bc24b03a7ae406059164f530ff5",
+    "scenario": "BEACH"
+  },
+  "timing_limits": [
+    "One run per configuration and scene except for BEACH CPU39. No matched repeated hardware data.",
+    "Idle spawn tests vary in NPC and HUD state. PERFORMANCE is softer at 480x272 and rain is less prominent. Full-quality controls are at the 854x480 guest size.",
+    "Recurring emulator SIGSEGV log lines and a dropped 32x32 texture relock warning need investigation. CPU35 exhibits both. No guest crash was logged within completed samples.",
+    "The guest cap is 240 and emulator v-sync is enabled. No uncapped data.",
+    "No measured GPU or exclusive guest/native CPU time. No device tests or long-run save checks. Other resolutions, scenarios and diagnostic toggles await live validation."
+  ],
+  "validation": {
+    "runtime": "sh tools/vita_benchmark/test.sh",
+    "host_python_tests": 28,
+    "x87_restore": "64 stack rotations against x86-64 x87 with GCC and Clang",
+    "x87_top": "240 differential runs, zero differences in latest check",
+    "markers": "build/bench/runs/beachprof/hotspots.json",
+    "device": null
+  },
+  "generator_experiment": {
+    "commit": "de70aef0d109991e3a5e0bf568e0a4e0ae9ebc8a",
+    "switch": "X87_SINCOS=1",
+    "default": false,
+    "included_in_vpk": false,
+    "marker": "loc_200CC960",
+    "fixture_balanced_bytes": [
+      112,
+      72
+    ],
+    "fixture_live_bytes": [
+      4,
+      4
+    ],
+    "paired_cases": 16384,
+    "live_cases": 16384,
+    "isolated_arm_instructions": [
+      2472,
+      2442
+    ],
+    "isolated_arm_symbol_bytes": [
+      9904,
+      9784
+    ],
+    "artifacts": "build/sincos-engine.LVznVdMx",
+    "fps": null
+  }
 }

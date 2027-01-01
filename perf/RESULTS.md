@@ -8,6 +8,12 @@ Fixed spawn, idle camera, frames 361–600. Entries link to local captures. The 
 | CITY | [city36](../build/bench/runs/city36/screen.png) | 11.90 | 1.55 | 84.01 | 101.09 | 222.47 | 946.05 | 7.54 | 0.00 | 966.75 | fps_avg, fps_1pct_low, p95_ms, p99_ms |
 | CITY | [city37c](../build/bench/runs/city37c/screen.png) | 16.56 | 9.75 | 60.38 | 74.95 | 89.70 | 116.39 | 6.19 | 0.00 | 903.00 | none |
 | CITY | [city37full](../build/bench/runs/city37full/screen.png) | 13.93 | 9.08 | 71.81 | 90.89 | 99.97 | 123.54 | 6.83 | 0.00 | 981.75 | none |
+| CITY | [city38](../build/bench/runs/city38/screen.png) | 16.25 | 8.35 | 61.53 | 77.31 | 85.85 | 176.63 | 6.55 | 0.00 | 922.50 | none |
+| CITY | [city39](../build/bench/runs/city39/screen.png) | 15.91 | 8.17 | 62.84 | 82.11 | 99.09 | 167.00 | 6.32 | 0.00 | 918.75 | none |
 | BEACH | [beach35](../build/bench/runs/beach35/screen.png) | 9.27 | 7.51 | 107.82 | 117.38 | 125.83 | 142.76 | 24.92 | 240.00 | 2431.50 | baseline |
 | BEACH | [beach36](../build/bench/runs/beach36/screen.png) | 9.19 | 7.08 | 108.86 | 128.12 | 138.59 | 144.73 | 11.63 | 0.00 | 1700.50 | fps_1pct_low, p95_ms, p99_ms |
 | BEACH | [beach37b](../build/bench/runs/beach37b/screen.png) | 9.74 | 7.86 | 102.65 | 115.33 | 122.56 | 135.00 | 10.78 | 0.00 | 1698.00 | none |
+| BEACH | [beach37full](../build/bench/runs/beach37full/screen.png) | 9.49 | 8.42 | 105.42 | 114.32 | 118.19 | 119.44 | 11.81 | 0.00 | 1700.50 | none |
+| BEACH | [beach38](../build/bench/runs/beach38/screen.png) | 9.27 | 7.94 | 107.84 | 118.12 | 125.14 | 127.21 | 11.55 | 0.00 | 1700.50 | none |
+| BEACH | [beach39](../build/bench/runs/beach39/screen.png) | 9.88 | 6.59 | 101.23 | 110.30 | 138.31 | 170.48 | 10.47 | 0.00 | 1698.00 | fps_1pct_low, p99_ms |
+| BEACH | [beach39repeat](../build/bench/runs/beach39repeat/screen.png) | 9.88 | 8.14 | 101.26 | 111.54 | 118.82 | 130.69 | 10.72 | 0.00 | 1698.00 | none |

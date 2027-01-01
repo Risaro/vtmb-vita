@@ -22,7 +22,7 @@ BASELINE=1 JOBS=2 sh tools/vita_benchmark/build.sh ref35_new
 JOBS=2 sh tools/vita_benchmark/build.sh candidate_new
 ```
 
-The reference takes runtime 897d55f and only the two frame measurement files from b9c5ebb. The existing reference is `build/bench/base/build/vita-gameos/eboot.bin`. CPU36 and CPU37 both used x87cpu35. The new TOP metadata takes effect when the guest is regenerated. Keep the same native thunks, register layouts and strict helper fallbacks. For a single-module experiment, leave all other objects untouched.
+The reference takes runtime 897d55f and only the two frame measurement files from b9c5ebb. The existing reference is `build/bench/base/build/vita-gameos/eboot.bin`. CPU36 and CPU37 both used x87cpu35. CPU38 and CPU39 used guest38 with a new shaderapidx9 object. CPU39 also corrected the saved TOP order in the runtime FRSTOR helper. The new TOP metadata takes effect when the guest is regenerated. Keep the same native thunks, register layouts and strict helper fallbacks. For a single-module experiment, leave all other objects untouched.
 
 ```sh
 sh tools/x87/build.sh
@@ -59,14 +59,32 @@ Use `series.py` with the full ordered label list in the checkpoint to update the
 |---|---|
 | CPU35 | No additional switches |
 | CPU36 | `--size 480x272 --ring 3 --reuse --stats` |
-| CPU37 reduced | `--preset PERFORMANCE --stats --specialize` |
-| CPU37 full | `--ring 3 --reuse` |
+| CPU37 reduced and CPU39 | `--preset PERFORMANCE --stats --specialize` |
+| CPU37 full and CPU38 | `--ring 3 --reuse` |
 
 No preset retains the original resolution. `BL_INTERNAL_RES` accepts 960x544, 720x408, 576x328 and 480x272. `BL_PRESET` accepts QUALITY, BALANCED and PERFORMANCE. Individual settings take precedence. PERFORMANCE lowers geometry detail, face distance, shadow and light settings and particle density. Inspect rain, translucent surfaces, shadows and HUD before accepting reduced quality. `BL_RING_MB=3` changes the existing six MiB allocation to two fenced segments. `BL_VS_REUSE=1` permits consecutive matching constant buffers. `BL_GXM_SPECIALIZE=1` builds variants without inactive alpha and fog operations. Remove the overrides to restore the baseline settings.
 
 CITY uses an isolated entity-lump spawn at -1800 140 -95 in sm_hub_1. BEACH uses the original sm_pier_1 spawn. Input stays idle. NPC activity and frame timing can vary. The other scenario commands are MENU, EMPTY_SCENE, HIGH_OBJECT_DENSITY, HIGH_OVERDRAW and STREAMING_TRANSITION. They use menu startup, cvars, alternate spawn points or a timed changelevel. Verify camera and scene contents before interpreting any diagnostic. Confirm that both maps loaded for a transition. The `--mode` options are production, no_render, paused, world, static, dynamic, unlit, no_shadows, no_water and reduced. They request Source settings. A guest build may ignore cvars, and suppressed presents can time out. Check counters, images and simulation advance. Only complete CITY and BEACH production runs enter the ranking.
 
 For native profiling, use a matching `X87_PROF=1` module set and `--profile`. Run `python3 tools/native/hotspots.py build/bench/runs/LABEL build/bench/PROFILE_BUILD --asm`. ELF and eboot must be from the same link. Marker counts include native callees and waits. The old `build/vita-gameos-prof35` supports markers without individual frame batches. Its timing result will be incomplete. Never count that score. The last logged GXM frame identifies the sample interval approximately. Check marker coverage before selecting a replacement. Preserve guest ABI, exception behavior and side effects. Keep PMU off on retail firmware.
+
+## Latest guest profile
+
+The separate BEACH marker run is at `build/bench/runs/beachprof`. The top marker loc_200CC960 received 3695 of 28212 samples. This includes nested work. Its ARM dump contains two calls to bl_x87_fsincos. The experimental generator keeps both outputs in LLVM values when the next two calls consume them as floats. It retains double-precision libm calls. Unset X87_SINCOS for the original helper. Existing VPKs do not include the experiment.
+
+```sh
+sh tools/x87/build.sh
+sh tools/x87/test_sincos.sh
+sh tools/x87/measure_sincos.sh
+```
+
+Use these commands only to reproduce or revalidate the offline measurements. For the next gameplay A/B, use fresh directories with identical objects except engine. Build both arms from the same generator to isolate the FSINCOS change. Keep aliases and source inputs identical. Confirm the new module is actually in the link by checking each modules.sha256.
+
+```sh
+sh tools/vita_benchmark/engine_ab.sh trig01
+```
+
+This command builds and tests both arms at CPU37 full settings. Use a new label for each fresh build. Repeat timing with the existing binaries in alternating order. Explicitly check particles, audio, HUD, NPCs and transitions. Separate emulator log warnings from guest crashes. CPU35 and subsequent runs report host SIGSEGV lines during execution and a dropped 32×32 texture relock warning. Investigate with the matching symbols and texture tracing. Runs that reached frame 600 establish only short-run behavior.
 
 ## Physical device gate
 
