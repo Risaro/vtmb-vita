@@ -29,11 +29,12 @@ static void pose_model(float a[4][4], const float *b, float out[4][4])
     memcpy(out, m, sizeof m);
 }
 
+// The same camera but for rounding, which reaches a tenth of a unit far from the map's middle.
 static int pose_near(float a[4][4], float b[4][4])
 {
     for (int r = 0; r < 4; r++)
         for (int i = 0; i < 4; i++)
-            if (!(fabsf(a[r][i] - b[r][i]) <= 1e-3f + 2e-4f * fabsf(b[r][i]) + (i == 3 ? 0.05f : 0))) return 0;
+            if (!(fabsf(a[r][i] - b[r][i]) <= 1e-3f + 2e-4f * fabsf(b[r][i]) + (i == 3 ? 0.5f : 0))) return 0;
     return 1;
 }
 

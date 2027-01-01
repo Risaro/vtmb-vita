@@ -241,19 +241,20 @@ static void *scratch(uint32_t size)
 // Between two game frames the last one is drawn again from a list of its draws, with the camera and the poses of a moment
 // between the frame before and it (d3d9_pose.h). That is one game frame late, and has nothing to guess or to stretch.
 static struct {
-    int on, drawn; uint8_t *mem; unsigned slot, seq, slot_seq[4];
+    int on, drawn; uint8_t *mem; unsigned slot, seq, slot_seq[3];
     struct gtex *color; struct blk *depth;
     uint32_t w, h; uint16_t gamma[3][256]; int tone;
     unsigned matched, unmatched; uint64_t cpu; unsigned pictures, busy, missing;
 } replay;
-#define REPLAY_SLOT (384u << 10)
+#define REPLAY_SLOT (768u << 10)
+#define REPLAY_SLOTS 3
 #define MAX_VIEWS 8
 struct view { float c[4][4], eye[3], axis[3], angle, move[3], sx, sy, near; double inv[4][4]; int pair, cut; };
 struct scene_list {
     struct rec *r; uint32_t n, cap;
     float (*c)[4]; uint32_t nc, cap_c;  // vertex constants of the draws that can move
     struct view view[MAX_VIEWS]; int views, bad, flat, ready;  // flat: the interface follows
-    uint32_t frame;
+    uint32_t frame, need;  // scratch memory for a picture of it
 };
 static struct scene_list scenes[3];
 static int cur_list;  // being recorded; before it the one being shown, and before that the one its poses start from
@@ -1272,10 +1273,8 @@ void gxm_render_init(uint32_t window)
     const char *layout = getenv("BL_RING_MB");
     if (layout && !strcmp(layout, "3")) SEG = 3u << 20, segments = 2;
     replay.on = warp.hz && (!getenv("BL_REPLAY") || atoi(getenv("BL_REPLAY")));
-    // The frames use a fifth of their scratch memory: the same 6 MiB also hold what repeated pictures change.
-    if (replay.on) SEG = 3u << 19, segments = 3;
-    ring = map_block("gxm_ring", 6u << 20, ram);
-    replay.mem = ring + segments * SEG;
+    if (replay.on) SEG = 2u << 20, segments = 3;  // the frame being shown again keeps its own while the next is recorded
+    ring = map_block("gxm_ring", segments * SEG, ram);
     static struct gtex replay_color;
     replay.color = &replay_color;
     fence[1] = 0;
@@ -1308,6 +1307,10 @@ void gxm_render_init(uint32_t window)
         disp[i].base = at(disp_mem[i]);
         memset(disp[i].base, 0, SCREEN_W * SCREEN_H * 4);
         GXM(sceGxmSyncObjectCreate(&disp[i].sync));
+    }
+    if (replay.on) {
+        struct blk *b = gpu_alloc(REPLAY_SLOT * REPLAY_SLOTS);
+        if (b) replay.mem = at(b); else bl_fatal("no memory for BL_REPLAY");
     }
     for (int i = replay.on ? 2 : 0; i < 3 && warp.hz; i++) {
         struct gtex *t = i < 2 ? &warp.world[i] : &warp.full;
@@ -1855,6 +1858,7 @@ static int view_of(struct scene_list *l, const uint32_t f[][4])
 static void record_draw(const struct d3d_state *s, SceGxmPrimitiveType mode, int wide, const void *ix, uint32_t verts)
 {
     struct scene_list *l = &scenes[cur_list];
+    static const uint32_t *last_need;
     struct rec *r = new_rec();
     if (!r) return;
     r->kind = REC_DRAW, r->p = last_setup.p, r->info = last_setup.info, r->vu = last_setup.vu, r->pu = last_setup.pu;
@@ -1867,6 +1871,14 @@ static void record_draw(const struct d3d_state *s, SceGxmPrimitiveType mode, int
     r->ns = (uint8_t)last_setup.ns;
     memcpy(r->stream, bound_stream, r->ns * sizeof *r->stream);
     const struct shader *vs = r->p->v;
+    if (!l->flat && !last_setup.code && vs->c.native && r->p->nvc >= 4 && vs->ubuf >= 64) {
+        // No program of its own: the camera comes as the four rows the fixed function gets.
+        float m[4][4];
+        memcpy(m, r->vu + vs->c.offset, sizeof m);
+        for (int i = l->views - 1; i >= 0; i--)
+            if (pose_near(m, l->view[i].c)) { r->view = (int8_t)i, r->moves = 4, l->need += ALIGN(vs->ubuf, 16); break; }
+        return;
+    }
     if (l->flat || !last_setup.code || !vs->c.native || vs->ci.p || vs->cb.p || r->p->nvc < 12) return;
     if ((r->view = (int8_t)view_of(l, s->vs_f)) < 0) return;
     r->nc = (uint32_t)r->p->nvc;
@@ -1877,10 +1889,11 @@ static void record_draw(const struct d3d_state *s, SceGxmPrimitiveType mode, int
         l->c = c, l->cap_c = cap;
     }
     r->c = l->nc, l->nc += r->nc;
+    if (r->vu != last_need) l->need += ALIGN(vs->ubuf, 16), last_need = r->vu;
     float (*c)[4] = l->c + r->c;
     memcpy(c, s->vs_f, 16 * (size_t)r->nc);
     if (r->p->indexed && r->nc >= 51) r->moves = 2;
-    if (!pose_near(c + 4, c + 8)) {
+    if (!pose_near(c + 4, c + 8) && pose_dot(c[7], c[7]) > 0) {
         float m[4][4];
         pose_mul(l->view[r->view].inv, c + 4, m);
         memcpy(r->model, m, sizeof r->model), r->moves |= 1;
@@ -1933,7 +1946,7 @@ static void scene_finish(uint32_t of)
     if (l->ready && b->ready)
         for (uint32_t i = 0; i < l->n; i++) {
             struct rec *r = &l->r[i];
-            if (r->kind != REC_DRAW || !r->moves) continue;
+            if (r->kind != REC_DRAW || !(r->moves & 3)) continue;
             const float *at0 = place_of(l, r);
             float best = 64 * 64;
             for (uint32_t j = 0; j < b->n; j++) {
@@ -1941,9 +1954,10 @@ static void scene_finish(uint32_t of)
                 if (o->kind != REC_DRAW || o->used || o->moves != r->moves || o->p != r->p || o->verts != r->verts || o->view != l->view[r->view].pair) continue;
                 if (o->ix != r->ix && !(in_ring(o->ix) && in_ring(r->ix))) continue;
                 if (o->stream[0] != r->stream[0] && !(in_ring(o->stream[0]) && in_ring(r->stream[0]))) continue;
-                if (r->ntex && memcmp(&o->tex[0], &r->tex[0], sizeof r->tex[0])) continue;
                 const float *at1 = place_of(b, o);
                 float x = at0[3] - at1[3], y = at0[7] - at1[7], z = at0[11] - at1[11], d = x * x + y * y + z * z;
+                // A texture may be the next of an animation (water), but the same one is the likelier.
+                if (r->ntex && memcmp(&o->tex[0], &r->tex[0], sizeof r->tex[0])) d += 1000;
                 if (d < best) best = d, r->match = (int32_t)j;
             }
             if (r->match >= 0) b->r[r->match].used = 1, replay.matched++;
@@ -1951,7 +1965,7 @@ static void scene_finish(uint32_t of)
         }
     cur_list = (cur_list + 1) % 3;
     struct scene_list *n = &scenes[cur_list];
-    n->n = n->nc = 0, n->views = n->bad = n->flat = n->ready = 0;
+    n->n = n->nc = 0, n->views = n->bad = n->flat = n->ready = 0, n->need = 0;
 }
 
 // Scratch memory of the picture being drawn.
@@ -1965,11 +1979,25 @@ static void *slot_take(uint32_t size)
     return slot_at + slot_used - size;
 }
 
+// Passes over one surface meet in depth though the game rounds their cameras differently: what it gave, and the same change for all.
+static void turn_rows(float rows[4][4], const float was[4][4], const float now[4][4])
+{
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) rows[i][j] += now[i][j] - was[i][j];
+}
+
 // A draw's vertex constants at moment t (0: the frame before, 1: this one).
 static uint32_t *moved_constants(const struct scene_list *l, const struct scene_list *b, const struct rec *r, float vp[4][4], const float eye[3], float t)
 {
     static float c[256][4];
     const struct shader *vs = r->p->v;
+    if (r->moves == 4) {
+        uint32_t *to = slot_take(vs->ubuf);
+        if (!to) return NULL;
+        memcpy(to, r->vu, vs->ubuf);
+        turn_rows((float (*)[4])(to + vs->c.offset), l->view[r->view].c, vp);
+        return to;
+    }
     const struct rec *o = r->match >= 0 && b->ready ? &b->r[r->match] : NULL;
     uint32_t *to = slot_take(vs->ubuf);
     if (!to) return NULL;
@@ -1980,13 +2008,16 @@ static uint32_t *moved_constants(const struct scene_list *l, const struct scene_
     if (r->moves & 1) {
         float m[12];
         if (o) pose_bone(o->model, r->model, t, m); else memcpy(m, r->model, sizeof m);
-        pose_model(vp, m, c + 4);
-    } else memcpy(c + 4, vp, 64);
+        // As a difference from what the game computed: a model's place found back from floats is off by a tenth of a unit.
+        float now[4][4], made[4][4];
+        pose_model(vp, m, now), pose_model((float (*)[4])l->view[r->view].c, r->model, made);
+        for (int i = 0; i < 16; i++) c[4 + i / 4][i % 4] += now[i / 4][i % 4] - made[i / 4][i % 4];
+    } else if (pose_dot(c[7], c[7]) > 0) turn_rows(c + 4, l->view[r->view].c, vp);
     memcpy(c + 8, vp, 64);
     if (r->nc >= 15)  // model to view: the same rows without the lens
         for (int i = 0; i < 3; i++) {
             const float *w = was[i == 2 ? 3 : i], *n = c[4 + (i == 2 ? 3 : i)];
-            float k = pose_dot(c[12 + i], w) / pose_dot(w, w);
+            float k = pose_dot(c[12 + i], w) / (pose_dot(w, w) + 1e-20f);
             if (fabsf(c[12 + i][0] - k * w[0]) + fabsf(c[12 + i][1] - k * w[1]) + fabsf(c[12 + i][2] - k * w[2]) > 0.01f) break;
             for (int j = 0; j < 4; j++) c[12 + i][j] = k * n[j];
         }
@@ -2010,12 +2041,14 @@ static uint32_t *moved_constants(const struct scene_list *l, const struct scene_
 }
 
 // Draws the scene as it was at moment t between the last two frames, into replay.color. 0: it cannot be done now.
+static uint32_t replay_limit = ~0u;
 static int replay_scene(float t)
 {
     struct scene_list *l = SHOWN, *b = BEFORE;
     unsigned k = replay.slot;
     if (!l->ready || (replay.slot_seq[k] && (int)(fence[1] - replay.slot_seq[k]) < 0)) { replay.busy++; return 0; }
     slot_at = replay.mem + k * REPLAY_SLOT, slot_used = 0;
+    if (l->need > REPLAY_SLOT) t = 1, replay.missing++;  // the frame itself: better a step than a hole
     float vp[MAX_VIEWS][4][4], eye[MAX_VIEWS][3];
     for (int i = 0; i < l->views; i++) {
         struct view *v = &l->view[i];
@@ -2040,7 +2073,7 @@ static int replay_scene(float t)
     static int test_color = -1;
     if (test_color < 0) test_color = getenv("BL_REPLAY_HOLES") != NULL;
     if (test_color) clear_rect(0, 0, (int)scene_w, (int)scene_h, 1, 0xFFFF00FF, 0, 0);
-    for (uint32_t i = 0; i < l->n; i++) {
+    for (uint32_t i = 0; i < l->n && i < replay_limit; i++) {
         struct rec *r = &l->r[i];
         if (r->kind == REC_CLEAR) {
             clear_rect(r->quad.r[0], r->quad.r[1], r->quad.r[2], r->quad.r[3], r->quad.flags, r->quad.color, r->quad.z, r->quad.stencil);
@@ -2078,7 +2111,7 @@ static int replay_scene(float t)
     GXM(sceGxmEndScene(ctx, NULL, &done));
     in_scene = 0, scene_color = scene_depth = NULL;
     state_cache.valid = 0, bound_textures = bound_streams = 0;
-    replay.slot_seq[k] = replay.seq, replay.slot = (k + 1) % 4;
+    replay.slot_seq[k] = replay.seq, replay.slot = (k + 1) % REPLAY_SLOTS;
     return 1;
 }
 
@@ -2437,8 +2470,8 @@ static void warp_show(uint64_t now)
                  warp.eye[0][2], warp.move[0], warp.move[1], warp.move[2], warp.near, warp.angle, warp.has_world, warp.has_depth, warp.held, warp.walked / s);
         if (replay.on) {
             const struct scene_list *l = SHOWN;
-            plat_log("[replay] %.1f scenes a second, %.2f ms each; %u draws, %u views, %u moving matched, %u not; %u waits, %u without room, %u KiB scratch", replay.pictures / s,
-                     replay.pictures ? replay.cpu / 1000.0 / replay.pictures : 0, l->n, (unsigned)l->views, replay.matched, replay.unmatched, replay.busy, replay.missing, slot_used >> 10);
+            plat_log("[replay] %.1f scenes a second, %.2f ms each; %u draws, %u views, %u moving matched, %u not; %u waits, %u too large, %u KiB scratch", replay.pictures / s,
+                     replay.pictures ? replay.cpu / 1000.0 / replay.pictures : 0, l->n, (unsigned)l->views, replay.matched, replay.unmatched, replay.busy, replay.missing, l->need >> 10);
             replay.pictures = replay.matched = replay.unmatched = replay.busy = replay.missing = 0, replay.cpu = 0;
         }
         warp.walked = 0;
@@ -2614,6 +2647,80 @@ static int warp_test(void)
     return 1;
 }
 
+// BL_REPLAY_PIXEL=<frame>:<x>:<y>: which draws change that pixel, half way and at the end.
+static void replay_pixel(void)
+{
+    unsigned f, x, y;
+    const char *e = getenv("BL_REPLAY_PIXEL");
+    if (!e || sscanf(e, "%u:%u:%u", &f, &x, &y) != 3 || f != frame) return;
+    const struct scene_list *l = SHOWN;
+    for (int half = 0; half < 2; half++) {
+        uint32_t was = 0;
+        for (uint32_t i = 0; i <= l->n; i++) {
+            uint32_t is;
+            replay_limit = i;
+            uint32_t ring_was = ring_at;
+            replay_wait();
+            if (!replay_scene(half ? 0.5f : 1)) continue;
+            replay_wait(), sceGxmFinish(ctx), ring_at = ring_was;
+            memcpy(&is, (const uint8_t *)at(replay.color->mem) + y * replay.color->stride + x * 4, 4);
+            if (i && is != was) {
+                const struct rec *r = &l->r[i - 1];
+                if (r->kind != REC_DRAW) plat_log("[pixel] %s %u: %08x clear or copy", half ? "half" : "end", i - 1, (unsigned)is);
+                else plat_log("[pixel] %s %u: %08x vs %llx ps %llx verts %u view %d moves %d match %d; z %u write %u func %u bias %g %g range %g %g", half ? "half" : "end", i - 1, (unsigned)is, (unsigned long long)r->p->vs,
+                              (unsigned long long)r->p->ps, r->verts, r->view, r->moves, (int)r->match, r->rs[0], r->rs[1], r->rs[3], u2f(r->rs[13]), u2f(r->rs[14]), u2f(r->viewport[4]), u2f(r->viewport[5]));
+            }
+            was = is;
+        }
+    }
+    replay_limit = ~0u;
+}
+
+// BL_WARP_TEST: the constants made for moment 1 must be the game's own.
+static void replay_check(void)
+{
+    const struct scene_list *l = SHOWN, *b = BEFORE;
+    replay_wait();
+    unsigned bad = 0, all = 0;
+    uint64_t seen_by[1] = { 0 }, listed[64]; unsigned nl = 0;
+    for (uint32_t i = 0; i < l->n; i++) {  // what is not moved with the camera, and why
+        const struct rec *r = &l->r[i];
+        if (r->kind != REC_DRAW || r->view >= 0) continue;
+        unsigned k = 0;
+        while (k < nl && listed[k] != r->p->vs) k++;
+        if (k < nl || nl == 64) continue;
+        listed[nl++] = r->p->vs;
+        const float *c = (const float *)r->vu + r->p->v->c.offset;
+        plat_log("[replay] still: draw %u of %u vs %llx verts %u nvc %d native %d ints %d bools %d rows %u: %g %g %g %g", i, l->n, (unsigned long long)r->p->vs, r->verts, r->p->nvc,
+                 r->p->v->c.native, r->p->v->ci.p != NULL, r->p->v->cb.p != NULL, r->p->vertex.count, c[0], c[1], c[2], c[3]);
+    }
+    for (uint32_t i = 0; i < l->n; i++) {
+        const struct rec *r = &l->r[i];
+        if (r->kind != REC_DRAW || r->view < 0) continue;
+        struct view v = l->view[r->view];
+        slot_at = replay.mem, slot_used = 0, all++;
+        const uint32_t *n = moved_constants(l, b, r, v.c, v.eye, 1);
+        const struct shader *vs = r->p->v;
+        for (uint32_t j = 0; n && j < vs->ubuf / 4; j++) {
+            float x = u2f(n[j]), y = u2f(r->vu[j]), e = fabsf(x - y);
+            uint32_t row = (j - vs->c.offset) / 4, src = r->p->vertex.count && row < r->p->vertex.count ? r->p->vertex.source[row] : row;
+            if (e <= 0.02f + 1e-3f * fabsf(y) || n[j] == r->vu[j] || src >= r->nc || j < vs->c.offset) continue;
+            if (bad < 64 && seen_by[i & 0] == r->p->vs) break;
+            seen_by[0] = r->p->vs;
+            if (bad++ < 12) plat_log("[replay] draw %u vs %llx verts %u view %d moves %d: c%u.%u %g, made %g", i, (unsigned long long)r->p->vs, r->verts, r->view, r->moves, src, (j - vs->c.offset) % 4, y, x);
+            break;
+        }
+    }
+    plat_log("[replay] %u of %u draws with other constants", bad, all);
+    for (int i = 0; i < l->views; i++) {
+        const struct view *v = &l->view[i];
+        unsigned n = 0, ff = 0;
+        for (uint32_t j = 0; j < l->n; j++) n += l->r[j].view == i, ff += l->r[j].view == i && l->r[j].moves == 4;
+        plat_log("[replay] view %d: %u draws (%u without a program), pair %d cut %d, near %.3f lens %.3f %.3f, turn %.4f, move %.2f %.2f %.2f, eye %.1f %.1f %.1f", i, n, ff, v->pair, v->cut, v->near, v->sx, v->sy,
+                 v->angle, v->move[0], v->move[1], v->move[2], v->eye[0], v->eye[1], v->eye[2]);
+    }
+}
+
 // Memory for the repeated scene, like the game's own picture.
 static void replay_target(const struct gtex *like, uint32_t w, uint32_t h)
 {
@@ -2664,6 +2771,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
         paint(t, w, h, gamma, tone, keys, at(warp.full.mem), NULL, &done);
         if (test) warp_dump("real", at(warp.full.mem));
         if (test == 2 && SHOWN->ready) {
+            replay_check(), replay_pixel();
             // At 0 and 1 the scene drawn again must be the two frames themselves.
             for (int i = 0; i < 3; i++) {
                 replay_wait();
