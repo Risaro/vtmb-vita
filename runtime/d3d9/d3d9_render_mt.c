@@ -67,7 +67,26 @@ static _Atomic uint32_t presented;
 static uint32_t presents, window_;
 static unsigned batch_size = 1, pending;
 static uint32_t published;
-static int stats;
+static int stats, benchmark;
+// Producer only. Time the entire slow path (including wakeup and lock
+// acquisition) only when a wait predicate was true. A present that finds
+// the previous frame complete therefore contributes zero.
+enum queue_reason { Q_SPACE, Q_FRAME, Q_DRAIN, Q_IMAGE, Q_STREAM, Q_COUNT };
+static struct { uint64_t us; unsigned count; } pressure[Q_COUNT];
+static void queue_report(void)
+{
+    static uint32_t previous;
+    plat_log("[queue] %u bytes %u count/us space %u/%llu frame %u/%llu drain %u/%llu image %u/%llu stream %u/%llu",
+             (unsigned)presents, (unsigned)(written - previous),
+             pressure[Q_SPACE].count, (unsigned long long)pressure[Q_SPACE].us,
+             pressure[Q_FRAME].count, (unsigned long long)pressure[Q_FRAME].us,
+             pressure[Q_DRAIN].count, (unsigned long long)pressure[Q_DRAIN].us,
+             pressure[Q_IMAGE].count, (unsigned long long)pressure[Q_IMAGE].us,
+             pressure[Q_STREAM].count, (unsigned long long)pressure[Q_STREAM].us);
+    previous = written;
+    memset(pressure, 0, sizeof pressure);
+}
+
 static unsigned long publications;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
@@ -232,14 +251,19 @@ static void kick(void)
     pthread_mutex_unlock(&lock);
 }
 
-#define WAIT_WHILE(cond) do { \
+#define WAIT_WHILE(reason, cond) do { \
         if (cond) { \
+            uint64_t started_ = benchmark ? plat_us() : 0; \
             kick(); \
             pthread_mutex_lock(&lock); \
             atomic_store(&game_waits, 1); \
             while (cond) pthread_cond_wait(&done, &lock); \
             atomic_store(&game_waits, 0); \
             pthread_mutex_unlock(&lock); \
+            if (benchmark) { \
+                pressure[reason].count++; \
+                pressure[reason].us += plat_us() - started_; \
+            } \
         } \
     } while (0)
 
@@ -258,7 +282,7 @@ static void publish(void)
 static void drain(void)
 {
     publish();
-    WAIT_WHILE(atomic_load(&tail) != written);
+    WAIT_WHILE(Q_DRAIN, atomic_load(&tail) != written);
 }
 
 static void make_room(uint32_t end)
@@ -267,7 +291,7 @@ static void make_room(uint32_t end)
     reclaimed = atomic_load(&tail);
     if (end - reclaimed <= RING) return;
     publish();
-    WAIT_WHILE(end - atomic_load(&tail) > RING);
+    WAIT_WHILE(Q_SPACE, end - atomic_load(&tail) > RING);
     reclaimed = atomic_load(&tail);
 }
 
@@ -505,7 +529,7 @@ void d3d_buffer_before_lock(struct obj *b, uint32_t offset, uint32_t size)
         if (written - l->end < written - atomic_load(&tail)) {
             uint64_t start = stats ? plat_us() : 0;
             publish();
-            WAIT_WHILE(written - l->end < written - atomic_load(&tail));
+            WAIT_WHILE(Q_STREAM, written - l->end < written - atomic_load(&tail));
             if (stats) direct_us += plat_us() - start;
             direct_waits++;
             l->retry = presents + 8; // rapidly rewritten buffers are cheaper to copy
@@ -559,7 +583,7 @@ void d3d_image_before_access(struct obj *s)
         return;
     }
     uint64_t start = stats ? plat_us() : 0;
-    WAIT_WHILE(atomic_load(&slot->owner) == o);
+    WAIT_WHILE(Q_IMAGE, atomic_load(&slot->owner) == o);
     if (stats) {
         conflicts++;
         blocked_us += plat_us() - start;
@@ -821,10 +845,11 @@ void d3d_render_present(struct d3d_state *s)
     post(c, OP_PRESENT, 16);
     presents++;
     uint64_t from = stats ? plat_us() : 0;
-    WAIT_WHILE(presents - atomic_load(&presented) > 1);  // at most one frame behind
+    WAIT_WHILE(Q_FRAME, presents - atomic_load(&presented) > 1);  // at most one frame behind
     if (stats) waited(W_FRAME, from);
     pin_frame(window_);
     if (stats) phases();
+    if (benchmark && presents % 60 == 0) queue_report();
     if (stats && direct_streams && presents % 120 == 0) {
         plat_log("[streams] %u ranges, %u KiB off game thread, %u conflicts, %.2f ms blocked in 120 frames",
                  direct_reads, direct_bytes >> 10, direct_waits, direct_us / 1000.0);
@@ -878,7 +903,9 @@ void d3d_render_init(uint32_t window)
         const char *e = getenv("BL_RENDER_THREAD");
         const char *batch = getenv("BL_RENDER_BATCH");
         int n = batch ? atoi(batch) : 1;
-        stats = getenv("BL_FRAME_STATS") != NULL;
+        const char *bench = getenv("BL_BENCH");
+        benchmark = bench && atoi(bench);
+        stats = benchmark || getenv("BL_FRAME_STATS") != NULL;
         batch_size = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
         game_thread = pthread_self();
         uint32_t g = 0;
@@ -891,9 +918,12 @@ void d3d_render_init(uint32_t window)
             // separately from GameOS until hardware startup is verified.
             direct_streams = direct && atoi(direct);
             const char *buffers_on = getenv("BL_BUFFER_BATCH");
-            batch_buffers = plat_gameos_active && (buffers_on ? atoi(buffers_on) : plat_gameos_fast);
             const char *batch_levels = getenv("BL_MIP_BATCH");
             const char *images = getenv("BL_ASYNC_IMAGES"), *gxm = getenv("BL_GXM");
+            // Allow direct measurements on stock firmware and Vita3K
+            // without making the extra 512 KiB retention a stock default.
+            batch_buffers = buffers_on ? (plat_gameos_active || (gxm && atoi(gxm))) && atoi(buffers_on)
+                                       : plat_gameos_active && plat_gameos_fast;
             async_images = gxm && atoi(gxm) && (images ? atoi(images) : plat_gameos_fast);
             batch_mips = batch_levels ? atoi(batch_levels) : (plat_gameos_fast || async_images);
             const char *replay = getenv("BL_HUD_WORKER");

@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdatomic.h>
 #include <sched.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include "d3d9_render_mt.h"
@@ -26,8 +27,22 @@ uint32_t bl_guest_malloc(uint32_t n)
     return bl_h2g(arena + start);
 }
 _Noreturn void bl_fatal(const char *fmt, ...) { abort(); }
-void plat_log(const char *fmt, ...) {}
-uint64_t plat_us(void) { return 0; }
+static unsigned reports;
+void plat_log(const char *fmt, ...)
+{
+    if (strncmp(fmt, "[queue] ", 8)) return;
+    va_list ap;
+    va_start(ap, fmt);
+    unsigned frame = va_arg(ap, unsigned), bytes = va_arg(ap, unsigned);
+    assert(frame == 60 * ++reports && bytes > 0);
+    for (unsigned i = 0; i < 5; i++) {
+        unsigned count = va_arg(ap, unsigned);
+        unsigned long long us = va_arg(ap, unsigned long long);
+        assert(us == count * 5ull);
+    }
+    va_end(ap);
+}
+uint64_t plat_us(void) { static uint64_t now; return now += 5; }
 void bl_crash_thread_init(void) {}
 uint32_t bl_prof_mark(uint32_t id) { return 0; }
 void bl_prof_frame(void) {}
@@ -94,7 +109,11 @@ int main(int argc, char **argv)
     setenv("BL_RENDER_BATCH", argc > 1 ? argv[1] : "16", 1);
     setenv("BL_RENDER_THREAD", "1", 1);
     setenv("BL_HUD_WORKER", "1", 1);
-    setenv("BL_BUFFER_BATCH", "1", 1);
+    int stock = argc > 2;
+    if (stock) plat_gameos_active = plat_gameos_fast = 0;
+    int batching = !stock || atoi(argv[2]);
+    if (batching) setenv("BL_BUFFER_BATCH", "1", 1);
+    else unsetenv("BL_BUFFER_BATCH");
     setenv("BL_MIP_BATCH", "1", 1);
     setenv("BL_GXM", "1", 1);
     setenv("BL_ASYNC_IMAGES", "1", 1);
@@ -113,6 +132,7 @@ int main(int argc, char **argv)
     assert(uploads == 1);
     d3d_buffer_changed(&vb);
     d3d_buffer_changed(&ib);
+    assert(changes == (batching ? 0u : 2u));
     d3d_buffer_before_lock(&vb, 0, vb.size);
     assert(changes == 2);
     d3d_image_changed(subs[0]);
@@ -200,5 +220,7 @@ int main(int argc, char **argv)
     assert(!levels[2].mem && uploads == 4);
     d3d_render_free(&chain);
     assert((borrowed > 0) == !!(getenv("BL_RENDER_STREAMS") && atoi(getenv("BL_RENDER_STREAMS"))));
+    int benchmark = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
+    assert(reports == (benchmark ? (256 + 410) / 60 : 0));
     return 0;
 }
