@@ -41,3 +41,9 @@ Actual GPU execution and separate animation self time remain unavailable. Client
 ## Tests
 
 The fixed build passed 80 Python checks, the C index and cache invalidation tests, and an ARM replay of 64 frustum cases and 64 matrix cases against the original callbacks linked into the same ELF. The replay compares 128 CPU bytes and 48 output bytes, with the three system memory functions supplied by the harness. It exercised 128 matrix checks and 64 matrix hits. No visibility result was substituted. Both C fixtures also passed AddressSanitizer and UndefinedBehaviorSanitizer. It does not exercise gameplay, all ABI side effects or rendering. Each of the two VPKs passed all 100 payload checks. Kit creation at 125228f checks the replayed ELF hash. No VSC1 files or retail maps are inside the ZIPs.
+
+## Capture status at 61a1736
+
+Two control attempts and the original scene46a verification launch overlapped a compiler starting after the lock was acquired. All three are excluded. The initial prototype reached index initialization with 256 BEACH records before shutdown. The fixed scene46b attempt waited 360 seconds for a quiet host. CPU-intensive compilation persisted and the runner exited before launching Vita3K. There is no new accepted frame breakdown, visual comparison or gameplay result. The host fixtures and ARM replay establish functional evidence only. Keep the hardware controls and experimental packages separate.
+
+Resume via [the checkpoint](../CONTINUE_OPTIMIZATION.md) when the host is free. The first verification must show live coverage of the model path before any new timing claims or further substitutions.

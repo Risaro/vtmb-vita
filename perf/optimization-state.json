@@ -1776,6 +1776,15 @@
         ],
         "complete": false,
         "scene": "BEACH"
+      },
+      "scene46b_verify1": {
+        "launched": false,
+        "wait_seconds": 360,
+        "issues": [
+          "No quiet host window during compilation"
+        ],
+        "scene": "BEACH",
+        "eligible": false
       }
     }
   }
