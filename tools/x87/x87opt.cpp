@@ -28,6 +28,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/PromoteMemToReg.h"
+#include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/ADT/MapVector.h"
 #include <map>
@@ -571,6 +572,49 @@ static bool nativeGate(Module &M, StringRef name, StringRef helper) {
     return true;
 }
 
+static bool specializeHot(Module &M) {
+    auto hot = [](Function *f) {
+        return f && !f->isDeclaration() && f->getSection() == ".text.hot" &&
+               f->getName().starts_with("loc_") && f->getCallingConv() == CallingConv::Fast &&
+               f->getReturnType()->isVoidTy() && f->arg_size() == 1 &&
+               f->getArg(0)->getType()->isPointerTy() && !f->isVarArg() &&
+               !f->hasFnAttribute(Attribute::ReturnsTwice) && !f->hasFnAttribute(Attribute::OptimizeNone);
+    };
+    unsigned functions = 0, edges = 0, growth = 0;
+    for (auto &F : M) {
+        if (!hot(&F)) continue;
+        ++functions;
+        F.removeFnAttr(Attribute::OptimizeForSize);
+        F.removeFnAttr(Attribute::MinSize);
+        SmallVector<WeakTrackingVH, 8> sites;
+        for (auto &I : instructions(F))
+            if (auto *c = dyn_cast<CallInst>(&I); c && !c->isTailCall() && !c->hasOperandBundles() &&
+                c->arg_size() == 1 && c->getArgOperand(0) == F.getArg(0) &&
+                c->getCallingConv() == CallingConv::Fast && !c->isNoInline() &&
+                c->getCalledFunction() != &F && hot(c->getCalledFunction()))
+                sites.push_back(c);
+        unsigned budget = 384;
+        for (auto &site : sites) {
+            auto *c = dyn_cast_or_null<CallInst>(site);
+            if (!c) continue;
+            Function *target = c->getCalledFunction();
+            if (!hot(target) || target->hasFnAttribute(Attribute::NoInline)) continue;
+            unsigned size = target->getInstructionCount();
+            bool ranked = (F.getName() == "loc_200CC960" && target->getName() == "loc_200CE380") ||
+                          (F.getName() == "loc_20030AA0" && target->getName() == "loc_200305E0");
+            if (ranked ? size > 2304 : size > 128 || size > budget || growth + size > 32000) continue;
+            InlineFunctionInfo info;
+            if (!InlineFunction(*c, info).isSuccess()) continue;
+            if (!ranked) budget -= size;
+            else outs() << "fused " << F.getName() << "/" << target->getName() << ", ";
+            growth += size;
+            ++edges;
+        }
+    }
+    outs() << "speed " << functions << ", fused calls " << edges << ", cloned IR " << growth << ", ";
+    return functions != 0;
+}
+
 int main(int argc, char **argv) {
     LLVMContext C; SMDiagnostic e; auto M = parseIRFile(argv[1], e, C);
     if (!M) { e.print(argv[0], errs()); return 1; }
@@ -636,6 +680,12 @@ int main(int argc, char **argv) {
         while (std::getline(f, l)) if (l.compare(0, mod.size() + 1, mod + ":") == 0) h.insert(l.substr(mod.size() + 1));
         for (auto &F : *M) if (!F.isDeclaration() && h.count(F.getName().str())) F.setSection(".text.hot"), n++;
         outs() << "hot " << n << ", ";
+    }
+    if (auto *mode = getenv("X87_HOT_EDGES"); mode && StringRef(mode) == "1") {
+        if (getenv("X87_NATIVE_GATE") || getenv("X87_PROF") || getenv("X87_COV") || !specializeHot(*M)) {
+            errs() << "hot edges need a populated hot section without probes or native gates\n";
+            return 1;
+        }
     }
     if (const char *native = getenv("X87_NATIVE_GATE"); native && *native) {
         StringRef mode(native);

@@ -39,8 +39,8 @@ def tool(name, *args):
     return subprocess.check_output([sdk/"bin"/("arm-vita-eabi-"+name), *args], text=True)
 
 
-def symbols(elf):
-    names = set(CHAIN) | {"loc_"+key for key in GLOBALS} | {"nat_guest_return"}
+def symbols(elf, chain=CHAIN):
+    names = set(chain) | {"loc_20174090"} | {"loc_"+key for key in GLOBALS} | {"nat_guest_return"}
     found = {}
     for line in tool("nm", "-S", elf).splitlines():
         fields = line.split()
@@ -77,8 +77,9 @@ def region(address):
 
 
 class Trace:
-    def __init__(self, elf):
-        self.sym = symbols(elf)
+    def __init__(self, elf, fused=False):
+        self.chain = CHAIN[:2] if fused else CHAIN
+        self.sym = symbols(elf, self.chain)
         self.g = {k: self.sym["loc_"+k][0] for k in GLOBALS}
         vm = self.vm = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_ARM)
         vm.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A9)
@@ -86,17 +87,19 @@ class Trace:
         vm.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
         vm.mem_map(CPU, ARM_SP-CPU)
         vm.mem_map(WORLD, 0x430000)
-        for page in {addr & ~4095 for addr in self.g.values()}:
+        self.global_pages = {addr & ~4095 for addr in self.g.values()}
+        for page in self.global_pages:
             vm.mem_map(page, 4096)
-        # loc_20174090, the brush clipping epsilon, in prof35's first LOAD.
+        epsilon_addr = self.sym["loc_20174090"][0]
         with elf.open("rb") as stream:
-            stream.seek(0x1000 + 0x82f3d7c0 - 0x81000000)
+            stream.seek(0x1000 + epsilon_addr - 0x81000000)
             self.epsilon, = unpack("<d", stream.read(8))
-        vm.mem_map(0x82f3d000, 4096, uc.UC_PROT_READ)
-        vm.mem_write(0x82f3d7c0, pack("<d", self.epsilon))
+        check(self.epsilon == 0.03125, "unexpected clip epsilon")
+        vm.mem_map(epsilon_addr & ~4095, 4096, uc.UC_PROT_READ)
+        vm.mem_write(epsilon_addr, pack("<d", self.epsilon))
         self.ops = {}
         # Read only these three ARM-mode functions including literal pools.
-        for name in CHAIN:
+        for name in self.chain:
             base, size = self.sym[name]
             start = base & ~4095
             vm.mem_map(start, ((base+size+4095) & ~4095)-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -146,7 +149,7 @@ class Trace:
         if not self.seen:
             self.current["memory_instructions"] += 1
         for offset in range(size):
-            area = region(address+offset)
+            area = "guest_global" if ((address+offset) & ~4095) in self.global_pages else region(address+offset)
             if area in ("guest_stack", "guest_global", "brush_world") and "guest" not in self.seen:
                 self.current["guest_memory_instructions"] += 1
                 self.seen.add("guest")
@@ -206,7 +209,7 @@ class Trace:
               "ARM return or stack mismatch")
         check(unpack("<5I", vm.mem_read(CPU+12, 20)) == (5, GUEST_SP+20, 6, 7, 8),
               "guest stack or preserved register mismatch")
-        check(self.path == ([WALK, LEAF, WALK] if mode == "masked" else [WALK, LEAF, CLIP, LEAF, WALK]),
+        check(self.path == ([WALK, LEAF, WALK] if mode == "masked" or CLIP not in self.chain else [WALK, LEAF, CLIP, LEAF, WALK]),
               "unexpected path "+str(self.path))
         check(all(self.visits[name] == 1 for name in set(self.path)), "unexpected recursion")
         check(unpack("<I", vm.mem_read(g["209B0CA8"], 4))[0] == (mode != "masked"),
