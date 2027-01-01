@@ -32,6 +32,10 @@
 
 #include "plat.h"
 #include "plat_input.h"
+#include "vita_sticks.h"
+#include "bl_input.h"
+
+int bl_window_cursor_hidden(void);
 #include "dialog_input.h"
 #include "bl_vm.h"
 #include "llasm_cpu.h"
@@ -554,9 +558,9 @@ void plat_input_poll(uint32_t hwnd)
     static uint32_t old;
     static int stick_keys;  // W A S D held by the left stick (bits 0-3)
     static struct pointer_tap tap;
-    SceCtrlData pad;
-    memset(&pad, 0, sizeof pad);
-    sceCtrlPeekBufferPositive(0, &pad, 1);
+    SceCtrlData pad = {0};
+    if (sceCtrlPeekBufferPositive(0, &pad, 1) <= 0)
+        pad.lx = pad.ly = pad.rx = pad.ry = 128;
     int replies = dialog_visible(&vita_replies, pin_frame_number());
     static int previous_count;
     if (replies != previous_count) {
@@ -569,6 +573,13 @@ void plat_input_poll(uint32_t hwnd)
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1);
     int keyboard = keyboard_poll(&pad, &t);
     int barter = vita_barter_frame && pin_frame_number() - vita_barter_frame <= 2;
+    int camera = vita_camera_active(bl_window_cursor_hidden(), bl_input_mouse_exclusive(), replies, barter, keyboard);
+    static int ignored_touch, last_camera = -1;
+    if (last_camera != camera && getenv("BL_FRAME_STATS"))
+        plat_log("[input] camera %d, hidden %d, exclusive %d", camera, bl_window_cursor_hidden(), bl_input_mouse_exclusive());
+    last_camera = camera;
+    if (!t.reportNum) ignored_touch = 0;
+    if (ignored_touch) t.reportNum = 0;
     static uint32_t captured;
     captured &= pad.buttons;
     if (barter) captured |= pad.buttons & (SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
@@ -600,25 +611,30 @@ void plat_input_poll(uint32_t hwnd)
     if ((changed & now) & SCE_CTRL_DOWN) pin_wheel(-120);
     old = now;
 
-    // Left stick: movement keys, with a dead zone.
-    int lx = pad.lx - 128, ly = pad.ly - 128, want = 0;
-    if (ly < -50) want |= 1;  // W
-    if (lx < -50) want |= 2;  // A
-    if (ly > 50) want |= 4;   // S
-    if (lx > 50) want |= 8;   // D
+    int want = vita_movement(pad.lx - 128, pad.ly - 128, stick_keys);
+    // Keep the modifier out of menus, dialogue and terminal typing.
+    if (!camera) want &= ~STICK_WALK;
+    if ((want ^ stick_keys) & STICK_WALK) key_by_name("shift", !!(want & STICK_WALK));
     static const char *const wasd[4] = { "w", "a", "s", "d" };
     for (int i = 0; i < 4; i++)
         if ((want ^ stick_keys) & (1 << i)) key_by_name(wasd[i], (want >> i) & 1);
     stick_keys = want;
 
-    // Right stick: relative mouse motion, quadratic past a dead zone.
-    int rx = pad.rx - 128, ry = pad.ry - 128;
-    int dx = abs(rx) > 20 ? (rx * abs(rx)) / 600 : 0, dy = abs(ry) > 20 ? (ry * abs(ry)) / 600 : 0;
+    static struct vita_look look;
+    int dx, dy;
+    vita_look_step(&look, plat_us(), pad.rx - 128, pad.ry - 128, camera, &dx, &dy);
     if (dx || dy) pin_motion(dx, dy);
 
-    if (keyboard) {
+    // In mouse-look the game derives rotation from the absolute cursor
+    // relative to screen centre. Never post a touch cursor or a mouse click
+    // here. The use icon has already produced its normal Use key above.
+    static int loot_held;
+    if (keyboard || camera) {
         if (tap.down) pin_button(0, 0);
         tap = (struct pointer_tap){0};
+        if (!t.reportNum) loot_held = 0;
+        if (camera && t.reportNum && !touch_use && !touch_answer) ignored_touch = 1;
+        if (!touch_answer) return;
     }
     if (touch_use) return;
     if (t.reportNum && !tap.active && !touch_answer && replies) {
@@ -637,7 +653,6 @@ void plat_input_poll(uint32_t hwnd)
         y = 445;
         contact = 1;
     }
-    static int loot_held;
     if (!contact) loot_held = 0;
     if (barter && contact && !loot_held && !tap.active && (action || y >= 425 || x < 225 || x >= 670)) {
         vita_loot = (struct loot_press){ pin_frame_number(), x, y, 1 };
