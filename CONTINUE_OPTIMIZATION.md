@@ -15,7 +15,7 @@ set -e
 export VITASDK=${VITASDK:-$HOME/vitasdk}
 export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
 (cd build/bench/cpu46 && sha256sum -c artifacts.sha256)
-sha256sum --quiet -c build/bench/cpu46/source.sha256
+sh tools/vita_benchmark/replay.sh cpu46 cpu46replay
 sha256sum --quiet -c build/bench/cpu46/modules.sha256
 sh tools/vita_benchmark/test.sh
 ```
@@ -45,7 +45,7 @@ Use `perf/pairs.json` for like-for-like checks. The table in `perf/RESULTS.md` c
 
 The trig01 launches used the same archived LLVM inputs as the offline measurement. Both runtime source manifests match. Paired FSINCOS exceeded the CITY average and p95 regression thresholds and the BEACH p99 threshold. Keep it disabled. Direct GXM constant uploads require `BL_DIRECT_UNIFORMS=1`. The logged staging bytes count the intermediate copy avoided. They do not measure GPU memory usage. CPU42 uses a separate guest build with `X87_REP_TAIL=1` for shaderapidx9. It leaves the full DWORD copy and skips a proven zero byte count. The other 26 modules match CPU41.
 
-CPU45 and CPU46 use the native runtime at 823c5b4, restored at b71449b. To rebuild with existing guest objects use `X87_OUT=guest46 JOBS=2 sh tools/vita_benchmark/build.sh cpu46_local`. Compare its runtime manifest with build/bench/cpu46/source.sha256. CPU47 needs the isolated branch with the same guest objects.
+CPU45 and CPU46 use the native runtime at 823c5b4, restored at b71449b. To rebuild with existing guest objects use `X87_OUT=guest46 JOBS=2 sh tools/vita_benchmark/build.sh cpu46_local`. Compare runtime and third_party entries in its source manifest with build/bench/cpu46/source.sha256. The build script changed at c9ee80c to normalize compiler macros. CPU46 originally embedded the build directory in an assertion path in bl_gdi.o. The earlier cpu46final rebuild used another path and produced a different eboot. The replay script recovers the original prefix, checks ELF, VELF, eboot and every VPK member, and accepts fresh labels for independent builds. The original cpu46 package has the matching capture hashes. CPU47 needs the isolated branch with the same guest objects.
 
 For an independent rebuild of the CPU42 guest module, use a fresh output directory and LLVM 23. The trace command needs Unicorn 2.1.4 in the indicated local environment. It models REP and COM calls and checks the actual ARM function, resulting guest registers, shadow data and device upload arguments.
 
