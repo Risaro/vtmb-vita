@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include "bl_bulk.h"
 
 #include "llasm_cpu.h"
 
@@ -50,7 +51,7 @@ void bl_crt_CIlog_c(_cpu *cpu)
 void bl_crt_memcpy_c(_cpu *cpu)
 {
     uint32_t *args = REG2PTR(esp + 4);
-    if (args[2]) memmove(REG2PTR(args[0]), REG2PTR(args[1]), args[2]);
+    if (args[2]) bl_bulk_move(REG2PTR(args[0]), REG2PTR(args[1]), args[2]);
     eax = args[0];
 }
 

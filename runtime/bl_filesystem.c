@@ -32,10 +32,7 @@ extern char FileSystem_SymbolTable[];  // 0x1000CB20: the global CUtlSymbolTable
 #define TREE_HEADER 0x30  // this + 0x30: the elements' memory (pointer, count, grow), root, counts
 #define TREE_HEADER_SIZE 28
 
-struct fm_name {
-    const char *name;  // lowercased, in the index's pool
-    int32_t at;        // its place in tree order
-};
+#include "bl_file_index.h"
 
 struct fm_tree {
     const uint8_t *self;
@@ -61,11 +58,6 @@ static const char *entry_name(_cpu *cpu, uint32_t symtab, const uint8_t *elems, 
     const uint8_t *st = REG2PTR(symtab);
     const uint8_t *se = REG2PTR(*(const uint32_t *)(st + 4));
     return REG2PTR(*(const uint32_t *)(se + 20 * (size_t)sym + 0x10) + *(const uint32_t *)(st + 0x20));
-}
-
-static int by_name(const void *a, const void *b)
-{
-    return strcmp(((const struct fm_name *)a)->name, ((const struct fm_name *)b)->name);
 }
 
 static int by_place(const void *a, const void *b)
@@ -122,7 +114,7 @@ static void index_tree(_cpu *cpu, struct fm_tree *t, uint32_t symtab, const uint
             k = p;
         }
     }
-    qsort(t->names, (size_t)n, sizeof *t->names, by_name);
+    sort_index(t->names, (size_t)n);
 }
 
 // The places in tree order of the names starting with `prefix` (lowercase, `len` long)

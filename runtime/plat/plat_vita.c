@@ -455,6 +455,7 @@ static uint32_t reply_buttons(uint32_t raw, int count)
 }
 
 #include "vita_keyboard.h"
+#include "d3d9/d3d9_pack.h"
 _Atomic unsigned vita_keyboard;
 
 
@@ -752,6 +753,7 @@ int main(int argc, char **argv)
     read_config();
 #ifdef BL_GAMEOS
     plat_gameos_start();
+    if (plat_gameos_active) d3d_pack_init();
     if (!plat_gameos_active)  // GameOS owns the clocks.
 #endif
     {

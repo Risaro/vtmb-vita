@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "bl_bulk.h"
 
 #include "llasm_cpu.h"
 #include "plat.h"
@@ -372,7 +373,12 @@ uint32_t bl_guest_calloc(uint32_t count, uint32_t size)
     uint64_t total = (uint64_t)count * size;
     if (total > UINT32_MAX) return 0;
     uint32_t g = bl_guest_malloc((uint32_t)total);
-    if (g) memset(bl_g2h(g), 0, (size_t)total);
+    if (g) {
+#ifdef BL_GAMEOS
+        if (total >= (128u << 10) && bl_bulk_split(bl_g2h(g), NULL, (uint32_t)total, 0)) return g;
+#endif
+        memset(bl_g2h(g), 0, (size_t)total);
+    }
     return g;
 }
 

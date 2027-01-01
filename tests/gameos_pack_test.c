@@ -1,5 +1,8 @@
 // Compare split uploads against the original per-pixel and Morton formulas.
 #include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+#include "bl_file_index.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +14,7 @@ unsigned plat_gameos_cpus;
 static atomic_uint pinned;
 unsigned plat_vita_affinity(const char *role, unsigned mask)
 {
-    assert(!strcmp(role, "texture") && (mask == 2 || mask == 8));
+    assert(!strcmp(role, "bulk") && (mask == 2 || mask == 8));
     atomic_fetch_or(&pinned, mask);
     return mask;
 }
@@ -45,6 +48,52 @@ static void check(enum pack_format fmt, unsigned w, unsigned h)
     assert(!memcmp(expected, output, sizeof output));
 }
 
+static void *copy_stress(void *unused)
+{
+    (void)unused;
+    static uint8_t dst[300000];
+    for (unsigned i = 0; i < 300; i++) {
+        unsigned n = sizeof dst - i;
+        bl_bulk_move(dst, input + i, n);
+        assert(!memcmp(dst, input + i, n));
+    }
+    return NULL;
+}
+
+static void test_bulk(unsigned helpers)
+{
+    uint32_t v = 0xff807123;
+    assert(!bl_bulk_split(output, NULL, 131073, v));
+    assert(!bl_bulk_split(output, input, 131071, 0));
+    if (helpers) {
+        assert(bl_bulk_split(output + 1, NULL, 200004, v));
+        for (int i = 0; i < 200004; i += 4) assert(!memcmp(output + 1 + i, &v, 4));
+        assert(bl_bulk_split(output, NULL, 200008, 0));
+        for (int i = 0; i < 200008; i++) assert(!output[i]);
+    }
+    memcpy(output, input, 300000);
+    bl_bulk_move(output + 101, output, 250000);
+    assert(!memcmp(output + 101, input, 250000));
+    enum { N = 4243 };
+    struct fm_name names[N];
+    char keys[N][24];
+    for (int i = 0; i < N; i++) {
+        snprintf(keys[i], sizeof keys[i], "path%d", (i * 193) % 823);
+        names[i] = (struct fm_name){keys[i], i};
+    }
+    sort_index(names, N);
+    uint8_t used[N] = {0};
+    for (int i = 0; i < N; i++) {
+        if (i) assert(strcmp(names[i-1].name, names[i].name) <= 0);
+        assert(!used[names[i].at]++);
+        assert(names[i].name == keys[names[i].at]);
+    }
+    pthread_t thread;
+    assert(!pthread_create(&thread, NULL, copy_stress, NULL));
+    for (int i = 0; i < 160; i++) check(PACK_DXT16, 128, 128);
+    assert(!pthread_join(thread, NULL));
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2 || argc == 3);
@@ -62,6 +111,7 @@ int main(int argc, char **argv)
     if (argc > 2) setenv("BL_MESH_WORKERS", "1", 1);
     assert(d3d_pack_init() == helpers);
     for (size_t i = 0; i < sizeof input; i++) input[i] = rand();
+    test_bulk(helpers);
     for (int k = 0; k < 8; k++) {
         input[0] ^= 0xff;
         for (int fmt = PACK_BGR565; fmt <= PACK_BGRA4444; fmt++) {

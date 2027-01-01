@@ -4,10 +4,12 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build/gameos
 compile_test() {
+    extra=
+    if [ "$1" = queue ]; then extra=runtime/d3d9/d3d9_pack.c; fi
     "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -pthread -no-pie -ffunction-sections -fdata-sections \
         -Wl,--gc-sections -DBL_GAMEOS -Iruntime -Iruntime/plat -Iruntime/d3d9 \
         -Ireference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support \
-        "tests/gameos_${1}_test.c" "runtime/$2.c" -o "build/gameos/${1}_test"
+        "tests/gameos_${1}_test.c" "runtime/$2.c" $extra -o "build/gameos/${1}_test"
 }
 support=reference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support
 for op in movs stos cmps; do
@@ -22,7 +24,7 @@ build/gameos/frame_times_test
 "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime/plat tests/vita_sticks_test.c -o build/gameos/sticks_test
 build/gameos/sticks_test
 compile_test pack d3d9/d3d9_pack
-for mask in 1 7 13 15; do
+for mask in 1 3 7 13 15; do
     timeout 20 build/gameos/pack_test "$mask"
     timeout 20 build/gameos/pack_test "$mask" mesh
 done

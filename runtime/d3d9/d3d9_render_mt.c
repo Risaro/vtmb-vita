@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include "bl_bulk.h"
 #include <unistd.h>
 
 #include "bl_prof.h"
@@ -620,7 +621,7 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
             c->at[i] = (int64_t)(uintptr_t)bl_g2h(s->stream[i]->mem) + copy[i][0] - (int64_t)first * s->stream_stride[i];
             continue;
         }
-        memcpy(p, (const uint8_t *)bl_g2h(s->stream[i]->mem) + copy[i][0], copy[i][1]);
+        bl_bulk_move(p, (const uint8_t *)bl_g2h(s->stream[i]->mem) + copy[i][0], copy[i][1]);
         c->at[i] = (int64_t)(p - ring) - (int64_t)first * s->stream_stride[i];
         p += ALIGN(copy[i][1]);
     }
@@ -655,7 +656,7 @@ void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
     uint8_t *p = (uint8_t *)c + ALIGN(sizeof *c);
     c->type = type, c->min_index = min_index, c->nverts = nverts, c->count = count, c->index_format = index_format;
     c->stride = stride, c->indices = 0;
-    memcpy(p, bl_g2h(data), vsize), c->data = (uint32_t)(p - ring), p += ALIGN(vsize);
+    bl_bulk_move(p, bl_g2h(data), vsize), c->data = (uint32_t)(p - ring), p += ALIGN(vsize);
     if (isize) memcpy(p, bl_g2h(indices), isize), c->indices = (uint32_t)(p - ring);
     post(c, OP_DRAW_UP, n);
     nqueued++;
