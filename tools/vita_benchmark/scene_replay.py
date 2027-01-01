@@ -1,4 +1,5 @@
 """Functional replay of the actual linked scene entry points. No timing model."""
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -104,10 +105,14 @@ def test(elf):
         results[name]=dict(cases=64,changed_cpu_bytes=sorted(differences))
     for field in ('reused','checks','rejected'):
         results[field]=struct.unpack('<II',vm.mem_read(syms[field],8))
-    print(json.dumps(results,indent=2))
     assert all(not results[key]['changed_cpu_bytes'] for key in ids)
     assert results['reused']==(0,64) and results['checks']==(0,128)
+    with elf.open('rb') as f:
+        results['elf_sha256']=hashlib.file_digest(f,'sha256').hexdigest()
+    results['passed']=True
+    print(json.dumps(results,indent=2))
 
 
 if __name__=='__main__':
+    if not __debug__: raise RuntimeError('checks require assertions')
     test(Path(sys.argv[1]))
