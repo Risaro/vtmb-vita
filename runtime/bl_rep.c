@@ -78,14 +78,18 @@ uint32_t CCALL x86_repe_cmpsb(CPU)
     if (!n) return 0;
     if (eflags & DF) return bl_scalar_cmpsb(cpu);
     // Only read aligned words. A short-circuit mismatch must not touch
-    // the next page. Leave at least one pair for the final flag result.
-    if (!((src | dst) & 3)) {
-        while (n > 4) {
-            uint32_t a, b;
+    // the next page.
+    if (!((src | dst) & 3) && n >= 4) {
+        uint32_t a, b;
+        do {
             memcpy(&a, REG2PTR(src), 4);
             memcpy(&b, REG2PTR(dst), 4);
             if (a != b) break;
             src += 4, dst += 4, n -= 4;
+        } while (n >= 4);
+        if (!n) {
+            esi = src, edi = dst, ecx = 0;
+            return ((const uint8_t *)&a)[3] * 257u;
         }
     }
     uint32_t a, b;
@@ -93,7 +97,8 @@ uint32_t CCALL x86_repe_cmpsb(CPU)
         a = *(const uint8_t *)REG2PTR(src);
         b = *(const uint8_t *)REG2PTR(dst);
         src++, dst++, n--;
-    } while (n && a == b);
+        if (a != b) break;
+    } while (n);
     esi = src, edi = dst, ecx = n;
     return a | (b << 8);
 }
