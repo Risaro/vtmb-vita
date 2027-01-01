@@ -23,6 +23,7 @@ SCENES = dict(CITY='sm_hub_1', BEACH='sm_pier_1', MENU='', EMPTY_SCENE='sm_pier_
               STREAMING_TRANSITION='sm_hub_1')
 MODES = {
     **dict.fromkeys(rain.MODES, ''),
+    **dict.fromkeys(rain.PACKED, ''),
     'no_precipitation': '+particles_enable_precipitation 0',
     'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
     'world': '+r_drawentities 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
@@ -209,6 +210,7 @@ def launch(a, out):
 
 
 def main():
+    global BOX
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('eboot',type=Path)
     parser.add_argument('scene',choices=SCENES)
@@ -231,12 +233,21 @@ def main():
     a = parser.parse_args()
     if not re.fullmatch('[a-zA-Z0-9_-]{1,48}',a.label) or not 1<=a.start<a.end or a.end%60:
         parser.error('use a short alphanumeric label and end on a 60-frame boundary')
+    if a.mode in rain.PACKED:
+        if a.scene!='BEACH' or a.profile:
+            parser.error('packed rain diagnostics require BEACH without profiling')
+        BOX=BENCH/('sandbox-'+a.mode)
+        if BOX.is_symlink():
+            parser.error('unexpected diagnostic sandbox link')
     a.seed=a.seed.resolve()
     out=BENCH/'runs'/a.label
     out.mkdir(parents=True)
     with (BENCH/'.lock').open('w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        fresh=not BOX.exists()
         cfg=setup(a.seed)
+        if a.mode in rain.PACKED:
+            rain.packed_fixture(a.seed,BOX,MOD,out,a.mode,fresh)
         shutil.copyfile(cfg,out/'config.yml')
         target=BOX/'profile/ux0/app'/TITLE/'eboot.bin'
         target.unlink(missing_ok=True)

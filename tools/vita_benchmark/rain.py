@@ -78,3 +78,39 @@ def fixture(box, mod, out, mode):
     with temporary(guard, meta['fixture'].encode()):
         with temporary(target, data):
             yield
+
+
+PACKED = {'packed_full': 1, 'packed_half': 2}
+
+
+def packed_fixture(seed, box, mod, out, mode, fresh):
+    source = (seed/mod).parent/'Vampire'
+    entries = packed_particles(source).get(NAME.lower(), [])
+    if len(entries)!=1 or not 1<=entries[0][2]<=8192:
+        raise ValueError('need one matching packed emitter')
+    pack, offset, length = entries[0]
+    target = (box/mod).parent/'Vampire'/pack.name
+    if (box.is_symlink() or not target.resolve().is_relative_to(box.resolve())
+            or target.is_symlink() or target.samefile(pack) or target.stat().st_nlink!=1
+            or target.stat().st_size != pack.stat().st_size):
+        raise ValueError('expected an independent sandbox pack')
+    with pack.open('rb') as f:
+        f.seek(offset)
+        original = f.read(length)
+    data = scaled(original, PACKED[mode])
+    if len(original)!=length or len(data)>length or not original.endswith(b'\n'):
+        raise ValueError('invalid fixed-length particle entry')
+    data = data.ljust(length,b' ')
+    with target.open('r+b' if fresh else 'rb') as f:
+        f.seek(offset)
+        if f.read(length)!=(original if fresh else data):
+            raise ValueError('unexpected packed emitter content')
+        if fresh and data!=original:
+            f.seek(offset)
+            f.write(data)
+            f.seek(offset)
+            if f.read(length)!=data:
+                raise ValueError('sandbox emitter validation failed')
+    meta = dict(pack=pack.name,offset=offset,length=length,original=hashlib.sha256(original).hexdigest(),
+                fixture=hashlib.sha256(data).hexdigest(),rates=spawn_rates(data))
+    (out/'rain.json').write_text(json.dumps(meta,indent=2)+'\n')
