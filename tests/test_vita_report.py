@@ -1,0 +1,105 @@
+"""Synthetic timing and format tests. No game assets or device required."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools/vita_benchmark"))
+import report
+
+
+def batch(last, dt=10000):
+    return f"[bench] {last}" + f" {dt},1200,98,1240,210" * 30 + "\n"
+
+
+def result(text):
+    return report.summarize(text, "vita3k", "BEACH", "test", 30, 90)
+
+
+class ReportTest(unittest.TestCase):
+    def test_metrics(self):
+        rows = batch(60) + batch(90).replace("10000", "40000", 1)
+        r = result(rows)
+        self.assertTrue(r["valid"])
+        self.assertAlmostEqual(r["fps_avg"], 1000 / 10.5)
+        self.assertEqual((r["fps_median"], r["fps_1pct_low"]), (100, 25))
+        self.assertEqual((r["p95_ms"], r["p99_ms"], r["worst_ms"]), (10, 40, 40))
+        self.assertEqual((r["render_ms"], r["present_ms"]), (1.2, .21))
+        self.assertEqual((r["draws"], r["triangles"]), (98, 1240))
+        self.assertIsNone(r["asset_stalls"])
+        self.assertIsNone(r["gpu_ms"])
+        self.assertIsNone(r["shader_stall_ms"])
+        self.assertIn("100.000", report.markdown(r))
+
+    def test_failure_detection(self):
+        ok = batch(60) + batch(90)
+        for log in ("", batch(60), batch(90) + batch(60), batch(60, 0) + batch(90),
+                    batch(60) + ok, ok + "[crash] sig 11", ok + "[heap] full asking",
+                    ok + "[gxm] line 341: sceGxmBeginScene", "[input] camera 0\n" + ok,
+                    batch(60) + "[load] reading foo.bsp at 100 ms\n" + batch(90)):
+            self.assertFalse(result(log)["valid"])
+        self.assertIsNone(result(batch(60))["fps_avg"])
+        self.assertIsNone(result("")["crash"])
+        self.assertTrue(result(ok + "[crash] sig 11")["crash"])
+
+    def test_regression(self):
+        ok = result(batch(60)+batch(90))
+        slow = result(batch(60, 16000) + batch(90))
+        self.assertIn("fps_avg", report.compare(ok, slow)["regressions"])
+        self.assertFalse(report.compare(slow, ok)["regressions"])
+        for mismatch in (dict(ok, environment="hardware"), dict(ok, start=42), result("")):
+            with self.assertRaises(ValueError):
+                report.compare(ok, mismatch)
+
+    def test_subsystems(self):
+        log = (batch(90) + batch(120) +
+               "[queue] 120 bytes 60000 count/us space 1/30000 frame 3/60000 drain 0/0 image 1/600 stream 0/0\n"
+               "[gxm] frame 120: ...\n[scratch] 1 flushes, 206 KiB peak, 112 KiB uniforms/frame\n"
+               "[io] bulk 10 calls 1000000 bytes 10000 us 2 stalls 9000 stall_us 6000 max_us\n"
+               "[gxm] shader 4321ffff0000ffff 60 ms, peak 150 KiB\n")
+        r = report.summarize(log, "hardware", "CITY", "dev", 60, 120)
+        self.assertEqual(r["subsystems"]["queue_frame_wait_ms"], 1)
+        self.assertEqual(r["subsystems"]["scratch_flushes"], 1)
+        self.assertEqual(r["shader_stall_ms"], 60)
+        self.assertEqual((r["asset_stalls"], r["asset_stall_ms"]), (2, 9))
+
+    def test_runtime_format(self):
+        # Exercise the actual C emitter across two resets of the 60-frame sum.
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "bench"
+            subprocess.run(["cc", "-Iruntime/plat", "-Iruntime/d3d9", "-Wall", "-Werror",
+                            "-x", "c", "-", "-o", str(exe)], input="""
+#include "d3d9_bench.h"
+#include <stdarg.h>
+void plat_log(const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); puts("");
+}
+int main(void) {
+    for (unsigned n = 1; n <= 150; n++)
+        gxm_bench_sample(n, n*25000, ((n-1)%60+1)*500, 300, 24000, 50);
+}
+""", cwd=ROOT, text=True, check=True)
+            data = subprocess.check_output([exe], text=True)
+            r = report.summarize(data, "hardware", "MENU", "test", 1, 150)
+            self.assertEqual((r["frames"], r["render_ms"], r["fps_avg"]), (149, .5, 40))
+
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            script = [sys.executable, report.__file__]
+            for i, dt in enumerate((10000, 13000)):
+                (path / "log").write_text(batch(60, dt) + batch(90, dt))
+                subprocess.run(script + ["summarize", "log", "--scenario", "CITY", "--build", str(i),
+                                         "--environment", "vita3k", "--start", "30", "--end", "90",
+                                         "--json", str(i)], cwd=path, check=True)
+            p = subprocess.run(script + ["compare", "0", "1", "--json", "diff", "--markdown", "diff.md"], cwd=path)
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("p95_ms", json.loads((path / "diff").read_text())["regressions"])
+            self.assertIn("Regressions", (path / "diff.md").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
