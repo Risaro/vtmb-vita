@@ -41,7 +41,7 @@ def _measure(rows):
 def _subsystems(lines, start, end):
     blocks = range(((start + 59) // 60 + 1) * 60, end + 1, 60)
     gxm = None
-    specialization, staging, visits = [], [], []
+    specialization, staging, visits, slow_draws = [], [], [], []
     scratch, queue, sync, uniforms, methods = [], [], [], [], []
     for line in lines:
         if m := re.search(r"\[gxm\] frame (\d+):", line):
@@ -65,6 +65,9 @@ def _subsystems(lines, start, end):
             values = {k:int(v) for k,v in re.findall(r"(\w+)=(\d+)", line)}
             if values.pop("window", None) == 60 and values.get("frame") in blocks:
                 methods.append(values)
+        if m := re.search(r"\[drawmax\] frame (\d+) us (\d+) type (\d+) count (\d+) vs (\d+) ps (\d+)", line):
+            if gxm in blocks and gxm - 60 < int(m[1]) <= gxm:
+                slow_draws.append((gxm, *map(int, m.groups())))
         if m := re.search(r"\[visits\] frame (\d+) slots (\d+) checks (\d+) hits (\d+)", line):
             if int(m[1]) in blocks:
                 visits.append(tuple(map(int, m.groups())))
@@ -77,6 +80,10 @@ def _subsystems(lines, start, end):
         result.update(scratch_flushes=sum(r[1] for r in scratch),
                       scratch_peak_kib=max(r[2] for r in scratch),
                       uniforms_kib_per_frame=fmean(r[3] for r in scratch))
+    if slow_draws and [r[0] for r in slow_draws] == list(blocks):
+        _, frame, us, primitive, count, vs, ps = max(slow_draws, key=lambda row: row[2])
+        result["longest_draw"] = dict(frame=frame, ms=us/1000, primitive=primitive, count=count,
+                                      vertex_shader=vs, pixel_shader=ps)
     if visits and [r[0] for r in visits] == list(blocks) and all(
             r[1] == visits[0][1] and r[2] >= r[3] for r in visits):
         result.update(cache_slots=visits[0][1], cache_checks_per_frame=fmean(r[2] for r in visits)/60,

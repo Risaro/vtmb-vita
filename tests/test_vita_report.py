@@ -20,6 +20,15 @@ def result(text):
 
 
 class ReportTest(unittest.TestCase):
+    def test_longest_draw(self):
+        rows = ['[gxm] frame 60:', '[drawmax] frame 12 us 15500 type 4 count 10 vs 5 ps 6',
+                '[gxm] frame 120:', '[drawmax] frame 88 us 1000 type 5 count 6 vs 0 ps 2']
+        value = report._subsystems(rows, 0, 120)['longest_draw']
+        self.assertEqual(value, dict(frame=12, ms=15.5, primitive=4, count=10,
+                                     vertex_shader=5, pixel_shader=6))
+        self.assertIsNone(report._subsystems(rows[:-1], 0, 120))
+        self.assertIsNone(report._subsystems(rows[:-1]+[rows[-1].replace('88','24')], 0, 120))
+
     def test_cache_visits(self):
         rows = ['[visits] frame 60 slots 512 checks 6000 hits 4800',
                 '[visits] frame 120 slots 512 checks 3000 hits 2400']
