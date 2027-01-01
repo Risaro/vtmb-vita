@@ -46,6 +46,20 @@ class ReportTest(unittest.TestCase):
         self.assertFalse(read(log.replace("skipped 1200","skipped 0"))["valid"])
         self.assertFalse(read(log.replace("no_gxm_draws","production"))["eligible"])
 
+    def test_producer_isolation(self):
+        def read(text):
+            return report.summarize(text,"vita3k","BEACH","test",360,420)
+        log = ("[config] BL_BENCH_MODE=no_draw_commands\n[load] reading sm_pier_1.bsp at 3 ms\n"
+               "[input] camera 1\n"+batch(390)+batch(420)+"[drop] frame=420 calls=1200\n")
+        self.assertFalse(read(log)["valid"])
+        log = log.replace(",98,1240,",",0,0,")
+        self.assertTrue(read(log)["valid"])
+        self.assertFalse(read(log)["eligible"])
+        for bad in [log.replace("calls=1200","calls=0"), log.replace("frame=420","frame=360"),
+                    log+"[drop] frame=420 calls=1\n", log.replace("no_draw_commands","production")]:
+            self.assertFalse(read(bad)["valid"])
+            self.assertFalse(read(bad)["eligible"])
+
     def test_longest_draw(self):
         rows = ['[gxm] frame 60:', '[drawmax] frame 12 us 15500 type 4 count 10 vs 5 ps 6',
                 '[gxm] frame 120:', '[drawmax] frame 88 us 1000 type 5 count 6 vs 0 ps 2']

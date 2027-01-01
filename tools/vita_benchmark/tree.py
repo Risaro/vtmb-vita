@@ -24,6 +24,21 @@ LANE = re.compile(r"\[tree\] lane ([01])" + "".join(" " + k + r" (\d+)" for k in
 FUNCTION = re.compile(r"\[tree-fn\] ([01]) " + HEX + r" (\d+) (\d+)")
 END = re.compile(r"\[tree\] end rows (\d+)")
 NAMES = ("game", "render")
+SCOPES = {
+    "loc_200E7C30": "static prop DrawModel",
+    "loc_200E78F0": "static prop SetupBones",
+    "loc_200A6640": "model render DrawModel",
+    "loc_200A5F00": "studio dispatch",
+    "loc_20078440": "model frustum test",
+    "loc_2C004F00": "studio DrawModel",
+    "loc_2C01A600": "studio pass selection",
+    "loc_2C01A690": "studio pass traversal",
+    "loc_2C01D9F0": "mesh material loop",
+    "loc_2C013610": "studio material binding",
+    "loc_200CC960": "particle simulation",
+    "loc_200CE380": "particle tracks",
+    "loc_20114780": "cache check",
+}
 
 
 def require(ok, message):
@@ -121,6 +136,12 @@ def summarize(text, elf):
         for kind, group in grouped.items():
             out["top_"+kind] = sorted(group, key=rank)[:20]
             out[kind+"_self"] = sum(r["self"] for r in group)
+        if lane == "game":
+            out["scopes"] = {k:dict(description=v, sample=None) for k,v in SCOPES.items()}
+            for row in grouped["guest"]:
+                for key in row.get("aliases", [row["symbol"]]):
+                    if key in SCOPES:
+                        out["scopes"][key]["sample"] = row
         result["lanes"][lane] = out
         if unresolved:
             result["warnings"].append(f"{lane} has {len(unresolved)} unresolved addresses. Check the ELF.")

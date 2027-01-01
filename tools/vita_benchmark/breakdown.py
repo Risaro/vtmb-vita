@@ -98,7 +98,25 @@ def report(bench, names):
                     and ref['eboot_sha256']==r['eboot_sha256']):
                 comparisons[label+' vs '+n] = comparison(ref,r)
                 break
-    return dict(environment='vita3k',production_eligible=False,
+    groups = {}
+    for scene in ('BEACH','CITY'):
+        modes = {v['mode']:v for v in runs.values() if v['scenario']==scene and 'studio' in v
+                 and v['power_screen'] and v['mode'] in ('no_static_props','no_entities')}
+        if len(modes)!=2:
+            continue
+        base = next((v for v in runs.values() if v['scenario']==scene and v['mode']=='profile_scene'
+                    and v['power_screen'] and v['eboot_sha256']==modes['no_static_props']['eboot_sha256']),None)
+        if not base:
+            continue
+        def decompose(a,b):
+            out = comparison(a,b)
+            out['model_delta'] = a['studio']['calls']-b['studio']['calls']
+            out['studio_delta_ms'] = round(a['studio']['guest_ms']-b['studio']['guest_ms'],4)
+            out['draw_classes'] = {k:round(a['gxm'][k]-b['gxm'][k],3) for k in ('opaque','tested','blended')}
+            return out
+        groups[scene] = dict(static_toggle=decompose(base,modes['no_static_props']),
+             remaining_entity_effects=decompose(modes['no_static_props'],modes['no_entities']))
+    return dict(environment='vita3k',production_eligible=False,workload_differences=groups,
                 unavailable_ms=['GPU execution','guest x87','guest flags','guest memory',
                                 'exclusive BSP traversal','exclusive entity processing'],
                 runs=runs, contrasts=comparisons)
@@ -129,6 +147,14 @@ def markdown(data):
                    r['decode']['draw_ms'],r['gxm']['submit_ms'],r['decode']['image_ms'],r['decode']['buffer_ms']]
         lines.append('| '+name+' | '+' | '.join('-' if v is None else f'{v:.3f}' for v in values)+' |')
     lines += ['', 'The JSON includes nested compatibility counts. Each successive condition narrows the previous set. A matching pair still requires hazard and visibility checks. A model flag or sampler name alone cannot identify a Source pass.', '']
+    for scene,parts in data['workload_differences'].items():
+        lines += ['## '+scene+' draw differences','','The entity switch also suppresses static props. The second row therefore starts with static props already disabled. These differences include effects and workload interactions. They do not measure exclusive CPU time or runtime gains.', '',
+                  '| Change | DrawModel | Draws | Opaque | Alpha test | Blended | Frame (ms) | DrawModel (ms) |',
+                  '|---|---:|---:|---:|---:|---:|---:|---:|']
+        for label,part in parts.items():
+            c = part['draw_classes']
+            lines.append(f"| {label} | {part['model_delta']:.1f} | {part['draw_delta']:.2f} | {c['opaque']:.2f} | {c['tested']:.2f} | {c['blended']:.2f} | {part['delta_ms']:.2f} | {part['studio_delta_ms']:.2f} |")
+        lines.append('')
     return '\n'.join(lines)
 
 
