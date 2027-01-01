@@ -2048,37 +2048,68 @@ static uint32_t *moved_constants(const struct scene_list *l, const struct scene_
 }
 
 // BL_GPU_TEST=1: how long the graphics chip takes for a repeated picture, its vertices and its pixels, and what of the scene that is
-// for: every two seconds another part is left out. Only pictures sent to an idle chip are timed.
+// for. Three times a second (BL_GPU_TEST=<ms>: another pause) the chip is emptied and draws the same scene twice, whole and with one
+// part left out; nothing else is sent until each is done. These pictures are not shown. The waiting slows the game down: no frame
+// rate of such a run means anything.
 enum { PART_ALL, PART_NO_PIXELS, PART_NO_BLEND, PART_NO_CUTOUT, PART_NO_BONES, PART_NO_MODELS, PART_NO_WORLD, PART_OPAQUE_ONLY, PART_NO_TEXTURES, PARTS };
 static const char *const part_name[PARTS] = { "all", "no pixels", "no blending", "no cutouts", "no skinned models", "no models", "models only", "neither blending nor cutouts", "white textures" };
-static struct { int on, part; SceUID sem; volatile int busy; uint64_t sent, vertex, pixel; unsigned n, seq, tris, draws; uint64_t since; } chip;
-
-static int chip_thread(SceSize n, void *arg)
-{
-    (void)n, (void)arg;
-    for (;;) {
-        sceKernelWaitSema(chip.sem, 1, NULL);
-        SceGxmNotification v = { fence + 2, chip.seq }, p = { fence + 1, chip.seq };
-        sceGxmNotificationWait(&v);
-        uint64_t a = plat_us();
-        sceGxmNotificationWait(&p);
-        uint64_t b = plat_us();
-        chip.vertex += a - chip.sent, chip.pixel += b - a, chip.n++;
-        atomic_thread_fence(memory_order_release);
-        chip.busy = 0;
-    }
-    return 0;
-}
+enum { CHIP_PAIRS = 5 };
+struct chip_time { uint64_t vertex, pixel; unsigned tris, draws; };
+static struct { int on, part, timed, next; unsigned tris, draws, lost; uint64_t due; struct { struct chip_time whole, less; unsigned n; } sum[PARTS]; } chip;
 
 static void chip_start(void)
 {
     chip.on = getenv("BL_GPU_TEST") ? atoi(getenv("BL_GPU_TEST")) : 0;
+    if (chip.on == 1) chip.on = 300;
     if (!chip.on) return;
-    fence[2] = 0;
-    chip.sem = sceKernelCreateSema("chip", 0, 0, 1, NULL);
-    SceUID t = sceKernelCreateThread("chip", chip_thread, 0x10000100 - 20, 0x4000, 0, 0, NULL);
-    if (chip.sem < 0 || t < 0 || sceKernelStartThread(t, 0, NULL) < 0) chip.on = 0;
-    plat_log("[chip] timing %s", chip.on ? "on" : "failed");
+    fence[2] = 0, chip.next = 1;
+    plat_log("[chip] timing on, every %d ms; frame rates of this run mean nothing", chip.on);
+}
+
+static int replay_scene(float t);
+
+// Draws the kept scene without `part` on the idle chip and waits for it. Looks every 50 us: sceGxmNotificationWait waits for one
+// exact value and would not return if it were missed.
+static int chip_scene(int part, struct chip_time *to)
+{
+    chip.part = part, chip.timed = 1, chip.tris = chip.draws = 0;
+    int ok = replay_scene(1);
+    uint64_t sent = plat_us(), vertex = 0, now = sent;
+    chip.part = PART_ALL, chip.timed = 0;
+    while (ok && (int32_t)(fence[1] - replay.seq) < 0) {
+        now = plat_us();
+        if (!vertex && fence[2] == replay.seq) vertex = now;
+        if (now - sent > 2000000) ok = 0;
+        else sceKernelDelayThread(50);
+    }
+    if (!ok) { chip.lost++; return 0; }
+    now = plat_us();
+    if (!vertex) vertex = now;
+    to->vertex += vertex - sent, to->pixel += now - vertex, to->tris += chip.tris, to->draws += chip.draws;
+    return 1;
+}
+
+static void chip_compare(void)
+{
+    if (plat_us() < chip.due || !SHOWN->ready || !replay.color->mem || ring_at + (64u << 10) > SEG) return;
+    int i = chip.next, second = chip.sum[i].n & 1;  // which comes first alternates
+    struct chip_time whole = { 0 }, less = { 0 };
+    sceGxmFinish(ctx);
+    int ok = chip_scene(second ? i : PART_ALL, second ? &less : &whole) && chip_scene(second ? PART_ALL : i, second ? &whole : &less);
+    last_vertex.variant = NULL;
+    chip.due = plat_us() + (unsigned)chip.on * 1000u, chip.next = i + 1 == PARTS ? 1 : i + 1;
+    if (!ok) { if (chip.lost < 4) plat_log("[chip] a scene was not timed"); return; }
+    struct chip_time *w = &chip.sum[i].whole, *l = &chip.sum[i].less;
+    w->vertex += whole.vertex, w->pixel += whole.pixel, w->tris += whole.tris, w->draws += whole.draws;
+    l->vertex += less.vertex, l->pixel += less.pixel, l->tris += less.tris, l->draws += less.draws;
+    unsigned n = ++chip.sum[i].n;
+    if (n < CHIP_PAIRS) return;
+    double k = 1 / (1000.0 * n);
+    plat_log("[chip] %s: vertices %.2f + pixels %.2f = %.2f ms, %u draws, %u triangles; all: %.2f + %.2f = %.2f ms, %u draws, %u triangles; saves %.2f ms; "
+             "frame %u, %u pairs, %u lost", part_name[i], l->vertex * k, l->pixel * k, (l->vertex + l->pixel) * k, l->draws / n, l->tris / n,
+             w->vertex * k, w->pixel * k, (w->vertex + w->pixel) * k, w->draws / n, w->tris / n,
+             ((double)(w->vertex + w->pixel) - (double)(l->vertex + l->pixel)) * k, frame, n, chip.lost);
+    memset(&chip.sum[i], 0, sizeof chip.sum[i]);
 }
 
 static int chip_skips(const struct rec *r)
@@ -2143,7 +2174,7 @@ static int replay_scene(float t)
             quad(blit_ps, opaque, 0, r->quad.q, r->quad.uv, 0, NULL);
             continue;
         }
-        if (chip.on && chip_skips(r)) continue;
+        if (chip.timed && chip_skips(r)) continue;
         uint32_t *vu = r->vu;
         if (r->view >= 0 && t < 1) {
             // Passes over the same surfaces share their constants.
@@ -2163,21 +2194,12 @@ static int replay_scene(float t)
         st.depth_stencil = r->depth ? (void *)&st : NULL;
         apply_state(&st);
         if (chip.part == PART_NO_PIXELS) clip(0, 0, 32, 32);
-        if (chip.on) tris += r->mode == SCE_GXM_PRIMITIVE_TRIANGLES ? r->verts / 3 : r->verts > 2 ? r->verts - 2 : 0, drawn++;
+        if (chip.timed) tris += r->mode == SCE_GXM_PRIMITIVE_TRIANGLES ? r->verts / 3 : r->verts > 2 ? r->verts - 2 : 0, drawn++;
         sceGxmDraw(ctx, r->mode, r->wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, r->ix, r->verts);
     }
-    int idle = chip.on && !chip.busy && fence[1] == replay.seq && (int32_t)(*fence - (frame - 1)) >= 0;
     SceGxmNotification done = { fence + 1, ++replay.seq }, vertices = { fence + 2, replay.seq };
-    GXM(sceGxmEndScene(ctx, chip.on ? &vertices : NULL, &done));
-    if (idle) {
-        chip.busy = 1, chip.seq = replay.seq, chip.sent = plat_us(), chip.tris = tris, chip.draws = drawn;
-        sceKernelSignalSema(chip.sem, 1);
-    }
-    if (chip.on && !chip.busy && plat_us() - chip.since > 2000000) {
-        if (chip.n) plat_log("[chip] %-28s vertices %.2f ms, pixels %.2f ms; %u draws, %u triangles, %u timed", part_name[chip.part], chip.vertex / 1000.0 / chip.n,
-                             chip.pixel / 1000.0 / chip.n, chip.draws, chip.tris, chip.n);
-        chip.n = 0, chip.vertex = chip.pixel = 0, chip.since = plat_us(), chip.part = (chip.part + 1) % PARTS;
-    }
+    GXM(sceGxmEndScene(ctx, chip.timed ? &vertices : NULL, &done));
+    if (chip.timed) chip.tris = tris, chip.draws = drawn;
     in_scene = 0, scene_color = scene_depth = NULL;
     state_cache.valid = 0, bound_textures = bound_streams = 0;
     replay.slot_seq[k] = replay.seq, replay.slot = (k + 1) % REPLAY_SLOTS;
@@ -2565,6 +2587,7 @@ unsigned gxm_render_idle(void)
         struct obj *c = scene_color, *d = scene_depth;
         int was = in_scene;
         end_scene();
+        if (chip.on) chip_compare(), now = plat_us();
         warp_show(now);
         if (was) begin(c, d);
         now = plat_us();
