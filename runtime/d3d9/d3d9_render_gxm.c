@@ -1597,7 +1597,26 @@ static SceGxmPrimitiveType prim(uint32_t type, uint32_t count, uint32_t *verts)
     }
 }
 
+static unsigned long frames;
 static uint64_t draw_us;
+static struct {
+    uint64_t us, vs, ps;
+    unsigned frame, type, count;
+} max_draw;
+
+static inline void measure_draw(const struct d3d_state *s, uint64_t start, uint32_t type, uint32_t count)
+{
+    uint64_t elapsed = plat_us() - start;
+    draw_us += elapsed;
+    if (bench && elapsed > max_draw.us) {
+        max_draw.us = elapsed;
+        max_draw.vs = s->vs ? s->vs->serial : 0;
+        max_draw.ps = s->ps ? s->ps->serial : 0;
+        max_draw.frame = (unsigned)frames + 1;
+        max_draw.type = type;
+        max_draw.count = count;
+    }
+}
 
 // idx: guest or ring memory (copied), or NULL with ib_gpu; no indices at all: 0, 1, 2...
 static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8_t *const base[16], const uint32_t stride[16],
@@ -1721,7 +1740,7 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         }
     }
     draw(s, type, count, base, s->stream_stride, idx, ibg, wide, &mesh);
-    if (frame_stats) draw_us += plat_us() - t0;
+    if (frame_stats) measure_draw(s, t0, type, count);
 }
 
 void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, uint32_t nverts, uint32_t count,
@@ -1738,7 +1757,7 @@ void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
     const uint8_t *base[16] = { copied(bl_g2h(data), nv * stride) };
     uint32_t strides[16] = { stride };
     if (base[0]) draw(s, type, count, base, strides, indices ? bl_g2h(indices) : NULL, NULL, indices && index_format == 102, NULL);
-    if (frame_stats) draw_us += plat_us() - t0;
+    if (frame_stats) measure_draw(s, t0, type, count);
 }
 
 void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
@@ -1950,7 +1969,6 @@ void gxm_render_present(struct d3d_state *s)
     uint64_t now = frame_stats ? plat_us() : 0;
     if (frame_stats) bl_frame_sample("gxm", now);
     swap_us += now - t0;
-    static unsigned long frames;
     if (bench) {
         gxm_bench_sample((unsigned)frames + 1, now, draw_us, draws, triangles, now - t0);
         triangles = 0;
@@ -1964,6 +1982,12 @@ void gxm_render_present(struct d3d_state *s)
         plat_log("[scratch] %u flushes, %u KiB peak, %u KiB uniforms/frame, %u bindings reused",
                  flushes, peak_ring >> 10, (unsigned)(uniform_bytes / (60 * 1024)), reused_bindings);
         if (bench) {
+            if (max_draw.us) {
+                plat_log("[drawmax] frame %u us %llu type %u count %u vs %llu ps %llu",
+                         max_draw.frame, (unsigned long long)max_draw.us, max_draw.type, max_draw.count,
+                         (unsigned long long)max_draw.vs, (unsigned long long)max_draw.ps);
+                max_draw.us = 0;
+            }
             plat_log("[shader] %u specialized, %u eligible", specialized_draws, eligible_draws);
             specialized_draws = eligible_draws = 0;
             plat_log("[uniform] reused %u buffers, saved %u KiB", saved_draws, saved_uniforms >> 10);
