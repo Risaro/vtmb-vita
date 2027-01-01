@@ -104,20 +104,71 @@ static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (u
 
 // Offsets in command payloads are relative to the original ring. On replay
 // use the corresponding address in the saved copy, including for DrawUP.
+static int profile_queue, profile_drop;
+static unsigned dropped;
+static struct { uint64_t state, draw, images, buffers; unsigned states, commands, textures, meshes; } decode;
+static struct { uint64_t us; unsigned draws; } encode;
+extern void bl_studio_window(unsigned) __attribute__((weak));
+
+static void encoded(uint64_t *since)
+{
+    if (profile_queue) {
+        encode.us += plat_us() - *since;
+        encode.draws++;
+    }
+}
+
+static void profile_image(struct obj *o)
+{
+    uint64_t start = profile_queue ? plat_us() : 0;
+    be_image_changed(o);
+    if (profile_queue) {
+        decode.images += plat_us() - start;
+        decode.textures++;
+    }
+}
+
+static void profile_buffer(struct obj *o)
+{
+    uint64_t start = profile_queue ? plat_us() : 0;
+    be_buffer_changed(o);
+    if (profile_queue) {
+        decode.buffers += plat_us() - start;
+        decode.meshes++;
+    }
+}
+
+static void decode_window(void)
+{
+    static unsigned frame;
+    if (++frame % 60) return;
+    plat_log("[decode] frame=%u states=%u state_us=%llu draws=%u draw_us=%llu textures=%u image_us=%llu meshes=%u buffer_us=%llu",
+             frame, decode.states, (unsigned long long)decode.state, decode.commands, (unsigned long long)decode.draw,
+             decode.textures, (unsigned long long)decode.images, decode.meshes, (unsigned long long)decode.buffers);
+    memset(&decode, 0, sizeof decode);
+}
+
 static void run(struct cmd *c, uintptr_t base)
 {
     struct cmd_draw *d = (struct cmd_draw *)c;
     struct cmd_misc *m = (struct cmd_misc *)c;
+    uint64_t start;
     switch (c->op) {
     case OP_STATE:
+        start = profile_queue ? plat_us() : 0;
         for (uint8_t *p = (uint8_t *)(c + 1), *e = (uint8_t *)c + c->size; p + 8 <= e;) {
             uint32_t off = ((uint32_t *)p)[0], n = ((uint32_t *)p)[1];
             if (!n) break;
             memcpy((uint8_t *)&mine + off, p + 8, n);
             p += 8 + ((n + 7) & ~7u);
         }
+        if (profile_queue) {
+            decode.state += plat_us() - start;
+            decode.states++;
+        }
         break;
     case OP_DRAW: {
+        start = profile_queue ? plat_us() : 0;
         struct d3d_draw_data dd = {0};
         const uintptr_t *address = d->at;
         for (uint32_t mask = d->streams; mask; mask &= mask - 1) {
@@ -128,6 +179,10 @@ static void run(struct cmd *c, uintptr_t base)
         dd.indices = d->direct & (1u << 16) ? bl_g2h(d->indices) :
                      d->indices ? (const uint8_t *)(base + d->indices) : NULL;
         d3d_draw_data = &dd, d3d_no_upload = 1;
+        if (profile_queue) {
+            decode.draw += plat_us() - start;
+            decode.commands++;
+        }
         be_draw(&mine, d->type, d->base_vertex, d->min_index, d->nverts, d->start, d->count, d->indexed, 0, 0);
         d3d_draw_data = NULL, d3d_no_upload = 0;
         break;
@@ -145,6 +200,7 @@ static void run(struct cmd *c, uintptr_t base)
         be_stretch(m->src, m->has[0] ? (uint32_t)(base + m->rects) : 0, m->dst, m->has[1] ? (uint32_t)(base + m->rects + 16) : 0, m->filter);
         break;
     case OP_PRESENT:
+        if (profile_queue) decode_window();
         be_present(&mine);
         atomic_fetch_add(&presented, 1);
         break;
@@ -153,7 +209,7 @@ static void run(struct cmd *c, uintptr_t base)
         struct cmd_image *q = (struct cmd_image *)c;
         struct obj tex = *q->tex, level = *q->tex->subs[0], *one = &level;
         tex.subs = &one, level.owner = &tex, level.mem = q->mem, level.keep_mem = 0;
-        be_image_changed(&level);
+        profile_image(&level);
         if (level.mem) d3d_image_drop(&level);  // not sent: no GPU memory
         break;
     }
@@ -567,7 +623,7 @@ static struct upload_slot *image_slot(struct obj *o)
 static void upload_now(void *ptr)
 {
     struct upload_slot *slot = ptr;
-    be_image_changed(slot->surface);
+    profile_image(slot->surface);
     atomic_store(&slot->owner, NULL);
 }
 
@@ -668,6 +724,11 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
                      uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
 {
     MARK(PROF_DRAW);
+    if (profile_drop && presents >= 300) {
+        ++dropped;
+        return;
+    }
+    __attribute__((cleanup(encoded))) uint64_t started = profile_queue ? plat_us() : 0;
     if (!d3d_render_threaded) {
         be_draw(s, type, base_vertex, min_index, nverts, start, count, indexed, unused0, unused1);
         return;
@@ -737,6 +798,11 @@ void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     MARK(PROF_DRAW_UP);
+    if (profile_drop && presents >= 300) {
+        ++dropped;
+        return;
+    }
+    __attribute__((cleanup(encoded))) uint64_t started = profile_queue ? plat_us() : 0;
     if (!d3d_render_threaded) {
         be_draw_up(s, type, min_index, nverts, count, indices, index_format, data, stride);
         return;
@@ -821,6 +887,25 @@ static void phases(void)
     const double *t = loc_20B42E60;
     double at[10] = { t[0], t[0], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9] };
     static double old[10];
+    if (profile_queue) {
+        static double server, client, screen, rest;
+        static unsigned samples;
+        if (old[0] && t[0] > old[0] && old[2] <= old[3] && old[3] <= old[4] &&
+            old[4] <= t[5] && t[5] <= t[0] && old[0] <= old[2]) {
+            server += old[3] - old[2];
+            client += old[4] - old[3];
+            screen += t[5] - old[4];
+            rest += old[2] - old[0] + t[0] - t[5];
+            samples++;
+        }
+        if (!(presents % 60)) {
+            plat_log("[phase60] last=%u samples=%u server_us=%u client_us=%u screen_us=%u rest_us=%u",
+                     presents-1, samples, (unsigned)(server*1e6), (unsigned)(client*1e6),
+                     (unsigned)(screen*1e6), (unsigned)(rest*1e6));
+            samples = 0;
+            server = client = screen = rest = 0;
+        }
+    }
     if (old[0] && t[0] > old[0]) {
         sum[0] += t[2] - t[0], sum[2] += t[3] - t[2], sum[3] += t[4] - t[3];
         sum[4] += at[5] - old[4];  // written after Present: the frame before
@@ -858,6 +943,15 @@ void d3d_render_present(struct d3d_state *s)
     if (stats) phases();
     if (benchmark && presents % 60 == 0) {
         queue_report();
+        if (profile_queue) {
+            plat_log("[encode] frame=%u calls=%u draw_us=%llu", presents, encode.draws, (unsigned long long)encode.us);
+            if (profile_drop) {
+                plat_log("[drop] frame=%u calls=%u", presents, dropped);
+                dropped = 0;
+            }
+            memset(&encode, 0, sizeof encode);
+            if (bl_studio_window) bl_studio_window(presents);
+        }
 #ifdef BL_GAMEOS
         bl_cache_window(presents);
 #endif
@@ -894,11 +988,11 @@ static void size_now(void *a) { be_resize(((uint32_t *)a)[0], ((uint32_t *)a)[1]
 static void windowed_now(void *a) { be_windowed(*(int *)a); }
 static void fill_now(void *a) { uint32_t *u = ((void **)a)[1]; be_color_fill(((void **)a)[0], u[0], u[1]); }
 static void read_now(void *o) { be_read_back(o); }
-static void image_now(void *o) { be_image_changed(o); }
+static void image_now(void *o) { profile_image(o); }
 static void buffer_now(void *o)
 {
-    if (o) be_buffer_changed(o);
-    else for (unsigned i = 0; i < nbuf; i++) be_buffer_changed(buffers[i]);
+    if (o) profile_buffer(o);
+    else for (unsigned i = 0; i < nbuf; i++) profile_buffer(buffers[i]);
 }
 static void free_now(void *o) { be_free(o); }
 
@@ -917,6 +1011,10 @@ void d3d_render_init(uint32_t window)
         int n = batch ? atoi(batch) : 1;
         const char *bench = getenv("BL_BENCH");
         benchmark = bench && atoi(bench);
+        const char *profile = getenv("BL_DRAW_PROFILE");
+        profile_queue = benchmark && profile && atoi(profile);
+        const char *mode = getenv("BL_BENCH_MODE");
+        profile_drop = profile_queue && mode && !strcmp(mode, "no_draw_commands");
         stats = benchmark || getenv("BL_FRAME_STATS") != NULL;
         batch_size = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
         game_thread = pthread_self();

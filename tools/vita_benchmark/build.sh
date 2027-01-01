@@ -40,6 +40,16 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     else
         cp -R runtime third_party "$work/"
     fi
+    if [ -n "${PROFILE_A:-}" ]; then
+        for file in runtime/d3d9/d3d9_draw_profile.h runtime/d3d9/d3d9_render_gxm.c; do
+            git show "$PROFILE_A:$file" > "$work/$file"
+        done
+        printf 'PROFILE_A=%s\n' "$(git rev-parse "$PROFILE_A")" >> "$OUT_DIR/build.info"
+    fi
+    if [ -n "${PROFILE_C:-}" ]; then
+        git show "$PROFILE_C:runtime/bl_studio.c" > "$work/runtime/bl_studio.c"
+        printf 'PROFILE_C=%s\n' "$(git rev-parse "$PROFILE_C")" >> "$OUT_DIR/build.info"
+    fi
     cp tools/build_runtime.sh tools/link.sh tools/pack_gameos.py "$work/tools/"
     ln -s "$root/reference" "$work/reference"
     ln -s "$root/build/tools" "$work/build/tools"

@@ -33,6 +33,19 @@ class ReportTest(unittest.TestCase):
         self.assertEqual([r["read_to_camera_ms"] for r in rows], [180,None,25])
         self.assertEqual([r["map"] for r in rows], ["a","b","c"])
 
+    def test_gxm_isolation(self):
+        def read(text):
+            return report.summarize(text,"vita3k","BEACH","test",300,360)
+        log = ("[config] BL_BENCH_MODE=no_gxm_draws\n[load] reading sm_pier_1.bsp at 3 ms\n"
+               "[input] camera 1\n"+batch(330)+batch(360)+"[bypass] frame 360 skipped 1200\n")
+        self.assertFalse(read(log)["valid"])
+        log = log.replace(",98,1240,",",0,0,")
+        self.assertTrue(read(log)["valid"])
+        self.assertFalse(read(log)["eligible"])
+        self.assertEqual(read(log)["subsystems"]["bypassed_draws_per_frame"],20)
+        self.assertFalse(read(log.replace("skipped 1200","skipped 0"))["valid"])
+        self.assertFalse(read(log.replace("no_gxm_draws","production"))["eligible"])
+
     def test_longest_draw(self):
         rows = ['[gxm] frame 60:', '[drawmax] frame 12 us 15500 type 4 count 10 vs 5 ps 6',
                 '[gxm] frame 120:', '[drawmax] frame 88 us 1000 type 5 count 6 vs 0 ps 2']

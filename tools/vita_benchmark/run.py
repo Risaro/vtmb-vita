@@ -24,7 +24,9 @@ SCENES = dict(CITY='sm_hub_1', BEACH='sm_pier_1', MENU='', EMPTY_SCENE='sm_pier_
 MODES = {
     **dict.fromkeys(rain.MODES, ''),
     **dict.fromkeys(rain.PACKED, ''),
-    'particle_half': '',
+    'particle_half': '', 'no_gxm_draws': '',
+    'profile_scene': '', 'no_draw_commands': '',
+    'no_static_props': '+r_drawstaticprops 0', 'no_entities': '+r_drawentities 0',
     'no_precipitation': '+particles_enable_precipitation 0',
     'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
     'world': '+r_drawentities 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
@@ -87,6 +89,8 @@ def configure(a, directory):
         flags.update(BL_PRESET=a.preset)
     else:
         flags.update(BL_DYNAMIC_LIGHTS=0, BL_SHADOW_LEVEL=1)
+    if mode in ('profile_scene','no_draw_commands','no_static_props','no_entities'):
+        flags.update(BL_DRAW_PROFILE=1, BL_STUDIO_STATS=2)
     if mode == 'particle_half':
         flags.update(BL_PARTICLE_SCALE='0.5')
     if a.size or mode == 'reduced':
@@ -139,6 +143,8 @@ def configuration_errors(flags, text):
         'PERFORMANCE':'480x272', 'BALANCED':'720x408', 'QUALITY':'960x544'
     }.get(preset)
     ring = flags.get('BL_RING_MB') or (3 if preset == 'PERFORMANCE' else None)
+    if flags.get('BL_DRAW_PROFILE') and not all(s in text for s in ('[encode]', '[decode]', '[drawprofile]', '[studio-window]')):
+        errors.append('frame breakdown unavailable')
     if flags.get("BL_PARTICLE_SCALE") and not re.search(
             r'^boot: game .*command line ".*\+particle_scale 0\.5(?: |")',text,re.M):
         errors.append("particle scale command absent")
@@ -237,6 +243,8 @@ def main():
     parser.add_argument('--end',type=int,default=600)
     parser.add_argument('--timeout',type=int,default=360)
     a = parser.parse_args()
+    if a.mode == 'no_gxm_draws' and (a.profile or a.start < 300 or a.start%60 or a.scene not in ('CITY','BEACH')):
+        parser.error('GXM isolation requires CITY or BEACH and full 60-frame windows after frame 300')
     if not re.fullmatch('[a-zA-Z0-9_-]{1,48}',a.label) or not 1<=a.start<a.end or a.end%60:
         parser.error('use a short alphanumeric label and end on a 60-frame boundary')
     if a.mode in rain.PACKED:
