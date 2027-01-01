@@ -20,7 +20,7 @@ Vita3K, CITY: a fade distance for static props 529 -> 518 draws; walls hide 7 of
 | opt/a02-submission | map of ShaderAPI functions, next: native 2A0215F0 | research only |
 | opt/a03-batching | draws of models that stand still are kept and issued again: BL_PROP_TAPE (d3d9_props.c, bl_studio.c), 2 compares | host test passes, not run in the game |
 | opt/a04-culling | tools/hook_guest.sh, CALL_TIME=1 build | linked, no timings |
-| opt/a05-occlusion | proof mode and cheaper occlusion | see its note |
+| opt/a05-occlusion | BL_OCCLUDE_PROVE, BL_LOD_STATS; tools/map_occluders.py fixed: the old .occ files count undrawn area as wall (CITY 20 %, BEACH 12 %) | built, not run; bl_occlude_core.h never compiled |
 | opt/a06-neon | sampler; lead: StudioRender cloth 2C0031A0, 2C002D90 | nothing measured |
 | opt/a07-entities | call-path tracer, tools/hook_elf.py; one tick a frame, no spiral | eboot packed, not run |
 | opt/a08-physics | trace counters BL_PHYS_PROF; native BSP sweep BL_TRACE | linked / only compiled |
@@ -32,6 +32,7 @@ Vita3K, CITY: a fade distance for static props 529 -> 518 draws; walls hide 7 of
 ## Before merging anything
 - New code that is ON by default without ever having run: BL_TRACE (a08), BL_POSE (a09), BL_FENCE_WAIT, BL_REPLAY_YIELD, BL_REPLAY_REST (a11), BL_GXM_SPECIALIZE=2,
   BL_GXM_LINK=1, BL_GXM_DEPTH_LOAD=0 (a12), BL_PROP_TAPE (a03). Turn each on only after a run against its old path.
+- Occlusion (BL_OCCLUDE) is off by default in research/claude-arch since the flaw a05 found; the branches opt/* still have it on. Make the .occ files again first.
 - BL_TRACE means two different things in a07 (profiler) and a08 (collision): rename one.
 - a04, a07, a08 and a09 each wrote their own way to replace a guest function at link time: choose one and port the others.
 - a01, a05, a11 and a12 all touch runtime/d3d9/d3d9_render_gxm.c; a03 and a11 touch d3d9_render_mt.c.

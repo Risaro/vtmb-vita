@@ -2,7 +2,7 @@
 // (IClientLeafSystem::CollateRenderablesInLeaf, slot 13); here each new entry's box is tested against a small picture of the
 // map's large opaque walls (third_party/opensk/occ_neon.c, files made by tools/map_occluders.py) and dropped when nothing of it
 // can be seen. Dropped entries cost neither bones, lighting, draw calls nor the graphics chip's time.
-//   BL_OCCLUDE=0       off
+//   BL_OCCLUDE=1       on; off by default until the wall files are made again and it is proven that nothing visible goes
 //   BL_OCCLUDE_TRIS=n  walls drawn per view, in triangles (1200)
 //   BL_FAR_PX=n        also drops what is smaller than n pixels; 0, the default: nothing
 #include <math.h>
@@ -268,7 +268,7 @@ static void attach(_cpu *cpu)
 void bl_occlude_view(void *cpu, const float *origin, const float *angles, float fov)
 {
     if (on < 0) {
-        on = getenv("BL_OCCLUDE") ? atoi(getenv("BL_OCCLUDE")) : 1;
+        on = getenv("BL_OCCLUDE") ? atoi(getenv("BL_OCCLUDE")) : 0;
         most_tris = getenv("BL_OCCLUDE_TRIS") ? atoi(getenv("BL_OCCLUDE_TRIS")) : 1200;
         far_px = getenv("BL_FAR_PX") ? (float)atof(getenv("BL_FAR_PX")) : 0;
     }
