@@ -18,4 +18,5 @@ python3 -I reference/Bloodlines-MacOS-Metal/tools/gen_com.py runtime/d3d9/com.de
 "$out/tree_sampler" > "$out/tree_sampler.log"
 awk '/tree-fn/ && $3 == "1235" { a=$4; b=$5 }
      /tree-fn/ && $3 == "5678" { c=$4; d=$5 }
-     END {exit !(a>0 && b==0 && c==a && d==a)}' "$out/tree_sampler.log"
+     /tree-fn/ && $2 == 1 && $3 == "9876" { e=$4; f=$5 }
+     END {exit !(a>0 && b==0 && c==a && d==a && e>0 && e==f)}' "$out/tree_sampler.log"

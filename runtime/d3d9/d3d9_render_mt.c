@@ -932,6 +932,11 @@ static void phases(void)
     memset(sum, 0, sizeof sum), n = 0;
 }
 
+#ifdef BL_TREE
+static void tree_barrier(void *arg) { (void)arg; }
+static void tree_sync(void) { call(tree_barrier, NULL); }
+#endif
+
 void d3d_render_present(struct d3d_state *s)
 {
     MARK(PROF_PRESENT);
@@ -954,7 +959,7 @@ void d3d_render_present(struct d3d_state *s)
     if (benchmark && presents % 60 == 0) {
         queue_report();
 #ifdef BL_TREE
-        bl_tree_frame(presents);
+        bl_tree_frame(presents,tree_sync);
 #endif
         if (profile_queue) {
             plat_log("[encode] frame=%u calls=%u draw_us=%llu", presents, encode.draws, (unsigned long long)encode.us);
