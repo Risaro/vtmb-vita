@@ -50,7 +50,7 @@ X11 on the desktop: about 130 (Fifo). Wayland with `v-sync: false`: 7000-8900 (M
 ## Run
 
 `sh research/claude/present/play.sh` (own profile, Wayland desktop). `game.sh` measures; `KWIN=1` uses an invisible compositor.
-Integration: commits after 6f07a9e on research/claude-arch touch `runtime/d3d9/*`, `runtime/bl_hud.c`, `runtime/plat/input.c`.
+Integration: commits after 6ae02ab on research/claude-arch touch `runtime/d3d9/*`, `runtime/bl_hud.c`, `runtime/plat/input.c`.
 
 ## The scene drawn again (BL_REPLAY, on by default with BL_WARP)
 
