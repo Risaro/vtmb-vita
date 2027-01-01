@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Refresh captured reports and compare each candidate to its scene's first listed build."""
+import argparse
+import json
+from pathlib import Path
+
+import dashboard
+import report
+
+
+def refresh(directory):
+    path = directory / "result.json"
+    old = json.loads(path.read_text())
+    text = (directory / "log.txt").read_text(errors="replace")
+    metrics = report.summarize(text, old["environment"], old["scenario"], old["build"],
+                               old["start"], old["end"])
+    metrics["issues"] = sorted(set(old["issues"] + metrics["issues"]))
+    metrics["valid"] &= old["valid"]
+    metrics["eligible"] &= old["eligible"]
+    if old["crash"]:
+        metrics["crash"] = True
+    metrics["mode"] = old["mode"]
+    old.update(metrics)
+    path.write_text(json.dumps(old, indent=2, allow_nan=False) + "\n")
+    (directory / "result.md").write_text(report.markdown(old))
+    return path, old
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("labels", nargs="+")
+    parser.add_argument("--root", type=Path, default=Path("build/bench/runs"))
+    parser.add_argument("--output", type=Path, default=Path("perf"))
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    summary = args.output / "summary.json"
+    data = json.loads(summary.read_text()) if summary.exists() else {}
+    first, comparisons, files = {}, [], []
+    rows = ["# Vita3K captures", "",
+            "Fixed spawn, idle camera, frames 361–600. Entries link to local captures. "
+            "The 5% regression check compares each row with the first eligible run of the same scene. "
+            "Settings and workloads can differ. The fastest average alone does not qualify a build for release.", "",
+            "| Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Regressions |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for label in args.labels:
+        path, r = refresh(args.root / label)
+        files.append(path)
+        if not (r["valid"] and r["eligible"] and r["mode"] == "production"):
+            continue
+        if (r["environment"], r["start"], r["end"]) != ("vita3k", 360, 600):
+            parser.error("series table expects 361–600 Vita3K captures")
+        scene = r["scenario"]
+        baseline = first.setdefault(scene, r)
+        if baseline is r:
+            problems = "baseline"
+        else:
+            c = report.compare(baseline, r)
+            comparisons.append({**c, "before": baseline["build"], "after": r["build"]})
+            problems = ", ".join(c["regressions"]) or "none"
+        metrics = [r[k] for k in ("fps_avg", "fps_1pct_low", "frame_ms", "p95_ms", "p99_ms",
+                                   "worst_ms", "render_ms")]
+        sub = r["subsystems"] or {}
+        metrics.extend(sub.get(k) for k in ("scratch_flushes", "uniforms_kib_per_frame"))
+        values = ["–" if v is None else f"{v:.2f}" for v in metrics]
+        link = f"[{label}](../{path.parent}/screen.png)" if (path.parent / "screen.png").exists() else label
+        rows.append("| " + " | ".join([scene, link, *values, problems]) + " |")
+    dashboard.update(data, files)
+    data["vita3k_series"] = comparisons
+    summary.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
+    (args.output / "RESULTS.md").write_text("\n".join(rows) + "\n")
+
+
+if __name__ == "__main__":
+    main()

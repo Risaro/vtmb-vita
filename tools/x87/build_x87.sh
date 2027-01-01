@@ -21,7 +21,7 @@ for m; do
     [ -z "$X87_COV" ] || export X87_COV="$m"; export X87_MOD="$m"
     # hot.txt: functions that run during play (X87_COV=1 builds on the stand), kept together in memory.
     [ "$TARGET" = vita ] && export X87_HOT="${X87_HOT-$HERE/tools/x87/hot.txt}"
-    "$HERE/build/tools/x87opt" "$in" "$m.x.bc" > "$m.log"; echo "$m: $(cat "$m.log")"
+    "${X87OPT:-$HERE/build/tools/x87opt}" "$in" "$m.x.bc" > "$m.log"; echo "$m: $(cat "$m.log")"
     P=4; [ "$(stat -c %s "$m.x.bc")" -gt 8000000 ] && P=12
     llvm-split -j $P -o "$m.part" "$m.x.bc"; rm "$m.x.bc"
     # The stand is x86_64 and the code has 32-bit pointers: no tables of pointers made by the optimiser.
