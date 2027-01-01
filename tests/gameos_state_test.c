@@ -46,8 +46,39 @@ static void test_keyboard(void)
     assert(pointer_step(&tap, 15, 0, 0, 0) == -1 && !tap.active);
 }
 
+static void test_map_mips(void)
+{
+    const uint32_t mb = 1u << 20;
+    struct mip_budget b = {0};
+    mip_begin(&b, 1);
+    mip_resize(&b, 1, BL_DETAIL_FACE, 0, 2*mb);
+    mip_resize(&b, 1, BL_DETAIL_DEFAULT, 0, 12*mb);
+    mip_begin(&b, 2);
+    assert(b.live == 14*mb && !b.current && !b.classes[BL_DETAIL_FACE]);
+    assert(map_texture_room(&b, BL_DETAIL_FACE, 512, 512, 63*mb, 5*mb, 16, 0, 1) == 512);
+    assert(map_texture_room(&b, BL_DETAIL_MODEL, 512, 512, 63*mb, 5*mb, 16, 0, 1) == 256);
+    assert(map_texture_room(&b, BL_DETAIL_DOOR, 512, 512, 63*mb, 5*mb, 8, 128, 1) == 128);
+    assert(map_texture_room(&b, BL_DETAIL_FACE, 512, 512, 63*mb, 5*mb, 16, 0, 0) == 16);
+    assert(map_texture_room(&b, BL_DETAIL_FACE, 512, 512, 63*mb, mb, 16, 0, 1) == 16);
+    mip_resize(&b, 2, BL_DETAIL_FACE, 0, mb);
+    mip_begin(&b, 2);
+    mip_resize(&b, 1, BL_DETAIL_FACE, 2*mb, 0);
+    assert(b.current == mb && b.classes[BL_DETAIL_FACE] == mb && b.live == 13*mb);
+    mip_resize(&b, 2, BL_DETAIL_DEFAULT, 0, 6*mb);
+    assert(map_texture_room(&b, BL_DETAIL_FACE, 512, 512, 63*mb, 5*mb, 16, 0, 1) == 16);
+    mip_begin(&b, 3);
+    mip_resize(&b, 2, BL_DETAIL_DEFAULT, 6*mb, 5*mb);
+    assert(map_texture_room(&b, BL_DETAIL_PROP, 512, 512, 63*mb, 4*mb, 8, 0, 1) == 128);
+    mip_resize(&b, 2, BL_DETAIL_DEFAULT, 5*mb, 6*mb);
+    mip_resize(&b, 1, BL_DETAIL_DEFAULT, 12*mb, 0);
+    mip_resize(&b, 2, BL_DETAIL_DEFAULT, 6*mb, 0);
+    mip_resize(&b, 2, BL_DETAIL_FACE, mb, 0);
+    assert(!b.live && !b.current && !b.classes[BL_DETAIL_FACE]);
+}
+
 int main(void)
 {
+    test_map_mips();
     test_keyboard();
     test_geometry();
     assert(bl_texture_room(BL_DETAIL_UI, 128, 128, 63u<<20, 0, 19u<<20, 0, 8, 0) >= 128);

@@ -28,7 +28,12 @@
 #define HDR 0x5C
 #define KEEP_FRAMES 30u
 
-static _Atomic uint32_t frame_no;
+static _Atomic uint32_t frame_no, map_epoch;
+
+uint32_t bl_cache_map_epoch(void)
+{
+    return atomic_load_explicit(&map_epoch, memory_order_relaxed);
+}
 
 void bl_cache_present(void)
 {
@@ -142,6 +147,7 @@ void bl_cache_map_read(const char *map)
         plat_log("[transition] %s -> %s: released %u cold entries, %u KiB; kept %u entries, %u KiB",
                  *current ? current : "start", map, removed, bytes >> 10, count, total >> 10);
         strcpy(current, map);
+        atomic_fetch_add_explicit(&map_epoch, 1, memory_order_relaxed);
     }
     pthread_mutex_unlock(&lock);
 }

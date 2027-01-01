@@ -448,7 +448,7 @@ static SceGxmFragmentProgram *fragment_program(const struct shader *ps, const st
 struct gtex {
     struct blk *mem, *depth;
     SceGxmTexture t, sampled;
-    uint32_t sampler_key;
+    uint32_t sampler_key, map_epoch;
     uint32_t w, h, stride, seen;  // seen: the last frame that drew with it
     int levels, skip, uploaded, rt, cube, valid, packed;
 };
@@ -608,8 +608,8 @@ static int tex_max(void)
 
 // The largest side of a new texture with smaller levels. They come first when a map loads, then its geometry (37 MB in
 // sp_theatre), then what has one size only (lightmap pages of 1 MB in one piece, the interface) and is drawn white without
-// its memory: so they get a budget (mip_bytes), and less when the pools are nearly full.
-static uint32_t mip_bytes;
+// its memory: so they get a budget (mips.live), and less when the pools are nearly full.
+static struct mip_budget mips;
 
 // What the textures in memory are, by size, format and use: logged the first time one finds no room.
 static struct tkind { uint32_t w, h, format, usage, pool, levels, keep, packed, n, bytes; } tkinds[256];
@@ -637,12 +637,11 @@ static void list_kinds(void)
         b->bytes = 0;
     }
 }
-static uint32_t detail_bytes[BL_DETAIL_COUNT];
 static unsigned original[BL_DETAIL_COUNT], allocated[BL_DETAIL_COUNT];
 
 static uint32_t tex_room(const struct obj *o)
 {
-    uint32_t left = pool_size[0] + pool_size[1] - pool_used[0] - pool_used[1];
+    uint32_t left = pool_size[0] + pool_size[1] + pool_size[2] - pool_used[0] - pool_used[1] - pool_used[2];
     // With working backing storage, late world and HUD textures may
     // displace up to 8 MiB of static geometry. Preserve a 24 MiB working set.
     if (geometry_path[0] && !geometry.failed && buf_bytes > (24u << 20) && left < (12u << 20)) {
@@ -651,14 +650,17 @@ static uint32_t tex_room(const struct obj *o)
     }
     int kind = dxt_kind(o->format);
     unsigned unit = kind && o->type == OBJ_TEXTURE && pot(o->width) && pot(o->height) ? (kind == 1 ? 8 : 16) : 0;
-    return bl_texture_room(o->detail, o->width, o->height, pool_size[0], left, mip_bytes,
-                           detail_bytes[o->detail], unit, getenv("BL_GXM_TEX_MAX") ? (uint32_t)tex_max() : 0);
+    return map_texture_room(&mips, o->detail, o->width, o->height, pool_size[0], left, unit,
+                            getenv("BL_GXM_TEX_MAX") ? (uint32_t)tex_max() : 0,
+                            geometry_path[0] && !geometry.failed);
 }
 
 static struct gtex *texture_ready(struct obj *o)
 {
     struct gtex *t = gtex_of(o);
     if (!t->levels) {
+        t->map_epoch = bl_cache_map_epoch();
+        mip_begin(&mips, t->map_epoch);
         t->w = o->width, t->h = o->height, t->levels = (int)(o->levels ? o->levels : 1);
         t->rt = (o->usage & 1) != 0, t->cube = o->type == OBJ_CUBETEXTURE;
         if (tex_max() > 0 && !t->rt) {
@@ -726,7 +728,7 @@ again:;
             static int told;
             if (!told) list_kinds();
             if (told++ < 20) plat_log("[gxm] no room for a %ux%u texture, format %u, %u levels, %u KiB; with levels %u KiB in all", o->width,
-                                      o->height, o->format, o->levels, face * (uint32_t)faces >> 10, mip_bytes >> 10);
+                                      o->height, o->format, o->levels, face * (uint32_t)faces >> 10, mips.live >> 10);
             return t->valid ? t : t->cube ? &white_cube : &white;
         }
         if (t->mem && !complete && packed == t->packed) memcpy(at(mem), at(t->mem), face * (uint32_t)faces);
@@ -760,8 +762,7 @@ again:;
         if (!t->mem) { struct tkind *k = kind_of(o, packed); k->n++, k->bytes += mem->size; }
         if (t->levels > 1) {
             uint32_t old = t->mem ? t->mem->size : 0;
-            mip_bytes = mip_bytes - old + mem->size;
-            detail_bytes[o->detail] = detail_bytes[o->detail] - old + mem->size;
+            mip_resize(&mips, t->map_epoch, o->detail, old, mem->size);
         }
         int first = !t->mem;
         if (t->mem) gpu_free(t->mem);
@@ -1763,7 +1764,7 @@ void gxm_render_present(struct d3d_state *s)
                      original[0], allocated[0], original[1], allocated[1], original[2], allocated[2],
                      original[3], allocated[3], original[4], allocated[4], original[5], allocated[5],
                      original[6], allocated[6], original[7], allocated[7],
-                     original[8], allocated[8], mip_bytes >> 10);
+                     original[8], allocated[8], mips.live >> 10);
             SceKernelFreeMemorySizeInfo fm = { .size = sizeof fm };
             if (sceKernelGetFreeMemorySize(&fm) >= 0)
                 plat_log("[mem] newlib used %u KiB, kernel free user %u KiB, CDRAM %u KiB, phycont %u KiB",
@@ -1846,8 +1847,7 @@ void gxm_render_free(struct obj *o)
         if (t->mem && !t->rt) {
             tex_bytes -= t->mem->size;
             if (t->levels > 1) {
-                mip_bytes -= t->mem->size;
-                detail_bytes[o->detail] -= t->mem->size;
+                mip_resize(&mips, t->map_epoch, o->detail, t->mem->size, 0);
             }
         }
         if (t->rt && t->mem) rt_bytes -= t->mem->size;

@@ -60,11 +60,13 @@ int main(void)
     assert(!eax && !handle && !allocated);
     stack[3] = bl_h2g("models/cinematic/Courtroom/Actor.mdl");
     bl_cache_map_read("sp_theatre.bsp");
+    assert(bl_cache_map_epoch() == 1);
     bl_engine_CacheAlloc(cpu);
     bl_cache_map_read("sp_tutorial_1.bsp");
     assert(handle && allocated); // protected by the last-use window
     for (unsigned i = 0; i < 30; i++) bl_cache_present();
     bl_cache_map_read("SP_TUTORIAL_1.BSP");
+    assert(bl_cache_map_epoch() == 2);
     assert(handle && allocated); // another stream of the same map
     bl_cache_map_read("sm_hub_1.bsp");
     assert(!handle && !allocated);
