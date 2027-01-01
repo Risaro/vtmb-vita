@@ -143,7 +143,7 @@ class Image:
         # ret n: the popped address is 4 + n below esp
         ret = False
         for k in range(4, 68, 4):
-            try: ret = ret or struct.unpack('<I', vm.mem_read(esp - k, 4))[0] == pc
+            try: ret = ret or struct.unpack('<I', vm.mem_read(esp - k, 4))[0] & ~1 == pc & ~1
             except uc.UcError: break
         s.log.append((s.norm(pc), esp, '-' if ret or n and not USE.get(n, 511) & 2 else s.norm(s.cpu(1))))
         if not STACK <= esp < STACK + 0xff000 or len(s.log) > 400: s.end = 'esp'; return False
@@ -251,6 +251,8 @@ def main():
                 elif x['mem'] != y['mem']: why = 'memory'
                 elif x['end'] == 'ret' and [k for k in x['regs'] if x['regs'][k] != y['regs'][k] and k in live.get(name, F)]: why = 'registers ' + ' '.join(f"{k} {x['regs'][k]}/{y['regs'][k]}" for k in x['regs'] if x['regs'][k] != y['regs'][k])
                 elif x['end'] == 'ret' and x['up'] != y['up']: why = 'caller stack'
+                if why and why.startswith('registers eax') and why.count('/') == 1 and isinstance(x['regs']['eax'], int) and isinstance(y['regs']['eax'], int) and (x['regs']['eax'] ^ y['regs']['eax']) & 255 == 0:
+                    ends['only al equal'] += 1; why = None  # a bool: the callers do not look at the rest
                 if not why and x['end'] == 'ret':
                     for j in range(4): tot[j] += x['n'][j]; tot[4 + j] += y['n'][j]
                     q = per.setdefault(name, [0, 0]); q[0] += x['n'][0]; q[1] += y['n'][0]

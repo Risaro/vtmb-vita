@@ -180,8 +180,9 @@ static bool forward(Function &F, std::map<BasicBlock *, Flow> *keep) {
                                 t.k[f] = (g & Ev(f) ? st.k[f] : 0) | (g & ~Ev(f)); }
                             leave(t);
                         } else if (!s.g && !stack_target(cast<CallInst>(&I))) {
-                            // Jump table or a tail call through a pointer: the whole function follows the ABI.
-                            Flow t = st; for (int f = 0; f < NF; f++) if (CSV >> f & 1) t.k[f] = (st.k[f] & Ev(f)) | (st.k[f] & ~Ev(f) ? R : 0);
+                            // Jump table or a tail call through a pointer: the whole function follows the ABI, so a register it saved gets
+                            // restored there. One it changed without saving is its caller's business (P), as in the pow code of the CRT.
+                            Flow t = st; for (int f = 0; f < NF; f++) if (CSV >> f & 1) t.k[f] = (st.k[f] & Ev(f)) | (!(st.k[f] & ~Ev(f)) ? 0 : st.saved >> f & 1 ? R : P);
                             may |= ABI_MOD; leave(t);
                         } else { if (!s.g) s.ret = true; leave(st); }
                         cut = true; break;
