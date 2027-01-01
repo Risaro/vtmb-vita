@@ -107,6 +107,9 @@ static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (u
 
 // Offsets in command payloads are relative to the original ring. On replay
 // use the corresponding address in the saved copy, including for DrawUP.
+#ifdef BL_ENGINE_TRIAL
+extern void bl_engine_trial_frame(unsigned frame);
+#endif
 static int profile_queue, profile_drop;
 static unsigned dropped;
 static unsigned draw_serial;
@@ -951,6 +954,9 @@ void d3d_render_present(struct d3d_state *s)
     struct cmd *c = room(16);
     post(c, OP_PRESENT, 16);
     presents++;
+#ifdef BL_ENGINE_TRIAL
+    if (benchmark && (presents == 270 || presents == 300)) bl_engine_trial_frame(presents);
+#endif
     uint64_t from = stats ? plat_us() : 0;
     WAIT_WHILE(Q_FRAME, presents - atomic_load(&presented) > 1);  // at most one frame behind
     if (stats) waited(W_FRAME, from);
@@ -1029,6 +1035,9 @@ void d3d_render_init(uint32_t window)
         int n = batch ? atoi(batch) : 1;
         const char *bench = getenv("BL_BENCH");
         benchmark = bench && atoi(bench);
+#ifdef BL_ENGINE_TRIAL
+        bl_engine_trial_frame(0);
+#endif
         const char *profile = getenv("BL_DRAW_PROFILE");
         profile_queue = benchmark && profile && atoi(profile);
         const char *mode = getenv("BL_BENCH_MODE");

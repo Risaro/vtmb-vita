@@ -56,6 +56,10 @@ if [ "${TREE_PROFILE:-0}" = 1 ]; then
     CFLAGS="$CFLAGS -DBL_TREE"
     PLAT="$PLAT bl_tree.c"
 fi
+if [ "${ENGINE_TRIAL:-0}" = 1 ]; then
+    CFLAGS="$CFLAGS -DBL_ENGINE_TRIAL"
+    PLAT="$PLAT bl_engine_trial.c bl_particle_fast.c bl_model_fast.c"
+fi
 export CC CFLAGS HERE TREE_PROFILE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
     case "$f" in /*|com_gen.c) echo "$f" ;; *) echo "$HERE/runtime/$f" ;; esac
@@ -67,6 +71,10 @@ done | xargs -P "${JOBS:-4}" -I{} sh -c '
                 trace="-finstrument-functions -finstrument-functions-exclude-file-list=.h" ;;
         esac
     fi
+    case "$1" in
+        */bl_particle_fast.c) trace="-Dbl_particle_fast=bl_particle_kernel -ffp-contract=off" ;;
+        */bl_model_fast.c) trace="-Dbl_model_fast=bl_model_kernel -ffp-contract=off" ;;
+    esac
     $CC $CFLAGS $trace -c "$1" -o "obj/$(basename "$1" .c).o"' sh {}
 
 rm -rf sr-src && mkdir sr-src && cp "$SUPPORT"/llasm_*.c sr-src/

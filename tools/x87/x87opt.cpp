@@ -542,6 +542,35 @@ static void fold_copy_tail(Function &F) {
     }
 }
 
+static bool nativeGate(Module &M, StringRef name, StringRef helper) {
+    auto *F = M.getFunction(name);
+    auto *stub = M.getFunction("nat_guest_return");
+    if (!F || F->isDeclaration() || !stub || F->getCallingConv()!=CallingConv::Fast ||
+        F->arg_size()!=1 || F->isVarArg() || !F->getReturnType()->isVoidTy() ||
+        !F->getArg(0)->getType()->isPointerTy() || M.getFunction(helper)) {
+        errs() << "unsupported fast path " << name << "\n";
+        return false;
+    }
+    auto &C = M.getContext();
+    auto *cpu = F->getArg(0);
+    auto *original = &F->getEntryBlock();
+    auto *entry = BasicBlock::Create(C, "native_gate", F, original);
+    auto *check = BasicBlock::Create(C, "native_check", F, original);
+    auto *done = BasicBlock::Create(C, "native_done", F, original);
+    IRBuilder<> B(entry);
+    auto *sp = B.CreateLoad(I32, B.CreateStructGEP(Cpu,cpu,4));
+    auto *ret = B.CreateAlignedLoad(I32,B.CreateIntToPtr(sp,cpu->getType()),Align(1));
+    B.CreateCondBr(B.CreateICmpEQ(ret,B.CreatePtrToInt(stub,I32)),check,original);
+    B.SetInsertPoint(check);
+    auto fn = M.getOrInsertFunction(helper, FunctionType::get(I32,{cpu->getType()},false));
+    auto *taken = B.CreateCall(fn,{cpu});
+    B.CreateCondBr(B.CreateICmpNE(taken,B.getInt32(0)),done,original);
+    B.SetInsertPoint(done);
+    B.CreateRetVoid();
+    outs() << "native " << name << " through " << helper << ", ";
+    return true;
+}
+
 int main(int argc, char **argv) {
     LLVMContext C; SMDiagnostic e; auto M = parseIRFile(argv[1], e, C);
     if (!M) { e.print(argv[0], errs()); return 1; }
@@ -607,6 +636,16 @@ int main(int argc, char **argv) {
         while (std::getline(f, l)) if (l.compare(0, mod.size() + 1, mod + ":") == 0) h.insert(l.substr(mod.size() + 1));
         for (auto &F : *M) if (!F.isDeclaration() && h.count(F.getName().str())) F.setSection(".text.hot"), n++;
         outs() << "hot " << n << ", ";
+    }
+    if (const char *native = getenv("X87_NATIVE_GATE"); native && *native) {
+        StringRef mode(native);
+        if (mode == "particle") {
+            if (!nativeGate(*M,"loc_200CE380","bl_particle_fast")) return 1;
+        } else if (mode == "model") {
+            if (!nativeGate(*M,"loc_2C002D90","bl_model_fast")) return 1;
+        } else {
+            errs() << "unknown X87_NATIVE_GATE mode\n"; return 1;
+        }
     }
     { raw_string_ostream os(er); if (verifyModule(*M, &os)) { errs() << er.substr(0, 2000) << "\n"; return 1; } }
     std::error_code ec; raw_fd_ostream o(argv[2], ec); WriteBitcodeToFile(*M, o);

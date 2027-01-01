@@ -10,7 +10,7 @@ export X87_OUT="${X87_OUT:-x87cpu35}" VITASDK="${VITASDK:-$HOME/vitasdk}"
 export PATH="$VITASDK/bin:$PATH"
 unset SKIP NATIVE NO_VPK EXTRA_LDFLAGS PYTHONOPTIMIZE
 if [ "${PROFILE_ELF_ONLY:-0}" = 1 ]; then
-    test -n "${PROFILE_A:-}${PROFILE_C:-}${TREE_PROFILE:-}"
+    test -n "${PROFILE_A:-}${PROFILE_C:-}${TREE_PROFILE:-}${ENGINE_TRIAL:-}"
     export NO_VPK=1
 fi
 commit=$(git rev-parse HEAD)
@@ -27,6 +27,7 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     printf 'commit=%s\nX87_OUT=%s\nJOBS=%s\nVITASDK=%s\n' "$commit" "$X87_OUT" "$JOBS" "$VITASDK" > "$OUT_DIR/build.info"
     printf 'VITA_MACRO_ROOT=%s\n' "${VITA_MACRO_ROOT:-.}" >> "$OUT_DIR/build.info"
     git status --porcelain -- runtime third_party tools >> "$OUT_DIR/build.info"
+    printf 'ENGINE_TRIAL=%s\nTREE_PROFILE=%s\n' "${ENGINE_TRIAL:-0}" "${TREE_PROFILE:-0}" >> "$OUT_DIR/build.info"
     arm-vita-eabi-gcc --version
     llc --version | head -n 3
     work=$OUT_DIR/source

@@ -85,6 +85,8 @@ def configure(a, directory):
                  BL_BULK_WORKERS=1, BL_ASYNC_IMAGES=1, BL_RENDER_STREAMS=0,
                  BL_MESH_WORKERS=0, BL_RENDER_BATCH=16, BL_VITA_USER_MB=251,
                  BL_DATA_DIR='ux0:data/vtmb/test_'+directory.name)
+    if getattr(a,'engine_trial',None) is not None:
+        flags.update(BL_ENGINE_TRIAL=a.engine_trial)
     if a.preset:
         flags.update(BL_PRESET=a.preset)
     else:
@@ -143,6 +145,16 @@ def configuration_errors(flags, text):
         'PERFORMANCE':'480x272', 'BALANCED':'720x408', 'QUALITY':'960x544'
     }.get(preset)
     ring = flags.get('BL_RING_MB') or (3 if preset == 'PERFORMANCE' else None)
+    if 'BL_ENGINE_TRIAL' in flags:
+        mask = flags['BL_ENGINE_TRIAL']
+        match = re.search(r'\[engine-trial\] mask (\d+) particle (\d+)/(\d+) model (\d+)/(\d+)',text)
+        if not match or int(match[1]) != mask:
+            errors.append('native engine mode unconfirmed')
+        else:
+            for i,kind in enumerate(('particle','model')):
+                hits,total = map(int,(match[2+i*2],match[3+i*2]))
+                if hits>total or (not (mask & (1<<i)) and total):
+                    errors.append(kind+' invalid native counters')
     if flags.get('BL_BENCH_MODE')=='call_tree' and '[tree-fn]' not in text:
         errors.append('tree sampler unavailable')
     if flags.get('BL_DRAW_PROFILE') and not all(s in text for s in ('[encode]', '[decode]', '[drawprofile]', '[studio-window]')):
@@ -235,6 +247,7 @@ def main():
     parser.add_argument('--size',choices=SIZES)
     parser.add_argument('--cache-slots',type=int,choices=[64,512])
     parser.add_argument('--ring',choices=[2,3],type=int)
+    parser.add_argument('--engine-trial',type=int,choices=range(4))
     for option in ('reuse','batch','stats','specialize','profile','direct-uniforms'):
         parser.add_argument('--'+option,action='store_true')
     parser.add_argument('--cap',type=int,default=240)
