@@ -66,4 +66,6 @@ compile_test cache bl_cache
 timeout 20 build/gameos/cache_test
 timeout 20 build/gameos/cache_test stock
 timeout 20 build/gameos/cache_test off
+"${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime/d3d9 tests/gameos_uniform_test.c -o build/gameos/uniform_test
+build/gameos/uniform_test
 echo 'GameOS memory, frame timing, texture, render queue, GXM state, asset lookup, CRT and cache tests passed'

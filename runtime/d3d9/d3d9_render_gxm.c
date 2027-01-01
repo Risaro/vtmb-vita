@@ -29,6 +29,7 @@
 #include "d3d9_bench.h"
 #include "d3d9_scale.h"
 #include "d3d9_vconstants.h"
+#include "d3d9_uniform_copy.h"
 #include "d3d9_display.h"
 #include "d3d9_objects.h"
 #include "d3d9_pack.h"
@@ -201,7 +202,8 @@ static uint64_t overflow_us, fence_us;
 static unsigned fence_waits;
 static struct bl_vertex_snapshot last_vertex;
 static unsigned saved_uniforms, saved_draws;
-static int reuse_constants, specialize;
+static int reuse_constants, specialize, direct_uniforms;
+static unsigned staging_saved;
 static unsigned specialized_draws, eligible_draws;
 static struct bl_resolution internal;
 static float scene_sx = 1, scene_sy = 1;
@@ -1169,6 +1171,7 @@ void gxm_render_init(uint32_t window)
     GXM(sceGxmShaderPatcherCreate(&sp, &patcher));
     if (!patcher) bl_fatal("no GXM shader patcher");
     specialize = getenv("BL_GXM_SPECIALIZE") && atoi(getenv("BL_GXM_SPECIALIZE"));
+    direct_uniforms = getenv("BL_DIRECT_UNIFORMS") && atoi(getenv("BL_DIRECT_UNIFORMS"));
     reuse_constants = getenv("BL_VS_REUSE") && atoi(getenv("BL_VS_REUSE"));
     const char *layout = getenv("BL_RING_MB");
     if (layout && !strcmp(layout, "3")) SEG = 3u << 20, segments = 2;
@@ -1466,22 +1469,29 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     }
     static float vc[256][4], pc[224][4];
     if (!hit) {
-        memcpy(vc, s->vs_f, 16 * (size_t)p->nvc);
-        for (int i = 0; i < vsi->ndefs; i++)
-            if (vsi->defs[i].reg < 256) memcpy(vc[vsi->defs[i].reg], vsi->defs[i].value, 16);
         float ix = s->viewport[2] ? 1.0f / s->viewport[2] : 0, iy = s->viewport[3] ? 1.0f / s->viewport[3] : 0;
-        if (!vcode) {
-            if (fv.positiont) {
-                vc[0][0] = (float)s->viewport[0], vc[0][1] = (float)s->viewport[1], vc[0][2] = ix, vc[0][3] = iy;
-            } else {
-                float m[16], t[16];
-                d3d_mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
-                d3d_mat_mul(t, (const float *)s->transform[3], m);
-                for (int j = 0; j < 4; j++)
-                    for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
+        unsigned vbytes = direct_uniforms && vcode && vs->c.native ?
+            bl_uniform_copy(vu, vs->ubuf, vs->c.offset, vs->c.floats, s->vs_f,
+                            p->nvc, &p->vertex, vsi) : 0;
+        if (vbytes) {
+            if (bench) staging_saved += vbytes;
+        } else {
+            memcpy(vc, s->vs_f, 16 * (size_t)p->nvc);
+            for (int i = 0; i < vsi->ndefs; i++)
+                if (vsi->defs[i].reg < 256) memcpy(vc[vsi->defs[i].reg], vsi->defs[i].value, 16);
+            if (!vcode) {
+                if (fv.positiont) {
+                    vc[0][0] = (float)s->viewport[0], vc[0][1] = (float)s->viewport[1], vc[0][2] = ix, vc[0][3] = iy;
+                } else {
+                    float m[16], t[16];
+                    d3d_mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
+                    d3d_mat_mul(t, (const float *)s->transform[3], m);
+                    for (int j = 0; j < 4; j++)
+                        for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
+                }
             }
+            registers(vu, &vs->c, vc, &p->vertex, (uint32_t)p->nvc);
         }
-        registers(vu, &vs->c, vc, &p->vertex, (uint32_t)p->nvc);
         uniform(vu, &vs->vp, (const float[4]){ ix, iy, -1, 0 }, 4);
         if (vs->ci.p) {
             int32_t v[16][4];
@@ -1499,15 +1509,22 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         }
         if (cacheable) bl_vertex_save(&last_vertex, p, s->viewport, s->vs_f, p->nvc, vu);
     }
-    memcpy(pc, s->ps_f, 16 * (size_t)p->npc);
-    for (int i = 0; i < psi->ndefs; i++)
-        if (psi->defs[i].reg < 224) memcpy(pc[psi->defs[i].reg], psi->defs[i].value, 16);
     const uint32_t *rs = s->rs;
-    if (!pcode) {
-        uint32_t f = rs[60];
-        pc[0][0] = (f >> 16 & 255) / 255.0f, pc[0][1] = (f >> 8 & 255) / 255.0f, pc[0][2] = (f & 255) / 255.0f, pc[0][3] = (f >> 24) / 255.0f;
+    unsigned pbytes = direct_uniforms && pcode && ps->c.native ?
+        bl_uniform_copy(pu, ps->ubuf, ps->c.offset, ps->c.floats, s->ps_f,
+                        p->npc, &p->pixel, psi) : 0;
+    if (pbytes) {
+        if (bench) staging_saved += pbytes;
+    } else {
+        memcpy(pc, s->ps_f, 16 * (size_t)p->npc);
+        for (int i = 0; i < psi->ndefs; i++)
+            if (psi->defs[i].reg < 224) memcpy(pc[psi->defs[i].reg], psi->defs[i].value, 16);
+        if (!pcode) {
+            uint32_t f = rs[60];
+            pc[0][0] = (f >> 16 & 255) / 255.0f, pc[0][1] = (f >> 8 & 255) / 255.0f, pc[0][2] = (f & 255) / 255.0f, pc[0][3] = (f >> 24) / 255.0f;
+        }
+        registers(pu, &ps->c, pc, &p->pixel, (uint32_t)p->npc);
     }
-    registers(pu, &ps->c, pc, &p->pixel, (uint32_t)p->npc);
     if (ps->ci.p) {
         int32_t v[16][4];
         memcpy(v, s->ps_i, sizeof v);
@@ -1951,6 +1968,8 @@ void gxm_render_present(struct d3d_state *s)
             specialized_draws = eligible_draws = 0;
             plat_log("[uniform] reused %u buffers, saved %u KiB", saved_draws, saved_uniforms >> 10);
             saved_uniforms = saved_draws = 0;
+            if (direct_uniforms) plat_log("[uniform] avoided %u staging bytes", staging_saved);
+            staging_saved = 0;
             plat_log("[sync] overflow %llu us, segment %u waits %llu us",
                      (unsigned long long)overflow_us, fence_waits, (unsigned long long)fence_us);
             overflow_us = fence_us = fence_waits = 0;

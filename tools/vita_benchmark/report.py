@@ -41,7 +41,7 @@ def _measure(rows):
 def _subsystems(lines, start, end):
     blocks = range(((start + 59) // 60 + 1) * 60, end + 1, 60)
     gxm = None
-    specialization = []
+    specialization, staging = [], []
     scratch, queue, sync, uniforms, methods = [], [], [], [], []
     for line in lines:
         if m := re.search(r"\[gxm\] frame (\d+):", line):
@@ -55,6 +55,9 @@ def _subsystems(lines, start, end):
         if m := re.search(r"\[uniform\] reused (\d+) buffers, saved (\d+) KiB", line):
             if gxm in blocks:
                 uniforms.append((gxm, *map(int, m.groups())))
+        if m := re.search(r"\[uniform\] avoided (\d+) staging bytes", line):
+            if gxm in blocks:
+                staging.append((gxm, int(m[1])))
         if m := re.search(r"\[shader\] (\d+) specialized, (\d+) eligible", line):
             if gxm in blocks:
                 specialization.append((gxm, *map(int, m.groups())))
@@ -82,6 +85,8 @@ def _subsystems(lines, start, end):
     if uniforms and [r[0] for r in uniforms] == list(blocks):
         result.update(reused_vs_buffers_per_frame=fmean(r[1] for r in uniforms)/60,
                       saved_vs_kib_per_frame=fmean(r[2] for r in uniforms)/60)
+    if staging and [r[0] for r in staging] == list(blocks):
+        result["staging_saved_bytes_per_frame"] = fmean(r[1] for r in staging)/60
     if specialization and [r[0] for r in specialization] == list(blocks):
         result.update(specialized_draws_per_frame=fmean(r[1] for r in specialization)/60,
                       eligible_draws_per_frame=fmean(r[2] for r in specialization)/60)

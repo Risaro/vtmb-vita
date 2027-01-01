@@ -20,6 +20,12 @@ def result(text):
 
 
 class ReportTest(unittest.TestCase):
+    def test_uniform_staging(self):
+        lines = ['[gxm] frame 60:', '[uniform] avoided 120 staging bytes',
+                 '[gxm] frame 120:', '[uniform] avoided 360 staging bytes']
+        self.assertEqual(report._subsystems(lines, 0, 120)['staging_saved_bytes_per_frame'], 4)
+        self.assertIsNone(report._subsystems(lines[:-1], 0, 120))
+
     def test_metrics(self):
         rows = batch(60) + batch(90).replace("10000", "40000", 1)
         r = result(rows)

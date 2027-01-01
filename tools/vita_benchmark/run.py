@@ -93,6 +93,8 @@ def configure(a, directory):
         flags.update(BL_VS_REUSE=1)
     if a.batch:
         flags.update(BL_BUFFER_BATCH=1)
+    if a.direct_uniforms:
+        flags.update(BL_DIRECT_UNIFORMS=1)
     if a.specialize:
         flags.update(BL_GXM_SPECIALIZE=1)
     if a.profile:
@@ -209,7 +211,7 @@ def main():
     parser.add_argument('--preset',choices=['PERFORMANCE','BALANCED','QUALITY'])
     parser.add_argument('--size',choices=SIZES)
     parser.add_argument('--ring',choices=[2,3],type=int)
-    for option in ('reuse','batch','stats','specialize','profile'):
+    for option in ('reuse','batch','stats','specialize','profile','direct-uniforms'):
         parser.add_argument('--'+option,action='store_true')
     parser.add_argument('--cap',type=int,default=240)
     parser.add_argument('--vita3k',default='vita3k')
