@@ -9177,7 +9177,29 @@
         "sampled_model_ms": 23.4771875,
         "sampled_model_frames": 16,
         "eligible": false
+      },
+      "iterator46": {
+        "scene": "CITY",
+        "frame_ms": 71.17080833333334,
+        "draws": 469.4,
+        "phase_ms": {
+          "input": 0.18357916666666668,
+          "server": 23.043220833333333,
+          "client": 2.464754166666667,
+          "screen": 44.59791666666666,
+          "audio": 0.84085,
+          "tail": 0.0154625
+        },
+        "sampled_model_ms": 15.6200625,
+        "sampled_model_frames": 16,
+        "eligible": false
       }
-    }
+    },
+    "backend_experiment": "perf/backend-pair.json",
+    "linux_stand": "perf/linux-scenes.json",
+    "linux_ru_warm_stand": "perf/linux-camera.json",
+    "iterator_comparison": "perf/iterator-beach.json",
+    "baseline_ref": "baseline/cpu46",
+    "baseline_commit": "830ae91cf245be72ccca4b1715b9c68e0dd73f46"
   }
 }

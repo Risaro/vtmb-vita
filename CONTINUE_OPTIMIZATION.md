@@ -39,8 +39,14 @@ python3 tools/vita_benchmark/model_host.py
 python3 tools/vita_benchmark/arm_layout.py
 OUT_DIR="$PWD/build/bench/linux-recheck" sh tools/vita_benchmark/linux_scenes.sh
 python3 tools/vita_benchmark/linux_report.py build/bench/linux-recheck
+OUT_DIR="$PWD/build/bench/linux-camera-recheck" MATCH_FIXTURE=1 WARMUP=1200 CAPTURE_EVERY=1150 sh tools/vita_benchmark/linux_scenes.sh
+python3 tools/vita_benchmark/linux_report.py build/bench/linux-camera-recheck
 sh tools/vita_benchmark/architecture_pair.sh arch_recheck
 ```
+
+The second Linux command reuses the staged RU seed and mounts a temporary copy of each BSP read-only in a private namespace. Compare the logged BSP hashes and inspect both frame 1150 images before interpreting results. The 400-frame RU CITY warmup showed a loading overlay. Keep the 240-frame window clear of screenshots. Do not rank any Linux runs against the handheld builds.
+
+The preserved Dynarmic pair has a rejected alternative interval. The disabled arm timed out before 480 frames and the alternate window failed the clock gate. Do not retry under the same conditions. For a backend-only follow-up on a stable host, allow at least 900 seconds, preserve the original frame window in both arms and require the startup CPU Optimisation line. No backend switch can turn the ARM binary into native Linux code.
 
 ## Checkpoint after edges46
 

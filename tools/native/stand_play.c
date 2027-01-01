@@ -8,6 +8,9 @@
 
 #include "bl_vm.h"
 #include "bl_frame_times.h"
+#ifndef STAND_WARMUP
+#define STAND_WARMUP 400
+#endif
 extern char engine_ClientCmdOrig[], client_sec_data[];
 void __real_pin_frame(uint32_t w);
 
@@ -19,9 +22,9 @@ void __wrap_pin_frame(uint32_t w)
     static long frames;
     frames++;
     __real_pin_frame(w);
-    if (frames >= 401) bl_frame_sample("stand", plat_us());
+    if (frames > STAND_WARMUP) bl_frame_sample("stand", plat_us());
     if (hold < 0) {
-        hold = 400;  // the map is up by then
+        hold = STAND_WARMUP;
         if (getenv("PLAY")) f = fopen(getenv("PLAY"), "r");
     }
     if (!f || hold-- > 0) return;

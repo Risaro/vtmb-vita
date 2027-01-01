@@ -11,6 +11,7 @@ from host import summarize as power
 def measure(bench,labels,start,end):
     reports=[]
     configs=[]
+    rejected=[]
     for label,flag in zip(labels,['true','false']):
         folder=bench/'runs'/label
         source=json.loads((folder/'result.json').read_text())
@@ -32,7 +33,7 @@ def measure(bench,labels,start,end):
         w=windows(text,start,end)
         samples=power([bench/(label+'.tsv')],start,end,unlabeled=label).get(label)
         if not samples or not samples['ac_throughout_samples'] or samples['samples']<3 or (samples['min_mhz'] or 0)<2500:
-            raise ValueError('host power or clocks unconfirmed')
+            rejected.append(label+' failed host clock or external power check')
         reports.append(dict(cpu_opt=flag,source_window_complete=source['complete'],source_issues=source['issues'],
                             host=samples,phase_ms=w['phase_ms'],model_ms=w['model_ms'],model_calls=w['model_calls'],
                        **{k:r[k] for k in ('frame_ms','fps_avg','fps_1pct_low','p95_ms','p99_ms','draws','triangles')}))
@@ -40,9 +41,12 @@ def measure(bench,labels,start,end):
         raise ValueError('different workload or emulator settings')
     a,b=reports
     issues=[k for k in ('draws','triangles','model_calls') if abs(b[k]/a[k]-1)>0.05]
+    rejected.extend('workload mismatch '+key for key in issues)
     return dict(environment='vita3k',backend='Dynarmic A32',eligible=False,workload_flags=issues,
                 scene='BEACH',start=start,end=end,eboot=source['eboot_sha256'],runs=reports,
-                observed_off_minus_on_ms=b['frame_ms']-a['frame_ms'],emulator_overhead_ms=None)
+                rejected_for=rejected,accepted_pair=not rejected,
+                observed_off_minus_on_ms=None if rejected else b['frame_ms']-a['frame_ms'],
+                emulator_overhead_ms=None)
 
 
 if __name__=='__main__':
@@ -55,5 +59,5 @@ if __name__=='__main__':
     args=p.parse_args()
     result=measure(Path('build/bench'),[args.on,args.off],args.start,args.end)
     args.out.write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')
-    print(result['observed_off_minus_on_ms'],result['workload_flags'])
-    raise SystemExit(int(bool(result['workload_flags'])))
+    print(result['observed_off_minus_on_ms'],result['rejected_for'])
+    raise SystemExit(int(not result['accepted_pair']))

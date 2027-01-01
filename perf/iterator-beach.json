@@ -1,0 +1,97 @@
+{
+  "environment": "vita3k",
+  "scene": "BEACH",
+  "start": 360,
+  "end": 600,
+  "eligible": false,
+  "replicates": 1,
+  "visual": {
+    "tiles": 98,
+    "dark_tiles": 0,
+    "flat_tiles": 0,
+    "flags": [],
+    "changed_tiles": 0,
+    "blackened_tiles": 0,
+    "mean_max_channel_delta": 0.91,
+    "mean_contrast_delta": 0.47
+  },
+  "runs": [
+    {
+      "variant": "cpu46",
+      "host": {
+        "samples": 14,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2800,
+        "max_mhz": 2888
+      },
+      "phase_ms": {
+        "input": 0.4330375,
+        "server": 20.993670833333333,
+        "client": 1.4508083333333335,
+        "screen": 86.07973750000001,
+        "audio": 0.4829583333333333,
+        "tail": 0.0215125
+      },
+      "model_calls": 235.0,
+      "model_ms": 23.4771875,
+      "memory": {
+        "newlib_peak_kib": 10187,
+        "cdram_pool_peak_kib": 58510,
+        "scratch_peak_kib": 2498,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024
+      },
+      "build": "hw46_jit_on",
+      "eboot_sha256": "95f24deb27e4aafbace9e01200d01494e2d9217487d8dfcff7001cfcf92f1436",
+      "frame_ms": 109.4994,
+      "fps_avg": 9.132470132256433,
+      "fps_1pct_low": 7.111498819491196,
+      "p95_ms": 124.805,
+      "p99_ms": 137.936,
+      "worst_ms": 145.135,
+      "draws": 913.5875,
+      "triangles": 184687.4875
+    },
+    {
+      "variant": "iterator",
+      "host": {
+        "samples": 13,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2700,
+        "max_mhz": 2853
+      },
+      "phase_ms": {
+        "input": 0.35820416666666666,
+        "server": 20.895820833333335,
+        "client": 1.5082791666666666,
+        "screen": 85.03529166666667,
+        "audio": 0.45976666666666666,
+        "tail": 0.02225
+      },
+      "model_calls": 235.0,
+      "model_ms": 22.8260625,
+      "memory": {
+        "newlib_peak_kib": 10191,
+        "cdram_pool_peak_kib": 58558,
+        "scratch_peak_kib": 2458,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024
+      },
+      "build": "hw46_iterator_beach",
+      "eboot_sha256": "5279bb71073c09dd93316eeaeeb0fa5913ef3af96e453a9c6bc5cfbf46cbd4cc",
+      "frame_ms": 108.31772083333334,
+      "fps_avg": 9.23209971837095,
+      "fps_1pct_low": 7.049170312654201,
+      "p95_ms": 119.802,
+      "p99_ms": 131.783,
+      "worst_ms": 153.879,
+      "draws": 912.4208333333333,
+      "triangles": 184659.18333333332
+    }
+  ],
+  "rejected_for": [],
+  "saved_ms": 1.1816791666666546,
+  "time_reduction_pct": 1.0791649695492895
+}

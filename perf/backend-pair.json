@@ -1,0 +1,78 @@
+{
+  "environment": "vita3k",
+  "backend": "Dynarmic A32",
+  "eligible": false,
+  "workload_flags": [],
+  "scene": "BEACH",
+  "start": 240,
+  "end": 360,
+  "eboot": "95f24deb27e4aafbace9e01200d01494e2d9217487d8dfcff7001cfcf92f1436",
+  "runs": [
+    {
+      "cpu_opt": "true",
+      "source_window_complete": true,
+      "source_issues": [],
+      "host": {
+        "samples": 6,
+        "ac_throughout_samples": true,
+        "min_mhz": 2800,
+        "median_mhz": 2813,
+        "max_mhz": 2858
+      },
+      "phase_ms": {
+        "input": 0.46419166666666667,
+        "server": 21.536099999999998,
+        "client": 1.5042333333333333,
+        "screen": 78.91785,
+        "audio": 0.4277416666666667,
+        "tail": 0.025733333333333334
+      },
+      "model_ms": 23.279875,
+      "model_calls": 235.0,
+      "frame_ms": 102.70365833333334,
+      "fps_avg": 9.73675150649859,
+      "fps_1pct_low": 7.839786130634356,
+      "p95_ms": 116.584,
+      "p99_ms": 125.984,
+      "draws": 914.7666666666667,
+      "triangles": 185071.38333333333
+    },
+    {
+      "cpu_opt": "false",
+      "source_window_complete": false,
+      "source_issues": [
+        "incomplete frame window"
+      ],
+      "host": {
+        "samples": 62,
+        "ac_throughout_samples": true,
+        "min_mhz": 2400,
+        "median_mhz": 2800,
+        "max_mhz": 2891
+      },
+      "phase_ms": {
+        "input": 1.0592416666666666,
+        "server": 190.532275,
+        "client": 13.200491666666666,
+        "screen": 817.3391333333333,
+        "audio": 7.011075,
+        "tail": 0.11383333333333333
+      },
+      "model_ms": 246.646625,
+      "model_calls": 235.0,
+      "frame_ms": 1028.534525,
+      "fps_avg": 0.9722571053217683,
+      "fps_1pct_low": 0.7987293813002276,
+      "p95_ms": 1168.09,
+      "p99_ms": 1251.029,
+      "draws": 911.7416666666667,
+      "triangles": 185156.4
+    }
+  ],
+  "rejected_for": [
+    "hw46_jit_off failed host clock or external power check"
+  ],
+  "accepted_pair": false,
+  "observed_off_minus_on_ms": null,
+  "emulator_overhead_ms": null
+}

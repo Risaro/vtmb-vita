@@ -1,0 +1,37 @@
+{
+  "elf": "7109661ed851644e2e65c8358a97e2e50949cab9584ed58a53e37a5b74e86ef0",
+  "environment": "Linux x86-64 x87d, OpenGL ES, no audio output",
+  "eligible": false,
+  "scenes": {
+    "CITY": {
+      "fps_rounded": 72.8,
+      "p95_ms": 17.86,
+      "p99_ms": 28.04,
+      "worst_ms": 112.42,
+      "main_thread_cpu_ms": 12.84,
+      "frames": 240,
+      "gl": "[gl] NVIDIA GeForce GTX 950M/PCIe/SSE2 / OpenGL ES 3.2 NVIDIA 580.196.11, 960x544",
+      "command": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_hub_1 +fps_max 240",
+      "warmup_frames": 1200,
+      "captures": [
+        1150
+      ],
+      "fixture_sha256": "f6f692bc9e670572055a5599992c9758898db1adc7896b8a7da71c08abd183a9"
+    },
+    "BEACH": {
+      "fps_rounded": 48.7,
+      "p95_ms": 45.76,
+      "p99_ms": 49.72,
+      "worst_ms": 54.83,
+      "main_thread_cpu_ms": 18.15,
+      "frames": 240,
+      "gl": "[gl] NVIDIA GeForce GTX 950M/PCIe/SSE2 / OpenGL ES 3.2 NVIDIA 580.196.11, 960x544",
+      "command": "-game Unofficial_Patch_RU -heapsize 24576 +map sm_pier_1 +fps_max 240",
+      "warmup_frames": 1200,
+      "captures": [
+        1150
+      ],
+      "fixture_sha256": "a6c20b9fa388c01c4f26b6c06194b6cf2dce40ac2a6dbbab70ebee67b0bc413c"
+    }
+  }
+}
