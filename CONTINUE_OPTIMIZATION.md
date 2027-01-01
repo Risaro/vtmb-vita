@@ -2,15 +2,23 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
-## Resume the interrupted series
+## Resume the measured series
 
-The host was discharging at 9% and reported about 800 MHz on all four cores. The CITY CPU40 run ended at frame 300 before sampling. Its log is in `build/bench/runs/city40/power-limit.txt`. Keep that directory. Use an AC-powered host with stable clocks for the remaining measurements. The earlier completed captures lack simultaneous host clock data.
+The interrupted CPU40 run ended at frame 300. Keep its power log and use the completed AC replacement city40ac. CPU40 through CPU45 have been measured on Vita3K. For the next cache trial run the following from the repository root with AC power and a fresh prefix. The reverse order starts with CITY at 64 entries. The old prefix visit45 will validate and reuse its captures.
 
 ```sh
-sh tools/vita_benchmark/resume42.sh
+set -e
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+sh tools/vita_benchmark/test.sh
+PYTHON=build/a02/env/bin/python sh tools/vita_benchmark/rep.sh
+python3 tools/vita_benchmark/host.py build/bench/repeat45.tsv --until build/bench/runs/repeat45_BEACH_64/result.json &
+monitor=$!
+trap 'kill "$monitor" 2>/dev/null || true' EXIT
+sh tools/vita_benchmark/cache_ab.sh cpu45 repeat45 reverse
 ```
 
-This checks local package hashes and launches the remaining tests in sequence. It uses city40ac for the replacement run, skips valid completed results and stops on a conflicting label. Preserve any incomplete directory under a separate name before retrying. It also collects CITY markers on prof35, updates the dashboard and compares production pairs. A regression exits 1 after the comparisons are written. Inspect and update the checkpoint before another round. Recheck CPU40 and CPU41 on BEACH with a matched reference after the clock change.
+Check build/bench/repeat45.json and the corresponding screenshots. A comparison can exit 1 after writing a regression. Record the four labels and both comparison pairs in the checkpoint. The command `python3 tools/vita_benchmark/host.py build/bench/repeat45.tsv` groups Linux host samples by the last logged frame batch. These clocks describe the host. For physical hardware use the device checklist below. Keep all earlier results including incomplete captures under unique labels.
 
 ## Latest experiments
 
@@ -23,10 +31,14 @@ Use `perf/pairs.json` for like-for-like checks. The table in `perf/RESULTS.md` c
 | cpu40 | Control guest with compact stream offsets | `--ring 3 --reuse` |
 | cpu41 | CPU40 guest with direct GXM float constant uploads | `--ring 3 --reuse --direct-uniforms` |
 | cpu42 | CPU41 with shaderapidx9 zero-byte REP tail removal | `--ring 3 --reuse --direct-uniforms` |
+| cpu43 | Reuse the parent directory probe across particle misses | `--ring 3 --reuse --direct-uniforms` |
+| cpu44 | Shorter REPE CMPSB loop | `--ring 3 --reuse --direct-uniforms` |
+| cpu45 | Cache traffic and longest draw per window | Add `--cache-slots 64` or `--cache-slots 512` to CPU44 options |
+| cpu46 | Cold, nonreturning SIMD trap declaration in engine | CPU45 options with 64 slots |
 
 The trig01 launches used the same archived LLVM inputs as the offline measurement. Both runtime source manifests match. Paired FSINCOS exceeded the CITY average and p95 regression thresholds and the BEACH p99 threshold. Keep it disabled. Direct GXM constant uploads require `BL_DIRECT_UNIFORMS=1`. The logged staging bytes count the intermediate copy avoided. They do not measure GPU memory usage. CPU42 uses a separate guest build with `X87_REP_TAIL=1` for shaderapidx9. It leaves the full DWORD copy and skips a proven zero byte count. The other 26 modules match CPU41.
 
-For an independent rebuild of CPU42, use a fresh output directory and LLVM 23. The trace command needs Unicorn 2.1.4 in the indicated local environment. It models REP and COM calls and checks the actual ARM function, resulting guest registers, shadow data and device upload arguments.
+For an independent rebuild of the CPU42 guest module, use a fresh output directory and LLVM 23. The trace command needs Unicorn 2.1.4 in the indicated local environment. It models REP and COM calls and checks the actual ARM function, resulting guest registers, shadow data and device upload arguments.
 
 ```sh
 set -e
@@ -41,12 +53,31 @@ for obj in build/trig01_control/vita/*.o; do
     ln -s "$PWD/$obj" "build/$out/vita/"
 done
 build/a02/env/bin/python tools/x87/trace_constant.py build/guest38/vita/shaderapidx9.o "build/$out/vita/shaderapidx9.o"
-X87_OUT="$out" JOBS=2 sh tools/vita_benchmark/build.sh cpu42_repeat
+X87_OUT="$out" JOBS=2 sh tools/vita_benchmark/build.sh cpu45_repeat
+```
+
+For CPU46, use the CPU45 runtime and change only engine.o. The flag is off by default. Keep the executable, manifest, and symbols matching each captured label.
+
+```sh
+set -e
+sh tools/x87/build.sh
+sh tools/x87/test_traps.sh
+out=guest46_repeat
+test ! -e "build/$out"
+X87_OUT="$out" X87_COLD_TRAPS=1 X87_VERIFY=1 LLC_JOBS=2 sh tools/x87/build_x87.sh vita engine
+for obj in build/guest42/vita/*.o; do
+    case "$obj" in */engine.o) continue;; esac
+    ln -s "$PWD/$obj" "build/$out/vita/"
+done
+X87_OUT="$out" JOBS=2 sh tools/vita_benchmark/build.sh cpu46_repeat
+sh tools/vita_benchmark/traps_ab.sh cpu45 cpu46_repeat visit45 repeat46
 ```
 
 For new captures use unique labels, then run `python3 tools/vita_benchmark/pairs.py CONTROL/CANDIDATE --output build/bench/check.json`. The comparison checks the captured configurations, frame window, map, broad screenshot changes and the 5% timing gate. Review the PNGs for particles, HUD and fine texture errors as well. A timing regression returns 1. Use the full commands in the checkpoint to preserve historical comparisons.
 
 The marker at loc_200CC960 tracks recursive particle updates including bounds and children. The loc_200CE380 marker tracks interpolation. Run `python3 tools/native/beach_particles.py` for the asset audit. The emulator's case-sensitive staging differs from a typical case-insensitive installation. The loose patch emitter refers to an unresolved rainfog child. Keep all original game files unchanged. The optional modes `rain_full`, `rain_half` and `rain_quarter` stage a temporary mixed-case copy of the packed emitter inside the sandbox, with all three children. Compare those modes only against each other. Check the rates in rain.json and confirm lookup of the intended emitter. If interrupted with a .rain-fixture marker, compare its digest with the temporary Rain_Box_emitter.txt in the disposable profile before moving either file aside. Preserve the lowercase patch file.
+
+The mixed-case loose emitter showed much less rain even at the original rate. Use `sh tools/vita_benchmark/packed_rain.sh cpu45 pack45` to check the original archive lookup. Each mode gets an independent profile under build/bench/sandbox-packed_full or sandbox-packed_half. Only the newly cloned packed_half profile gets a fixed-length edit. Check rain.json, the three child lookups and screenshots. Both modes are diagnostics excluded from the FPS ranking.
 
 ## Environment and builds
 

@@ -23,3 +23,26 @@ Fixed spawn, idle camera, frames 361–600. Entries link to local captures. The 
 | BEACH | [BEACH_trig01_paired](../build/bench/runs/BEACH_trig01_paired/screen.png) | 9.41 | 7.69 | 106.26 | 116.89 | 127.60 | 134.20 | 11.82 | 0.00 | 1700.50 | 1368.67 | – | none |
 | BEACH | [beach40](../build/bench/runs/beach40/screen.png) | 9.56 | 7.17 | 104.61 | 115.17 | 130.33 | 151.09 | 11.92 | 0.00 | 1700.50 | 1250.56 | – | none |
 | BEACH | [beach41](../build/bench/runs/beach41/screen.png) | 9.66 | 8.05 | 103.52 | 115.76 | 121.61 | 125.74 | 11.04 | 0.00 | 1700.50 | 1267.18 | 1838.51 | none |
+| CITY | [city40ac](../build/bench/runs/city40ac/screen.png) | 13.63 | 4.41 | 73.39 | 93.76 | 131.44 | 386.12 | 8.79 | 0.00 | 936.50 | 513.99 | – | fps_1pct_low, p95_ms, p99_ms |
+| CITY | [city41](../build/bench/runs/city41/screen.png) | 14.69 | 8.12 | 68.07 | 86.26 | 113.52 | 142.50 | 6.61 | 0.00 | 939.00 | 473.93 | 1020.65 | none |
+| CITY | [city42](../build/bench/runs/city42/screen.png) | 15.17 | 9.02 | 65.92 | 83.66 | 102.01 | 121.33 | 6.62 | 0.00 | 921.25 | 467.45 | 1002.98 | none |
+| BEACH | [beach42](../build/bench/runs/beach42/screen.png) | 8.62 | 1.47 | 116.02 | 119.55 | 143.37 | 1755.19 | 19.36 | 0.00 | 1700.25 | 1241.76 | 1838.33 | fps_avg, fps_1pct_low, p99_ms |
+| CITY | [city43](../build/bench/runs/city43/screen.png) | 15.17 | 9.89 | 65.91 | 83.89 | 94.84 | 110.88 | 6.57 | 0.00 | 936.25 | 475.32 | 1017.86 | none |
+| CITY | [city44](../build/bench/runs/city44/screen.png) | 15.44 | 9.91 | 64.78 | 80.07 | 91.05 | 107.83 | 6.36 | 0.00 | 928.00 | 471.02 | 1009.91 | none |
+| BEACH | [beach44](../build/bench/runs/beach44/screen.png) | 9.38 | 7.56 | 106.65 | 114.82 | 121.08 | 146.80 | 11.86 | 0.00 | 1700.50 | 1263.88 | 1838.43 | none |
+| BEACH | [beach43](../build/bench/runs/beach43/screen.png) | 9.23 | 8.07 | 108.34 | 117.70 | 122.35 | 126.25 | 11.93 | 0.00 | 1700.50 | 1276.32 | 1839.12 | none |
+| BEACH | [visit45_BEACH_64](../build/bench/runs/visit45_BEACH_64/screen.png) | 9.37 | 8.09 | 106.78 | 118.01 | 122.39 | 125.04 | 11.45 | 0.00 | 1700.50 | 1247.75 | 1838.46 | none |
+| BEACH | [visit45_BEACH_512](../build/bench/runs/visit45_BEACH_512/screen.png) | 9.40 | 7.48 | 106.39 | 118.11 | 132.29 | 135.59 | 11.99 | 0.00 | 1700.50 | 1256.43 | 1838.48 | p99_ms |
+| CITY | [visit45_CITY_512](../build/bench/runs/visit45_CITY_512/screen.png) | 14.37 | 9.71 | 69.58 | 88.57 | 95.83 | 116.75 | 6.60 | 0.00 | 984.00 | 499.74 | 1065.31 | none |
+| CITY | [visit45_CITY_64](../build/bench/runs/visit45_CITY_64/screen.png) | 14.90 | 9.95 | 67.10 | 84.62 | 97.37 | 106.35 | 6.23 | 0.00 | 889.00 | 485.85 | 971.15 | none |
+
+## Model cache and draw timing
+
+Checks and locks are per frame on the game thread. The longest draw can occur outside the worst frame. Shader IDs are local to each capture. Submission durations include waits. GPU execution time is unavailable.
+
+| Run | Slots | Checks | Locks | Worst frame | Draw total there (ms) | Longest draw frame | Draw ms | VS/PS |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| visit45_BEACH_64 | 64 | 2811.9 | 295.4 | 363 | 10.850 | 413 | 5.437 | 1132/1290 |
+| visit45_BEACH_512 | 512 | 2710.8 | 153.5 | 382 | 77.729 | 382 | 68.387 | 7035/7197 |
+| visit45_CITY_512 | 512 | 3443.5 | 150.8 | 460 | 6.764 | 399 | 4.816 | 1216/1299 |
+| visit45_CITY_64 | 64 | 3285.0 | 334.0 | 462 | 8.817 | 484 | 4.126 | 825/1433 |

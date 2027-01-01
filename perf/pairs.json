@@ -74,6 +74,18 @@
       "segment_wait_ms": [
         0.0,
         0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
       ]
     },
     "visual": {
@@ -162,6 +174,18 @@
       "segment_wait_ms": [
         0.0,
         0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
       ]
     },
     "visual": {
@@ -250,6 +274,18 @@
       "segment_wait_ms": [
         0.0,
         0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
       ]
     },
     "visual": {
@@ -336,6 +372,18 @@
       "segment_wait_ms": [
         0.0,
         0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
       ]
     },
     "visual": {
@@ -347,6 +395,1000 @@
       "blackened_tiles": 0,
       "mean_max_channel_delta": 0.22,
       "mean_contrast_delta": 0.13
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "BEACH",
+    "before": "beach41",
+    "after": "beach42",
+    "regressions": [
+      "fps_avg",
+      "fps_1pct_low",
+      "p99_ms"
+    ],
+    "change_pct": {
+      "fps_avg": -10.77425938986789,
+      "fps_median": -4.143076163170257,
+      "fps_1pct_low": -81.7842006395177,
+      "frame_ms": 12.075281545653427,
+      "p95_ms": 3.270503273958636,
+      "p99_ms": 17.89379337565371,
+      "worst_ms": 1295.8994424959637,
+      "draws": -0.061678195158942906,
+      "triangles": -0.14631835643076352,
+      "render_ms": 75.44335924889549,
+      "present_ms": 40.768442004946
+    },
+    "metrics": {
+      "fps_avg": [
+        9.660273537890431,
+        8.619450609147348
+      ],
+      "frame_ms": [
+        103.5167375,
+        116.016675
+      ],
+      "fps_1pct_low": [
+        8.04610957192015,
+        1.4656631759455359
+      ],
+      "p95_ms": [
+        115.762,
+        119.548
+      ],
+      "p99_ms": [
+        121.612,
+        143.373
+      ],
+      "draws": [
+        911.9916666666667,
+        911.4291666666667
+      ],
+      "triangles": [
+        184859.46666666667,
+        184588.98333333334
+      ],
+      "render_ms": [
+        11.035304166666666,
+        19.36070833333333
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1297593.0666666667,
+        1271561.2666666666
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882636.4,
+        1882446.0
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.25
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.8,
+      "mean_contrast_delta": 0.5
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "CITY",
+    "before": "CITY_trig01_control",
+    "after": "city40ac",
+    "regressions": [
+      "fps_avg",
+      "fps_1pct_low",
+      "p95_ms",
+      "p99_ms"
+    ],
+    "change_pct": {
+      "fps_avg": -14.977983172285347,
+      "fps_median": -15.716882215156414,
+      "fps_1pct_low": -46.39675708872607,
+      "frame_ms": 17.61659359673411,
+      "p95_ms": 18.61241839987855,
+      "p99_ms": 19.071086269216476,
+      "worst_ms": 187.39998064741835,
+      "draws": -1.0292370702647102,
+      "triangles": -1.4637835192726323,
+      "render_ms": 35.108652913911456,
+      "present_ms": 155.61892879422507
+    },
+    "metrics": {
+      "fps_avg": [
+        16.026060511199276,
+        13.62567986465158
+      ],
+      "frame_ms": [
+        62.39836666666667,
+        73.39083333333333
+      ],
+      "fps_1pct_low": [
+        8.222872742821432,
+        4.4077264506195055
+      ],
+      "p95_ms": [
+        79.044,
+        93.756
+      ],
+      "p99_ms": [
+        110.387,
+        131.439
+      ],
+      "draws": [
+        470.0083333333333,
+        465.17083333333335
+      ],
+      "triangles": [
+        121080.0625,
+        119307.7125
+      ],
+      "render_ms": [
+        6.506575,
+        8.790945833333334
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        551263.8,
+        526327.6
+      ],
+      "staging_saved_bytes_per_frame": [
+        null,
+        null
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        943.0,
+        936.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 1.04,
+      "mean_contrast_delta": 0.57
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "CITY",
+    "before": "city40ac",
+    "after": "city41",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 7.809468991021307,
+      "fps_median": 6.907757829414285,
+      "fps_1pct_low": 84.12832818426284,
+      "frame_ms": -7.243769090145236,
+      "p95_ms": -7.9994880327659,
+      "p99_ms": -13.632939994978654,
+      "worst_ms": -63.095056187341214,
+      "draws": 0.08151127274029779,
+      "triangles": 0.23966737830689588,
+      "render_ms": -24.755062855864484,
+      "present_ms": -51.00582226405885
+    },
+    "metrics": {
+      "fps_avg": [
+        13.62567986465158,
+        14.689773108497379
+      ],
+      "frame_ms": [
+        73.39083333333333,
+        68.07457083333333
+      ],
+      "fps_1pct_low": [
+        4.4077264506195055,
+        8.115873024461242
+      ],
+      "p95_ms": [
+        93.756,
+        86.256
+      ],
+      "p99_ms": [
+        131.439,
+        113.52
+      ],
+      "draws": [
+        465.17083333333335,
+        465.55
+      ],
+      "triangles": [
+        119307.7125,
+        119593.65416666666
+      ],
+      "render_ms": [
+        8.790945833333334,
+        6.614741666666667
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        526327.6,
+        485302.86666666664
+      ],
+      "staging_saved_bytes_per_frame": [
+        null,
+        1045143.9333333333
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        936.5,
+        939.0
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.89,
+      "mean_contrast_delta": 0.54
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "CITY",
+    "before": "city41",
+    "after": "city42",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 3.2694160431041563,
+      "fps_median": 4.970287567104559,
+      "fps_1pct_low": 11.151003421918304,
+      "frame_ms": -3.1659092966493607,
+      "p95_ms": -3.0073270265256857,
+      "p99_ms": -10.141825229034529,
+      "worst_ms": -14.857856656631373,
+      "draws": -0.8010238785665758,
+      "triangles": -1.166380169906578,
+      "render_ms": 0.06790388639514866,
+      "present_ms": 11.848003984914236
+    },
+    "metrics": {
+      "fps_avg": [
+        14.689773108497379,
+        15.170042907202193
+      ],
+      "frame_ms": [
+        68.07457083333333,
+        65.91939166666667
+      ],
+      "fps_1pct_low": [
+        8.115873024461242,
+        9.020874303137461
+      ],
+      "p95_ms": [
+        86.256,
+        83.662
+      ],
+      "p99_ms": [
+        113.52,
+        102.007
+      ],
+      "draws": [
+        465.55,
+        461.8208333333333
+      ],
+      "triangles": [
+        119593.65416666666,
+        118198.7375
+      ],
+      "render_ms": [
+        6.614741666666667,
+        6.619233333333334
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        485302.86666666664,
+        478670.73333333334
+      ],
+      "staging_saved_bytes_per_frame": [
+        1045143.9333333333,
+        1027053.2666666667
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        939.0,
+        921.25
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 2.87,
+      "mean_contrast_delta": 1.08
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "CITY",
+    "before": "city42",
+    "after": "city43",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 0.013566386918428819,
+      "fps_median": -2.2048708536286266,
+      "fps_1pct_low": 9.59945161056439,
+      "frame_ms": -0.013564546699529334,
+      "p95_ms": 0.27850158973008465,
+      "p99_ms": -7.023047437920926,
+      "worst_ms": -8.60828353595714,
+      "draws": 1.3641653960320133,
+      "triangles": 1.84613858502507,
+      "render_ms": -0.749268545702686,
+      "present_ms": -15.771726682784049
+    },
+    "metrics": {
+      "fps_avg": [
+        15.170042907202193,
+        15.172100933918674
+      ],
+      "frame_ms": [
+        65.91939166666667,
+        65.91045
+      ],
+      "fps_1pct_low": [
+        9.020874303137461,
+        9.88682876671698
+      ],
+      "p95_ms": [
+        83.662,
+        83.895
+      ],
+      "p99_ms": [
+        102.007,
+        94.843
+      ],
+      "draws": [
+        461.8208333333333,
+        468.12083333333334
+      ],
+      "triangles": [
+        118198.7375,
+        120380.85
+      ],
+      "render_ms": [
+        6.619233333333334,
+        6.5696375
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        478670.73333333334,
+        486729.06666666665
+      ],
+      "staging_saved_bytes_per_frame": [
+        1027053.2666666667,
+        1042289.1333333333
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        921.25,
+        936.25
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 2.41,
+      "mean_contrast_delta": 0.76
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "CITY",
+    "before": "city43",
+    "after": "city44",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 1.748391345785416,
+      "fps_median": 3.1630886076927434,
+      "fps_1pct_low": 0.27627413267767853,
+      "frame_ms": -1.7183478998145651,
+      "p95_ms": -4.561654449013641,
+      "p99_ms": -3.9971321025273343,
+      "worst_ms": -2.747991089546453,
+      "draws": -0.7138470302361477,
+      "triangles": -1.1217834896497303,
+      "render_ms": -3.1348761632586264,
+      "present_ms": 14.268449278646411
+    },
+    "metrics": {
+      "fps_avg": [
+        15.172100933918674,
+        15.437368633621135
+      ],
+      "frame_ms": [
+        65.91045,
+        64.77787916666666
+      ],
+      "fps_1pct_low": [
+        9.88682876671698,
+        9.914143517141554
+      ],
+      "p95_ms": [
+        83.895,
+        80.068
+      ],
+      "p99_ms": [
+        94.843,
+        91.052
+      ],
+      "draws": [
+        468.12083333333334,
+        464.77916666666664
+      ],
+      "triangles": [
+        120380.85,
+        119030.4375
+      ],
+      "render_ms": [
+        6.5696375,
+        6.3636875
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        486729.06666666665,
+        482324.5333333333
+      ],
+      "staging_saved_bytes_per_frame": [
+        1042289.1333333333,
+        1034146.3333333334
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        936.25,
+        928.0
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.99,
+      "mean_contrast_delta": 0.78
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "BEACH",
+    "before": "beach42",
+    "after": "beach43",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": 7.080977156534174,
+      "fps_median": -0.34448316118212974,
+      "fps_1pct_low": 450.4014692753655,
+      "frame_ms": -6.612731172767483,
+      "p95_ms": -1.5449861143641108,
+      "p99_ms": -14.660361434858714,
+      "worst_ms": -92.80698955668618,
+      "draws": 0.17326268726314265,
+      "triangles": 0.2878151178939081,
+      "render_ms": -38.40428531153086,
+      "present_ms": -23.20678721398578
+    },
+    "metrics": {
+      "fps_avg": [
+        8.619450609147348,
+        9.229791937799817
+      ],
+      "frame_ms": [
+        116.016675,
+        108.34480416666666
+      ],
+      "fps_1pct_low": [
+        1.4656631759455359,
+        8.067031655032215
+      ],
+      "p95_ms": [
+        119.548,
+        117.701
+      ],
+      "p99_ms": [
+        143.373,
+        122.354
+      ],
+      "draws": [
+        911.4291666666667,
+        913.0083333333333
+      ],
+      "triangles": [
+        184588.98333333334,
+        185120.25833333333
+      ],
+      "render_ms": [
+        19.36070833333333,
+        11.925366666666667
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1271561.2666666666,
+        1306953.0666666667
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882446.0,
+        1883262.0
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.25,
+        1700.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.27,
+      "mean_contrast_delta": 0.13
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "BEACH",
+    "before": "beach43",
+    "after": "beach44",
+    "regressions": [
+      "fps_1pct_low"
+    ],
+    "change_pct": {
+      "fps_avg": 1.5848607702247053,
+      "fps_median": 0.9435979783891435,
+      "fps_1pct_low": -6.249464295618068,
+      "frame_ms": -1.5601348057261322,
+      "p95_ms": -2.445178885481003,
+      "p99_ms": -1.0420582898801878,
+      "worst_ms": 16.27709879525705,
+      "draws": -0.1369100318543981,
+      "triangles": -0.13692000483830347,
+      "render_ms": -0.5767467666962123,
+      "present_ms": 1.6460216493695112
+    },
+    "metrics": {
+      "fps_avg": [
+        9.229791937799817,
+        9.37607128939537
+      ],
+      "frame_ms": [
+        108.34480416666666,
+        106.65447916666668
+      ],
+      "fps_1pct_low": [
+        8.067031655032215,
+        7.56288539203477
+      ],
+      "p95_ms": [
+        117.701,
+        114.823
+      ],
+      "p99_ms": [
+        122.354,
+        121.079
+      ],
+      "draws": [
+        913.0083333333333,
+        911.7583333333333
+      ],
+      "triangles": [
+        185120.25833333333,
+        184866.79166666666
+      ],
+      "render_ms": [
+        11.925366666666667,
+        11.8565875
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1306953.0666666667,
+        1294218.2
+      ],
+      "staging_saved_bytes_per_frame": [
+        1883262.0,
+        1882554.8
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        null,
+        null
+      ],
+      "cache_checks_per_frame": [
+        null,
+        null
+      ],
+      "cache_locked_checks_per_frame": [
+        null,
+        null
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.44,
+      "mean_contrast_delta": 0.28
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "BEACH",
+    "before": "visit45_BEACH_64",
+    "after": "visit45_BEACH_512",
+    "regressions": [
+      "fps_1pct_low",
+      "p99_ms"
+    ],
+    "change_pct": {
+      "fps_avg": 0.3685662703154069,
+      "fps_median": 0.18537955892417024,
+      "fps_1pct_low": -7.57272165400642,
+      "frame_ms": -0.3672128476188363,
+      "p95_ms": 0.0821957275169316,
+      "p99_ms": 8.0887639715014,
+      "worst_ms": 8.43910202580036,
+      "draws": 0.012797367398698078,
+      "triangles": 0.11110735978834274,
+      "render_ms": 4.743717510559797,
+      "present_ms": -8.607325915739473
+    },
+    "metrics": {
+      "fps_avg": [
+        9.365086543740281,
+        9.399603093926356
+      ],
+      "frame_ms": [
+        106.77957916666666,
+        106.38747083333334
+      ],
+      "fps_1pct_low": [
+        8.089087820530105,
+        7.476523715533226
+      ],
+      "p95_ms": [
+        118.011,
+        118.108
+      ],
+      "p99_ms": [
+        122.392,
+        132.292
+      ],
+      "draws": [
+        911.6458333333334,
+        911.7625
+      ],
+      "triangles": [
+        184626.23333333334,
+        184831.36666666667
+      ],
+      "render_ms": [
+        11.4516375,
+        11.994870833333332
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1277691.2,
+        1286586.6
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882582.0,
+        1882599.2
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        512
+      ],
+      "cache_checks_per_frame": [
+        2811.891666666667,
+        2710.8125
+      ],
+      "cache_locked_checks_per_frame": [
+        295.35833333333335,
+        153.50416666666666
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 0,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.47,
+      "mean_contrast_delta": 0.29
+    },
+    "reference_flags": []
+  },
+  {
+    "scene": "CITY",
+    "before": "visit45_CITY_64",
+    "after": "visit45_CITY_512",
+    "regressions": [],
+    "change_pct": {
+      "fps_avg": -3.5594734180429355,
+      "fps_median": -1.392859564103044,
+      "fps_1pct_low": -2.419383539262421,
+      "frame_ms": 3.690848177833228,
+      "p95_ms": 4.668998605563557,
+      "p99_ms": -1.5774879326281188,
+      "worst_ms": 9.774146231382574,
+      "draws": 7.112993932218448,
+      "triangles": 11.650743266919994,
+      "render_ms": 5.806012709194164,
+      "present_ms": 31.72306495527031
+    },
+    "metrics": {
+      "fps_avg": [
+        14.902557763245301,
+        14.37210518105409
+      ],
+      "frame_ms": [
+        67.102575,
+        69.57922916666668
+      ],
+      "fps_1pct_low": [
+        9.946652785560113,
+        9.706005105358685
+      ],
+      "p95_ms": [
+        84.622,
+        88.573
+      ],
+      "p99_ms": [
+        97.37,
+        95.834
+      ],
+      "draws": [
+        450.46666666666664,
+        482.5083333333333
+      ],
+      "triangles": [
+        113139.3125,
+        126320.88333333333
+      ],
+      "render_ms": [
+        6.2349875,
+        6.596991666666667
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        497506.13333333336,
+        511737.06666666665
+      ],
+      "staging_saved_bytes_per_frame": [
+        994453.7333333333,
+        1090876.6
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        889.0,
+        984.0
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        512
+      ],
+      "cache_checks_per_frame": [
+        3284.9625,
+        3443.525
+      ],
+      "cache_locked_checks_per_frame": [
+        334.01666666666665,
+        150.82916666666668
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.22,
+      "mean_contrast_delta": 0.17
     },
     "reference_flags": []
   }

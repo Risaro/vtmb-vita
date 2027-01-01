@@ -29,9 +29,9 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "BEACH at 854x480 averaged 104.99 ms in trig01_control. The prof35 marker run attributed 13.10% of samples to recursive particle simulation and 2.69% to interpolation. Samples include waits and callees. No exclusive GPU time.",
+  "current_bottleneck": "The CITY prof35 leading marker is the cache check (1381 of 16883 samples). The old profile does not quantify CPU45 lock overhead. BEACH particle simulation and interpolation account for 15.79% of prof35 samples including waits. CPU42 BEACH had 1705.155 ms elapsed in render submission during frame 364. GPU-exclusive duration is unknown. In CPU45 BEACH the 512-slot table cut locked checks from 295.36 to 153.50 per frame, yet p99 rose from 122.392 ms to 132.292 ms. Frame 382 spent 68.387 ms on one draw with shader IDs 7035/7197. Keep 64 slots by default.",
   "agent_assignments": {
-    "agent01": "Performance dashboard and benchmark ranking",
+    "agent01": "Dashboard and gating with per-capture Linux host power telemetry",
     "agent02": "ARM and offline BSP axial brush comparisons",
     "agent03": "x87 TOP metadata, strict fallbacks and differential tests",
     "agent04": "GXM state cache, D3D9 counters and dirty state",
@@ -54,7 +54,12 @@
     "Native ABI contract registry and profile markers, bulk I/O, queue waits, memory and game phase reports.",
     "9e58d19 packs only active stream addresses. Host GameOS queue fixture 81227136 to 79793904 bytes, stock 151738144 to 149168240. See perf/pairs.json for full game measurements.",
     "f59ddea enables opt-in float register writes directly into GXM scratch. Full-size, sparse, shader-defined and bounded destinations tested against a staging reference.",
-    "2f8ec6b opt-in guest REP tail pass reduced the shader upload path by five ARM instructions and one external call on each of 36 modeled uploads. The instruction count excludes callee bodies."
+    "2f8ec6b opt-in guest REP tail pass reduced the shader upload path by five ARM instructions and one external call on each of 36 modeled uploads. The instruction count excludes callee bodies.",
+    "10201a0 CPU43 reuses an existing particle directory check, invalidated by guest mutations. 400 synthetic misses required 800 then 401 stat calls.",
+    "a35c9b3 CPU44 finishes aligned REPE CMPSB using the final matched word. 1470 Cortex-A9 traces matched, including early stops against an unmapped page. Equal 16-byte ARM trace 87 to 65 instructions. Code size 176 to 212 bytes.",
+    "05f370b CPU45 tests 512 model visit slots on the main CPU only. 64 is the default. The contiguous-handle stress test took 131072 versus 64 locks for 131072 checks. Total linked BSS grew 5440 bytes versus CPU44 including counters and draw reporting.",
+    "4a4eebe logs the largest GXM draw duration and shader IDs in each 60-frame window. Worst-frame report links geometry and elapsed submission without treating that time as GPU time.",
+    "edc2355 exposes the terminating SIMD error path to LLVM only with X87_COLD_TRAPS=1. CPU46 marks only the external helper in the engine module. Test compares the normal store and first trap, with an additional negative test for returning definitions."
   ],
   "failed_experiments": [
     "CPU36 reduced resolution missed tail regression gates on both maps. Keep overrides opt-in.",
@@ -66,16 +71,20 @@
     "trig01_paired missed CITY mean FPS and p95 gates and BEACH p99. Keep X87_SINCOS off.",
     "The first packaging process for trig01_paired was interrupted. The retry used identical runtime hashes. Interrupted tree preserved separately.",
     "beach40 versus BEACH_trig01_control exceeded threshold for p99_ms.",
-    "Stopped city40 after frame 300 before the measured window. The laptop reported 9% battery and all four host cores near 800 MHz. Partial output is in build/bench/runs/city40/power-limit.txt. No FPS accepted."
+    "Stopped city40 after frame 300 before the measured window. The laptop reported 9% battery and all four host cores near 800 MHz. Partial output is in build/bench/runs/city40/power-limit.txt. No FPS accepted.",
+    "The first REPE CMPSB ctz variant increased aligned ARM trace instructions 133612 to 150363. The selected version reduced them to 130682. A 64-bit candidate penalized short mismatches.",
+    "Loose Rain_Box_emitter diagnostics produced 11.02 and 12.09 FPS, excluded from production. Rain is much less visible than beach42 in both screenshots. RainMist requests were absent from both diagnostic miss logs. Preserve original production assets.",
+    "beach42 versus beach41 exceeded threshold for fps_avg, fps_1pct_low, p99_ms.",
+    "city40ac versus CITY_trig01_control exceeded threshold for fps_avg, fps_1pct_low, p95_ms, p99_ms.",
+    "beach44 versus beach43 exceeded threshold for fps_1pct_low.",
+    "visit45_BEACH_512 versus visit45_BEACH_64 exceeded threshold for fps_1pct_low, p99_ms."
   ],
   "pending_experiments": [
-    "10201a0 particle directory cache passed the host test. 400 synthetic misses required 800 then 401 stat calls. Rebuild as cpu43 using X87_OUT=guest42 and test on Vita3K after resume42. CPU42 packages unchanged. Host battery reached 1% at 800 MHz.",
-    "Retest CITY CPU40, CPU41 and CPU42 on AC power. Capture BEACH CPU42, rain controls and the CITY marker profile. Check every regression before promotion.",
-    "Compare rain_full and rain_half on BEACH. Preserve all three emitter children. Keep Linux case diagnostics isolated because the loose patch references unresolved rainfog.",
+    "Repeat paired tests in reverse order. Check the sporadic long draw in beach42 with the per-window counters. Confirm RainMist loading before any rain quality change.",
     "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
     "Confirm each diagnostic cvar took effect using independent camera, draw and simulation counters. Check other resolutions on device before dynamic scaling.",
-    "BEACH profiled on prof35. Profile CITY on matching modules and validate any candidate replacement against the original guest, including carry and FP edge cases.",
-    "Check device CPU masks, memory, frame budget, rendering and save/load integrity before accepting any release."
+    "Check device CPU masks, memory, frame budget, rendering and save/load integrity before accepting any release.",
+    "Validate high-frequency guest replacement candidates against the original functions, including carry and FP edge cases. Keep cold trap lowering disabled until replicated across maps."
   ],
   "builds": {
     "cpu36": {
@@ -221,9 +230,73 @@
         "vtmb.vpk": "e55002f336a68acd56ba52092e5df6c1bbf396aef85776ad475149a376863329",
         "vtmb_ru.vpk": "9df60060fa24031bf05e41558023bc73d8fefe9a8a0e7a4b5e862552e1045146"
       }
+    },
+    "cpu43": {
+      "info": {
+        "commit": "fbdcbd494c722131e3df762b78acc386e19868bc",
+        "X87_OUT": "guest42",
+        "JOBS": "2",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu43",
+      "sha256": {
+        "vtmb.elf": "19573f755838e413541494c897c5e2c1b6eb0b139855fde64184d410c8e7aa21",
+        "vtmb.velf": "77ff5efb05b1cb7e230be1a4f082e9f8c90ce60d978d8f63f3721cc440633099",
+        "eboot.bin": "76aa5f0c37b0696c298254c7aca0686caef723755d2e2cba773f5cfc14925a5d",
+        "vtmb.vpk": "90eed22eac0943eacbe9da8d934bfc37a6558766844d62acd33605c4e97f95f9",
+        "vtmb_ru.vpk": "69282fe354e7c11cdbe80a1501539e8b86f359fd08e7a024ee5944367b4fb252"
+      }
+    },
+    "cpu44": {
+      "info": {
+        "commit": "e79f8326e2e5f44333c7bdde4710d8259630cf82",
+        "X87_OUT": "guest42",
+        "JOBS": "2",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu44",
+      "sha256": {
+        "vtmb.elf": "bd43e9a40733dc9f3df8f504fa5d4b658b960a6c01478cb81fdefeeed180eca3",
+        "vtmb.velf": "38b7952eae0936b6fad619d111724fec59d7e0f9cb8b9660cc32803bb4d228b4",
+        "eboot.bin": "e769069c4b638f4f80c5129f9d930e82b36f20a868dfe4ad0a79818a3e00da06",
+        "vtmb.vpk": "3b61ca4775b91cda41a39bd781402b50977e83fe12d527d858ed5d85b8aa4f97",
+        "vtmb_ru.vpk": "db06ca3b2c326e0f3cb9247fce57eae3fdf97d8ca31caf6e0a4927f4e2e8cc98"
+      }
+    },
+    "cpu45": {
+      "info": {
+        "commit": "4a4eebe77ee63978852c21ac8754033b90a0a94f",
+        "X87_OUT": "guest42",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu45",
+      "sha256": {
+        "vtmb.elf": "7558e06d387cc2e588704698d21de8dbd17299e45f3d5a3a1df8e172a8988f35",
+        "vtmb.velf": "eda98490fcec3f73179956598836375fafd6d3203e9bf566294b79e1ea573e73",
+        "eboot.bin": "d120923c28870c716698f03bec2699faa9cd86efdfc010ac423bc9af41de0d00",
+        "vtmb.vpk": "9ca07f6925a1ced3a3417cbb5324d9bab9aaac02b3fa5f0ff8f26089d46e2d08",
+        "vtmb_ru.vpk": "19a87cb49dfb0d3b87954913533b7bd59d4291d769d9d45f9bcf1de1070115ec"
+      }
+    },
+    "cpu46": {
+      "info": {
+        "commit": "823c5b43b47566e26db0024fe37013abdb71d12d",
+        "X87_OUT": "guest46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu46",
+      "sha256": {
+        "vtmb.elf": "d366ef93f8b0f1b1114309a7574875f7133660414bc15dde6716f0d92593db44",
+        "vtmb.velf": "458e583471b1cb2f846e4e8f6d3b3d6305d34996709d25234d2c257321bdac7d",
+        "eboot.bin": "32cc078e42ed2bdee0fab4d695b18357824d9fbd51f29f0417f9eff79dfac355",
+        "vtmb.vpk": "4b6fb3f4cd9faa1c888be8d0381d82029f9b8939fb238b7bb333454b520cdee1",
+        "vtmb_ru.vpk": "4477263b1055cfbf81217a826dd87b18a679e53aaf6029cbe8d185916bcb8b13"
+      }
     }
   },
-  "last_successful_build": "cpu42",
+  "last_successful_build": "cpu46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -244,7 +317,21 @@
       "BEACH_trig01_control",
       "BEACH_trig01_paired",
       "beach40",
-      "beach41"
+      "beach41",
+      "city40ac",
+      "city41",
+      "city42",
+      "beach42",
+      "rain42full",
+      "rain42half",
+      "city43",
+      "city44",
+      "beach44",
+      "beach43",
+      "visit45_BEACH_64",
+      "visit45_BEACH_512",
+      "visit45_CITY_512",
+      "visit45_CITY_64"
     ],
     "summary": "perf/summary.json",
     "log_directory": "build/bench/runs",
@@ -253,17 +340,21 @@
     "hardware": null,
     "emulator": "Vita3K SDL Vulkan Xvfb, v-sync, +fps_max 240",
     "mod": "Unofficial_Patch_RU",
-    "guest_objects": "CPU40 and CPU41 match trig01_control. CPU42 changes shaderapidx9 only.",
+    "guest_objects": "CPU43 through CPU45 use the CPU42 guest object manifest (guest42). CPU40 and CPU41 match trig01_control. Only shaderapidx9 differs for CPU42. CPU46 changes only engine.o using X87_COLD_TRAPS=1.",
     "threshold_pct": 5,
     "switches": {
       "trig01": "--ring 3 --reuse",
       "cpu40": "--ring 3 --reuse",
       "cpu41": "--ring 3 --reuse --direct-uniforms",
-      "cpu42": "--ring 3 --reuse --direct-uniforms"
+      "cpu42": "--ring 3 --reuse --direct-uniforms",
+      "cpu43": "--ring 3 --reuse --direct-uniforms",
+      "cpu44": "--ring 3 --reuse --direct-uniforms",
+      "cpu45": "--ring 3 --reuse --direct-uniforms --cache-slots 64 or 512",
+      "cpu46": "--ring 3 --reuse --direct-uniforms --cache-slots 64"
     }
   },
-  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41",
-  "next_executable_action": "sh tools/vita_benchmark/resume42.sh",
+  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64",
+  "next_executable_action": "sh tools/vita_benchmark/cache_ab.sh cpu45 repeat45 reverse",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -381,7 +472,7 @@
     "scenario": "BEACH"
   },
   "timing_limits": [
-    "One run per configuration and scene except for BEACH CPU39. No matched repeated hardware data.",
+    "Single runs are noisy. Control launches prior to city40ac have no concurrent host telemetry. Frequencies are Linux host snapshots, grouped by the last logged frame batch. Never infer Vita clocks from them.",
     "Idle spawn tests vary in NPC and HUD state. PERFORMANCE is softer at 480x272 and rain is less prominent. Full-quality controls are at the 854x480 guest size.",
     "Vita3K Dynarmic logs host signals before forwarding to the memory handler. These lines alone do not prove a guest crash. The 32x32 relock warning predates CPU35. Investigate partial and read-only texture access.",
     "The guest cap is 240 and emulator v-sync is enabled. No uncapped data.",
@@ -390,17 +481,91 @@
   ],
   "validation": {
     "runtime": "sh tools/vita_benchmark/test.sh",
-    "host_python_tests": 39,
+    "host_python_tests": 43,
     "x87_restore": "64 stack rotations against x86-64 x87 with GCC and Clang",
     "x87_top": "240 differential runs, zero differences in latest check",
     "markers": "build/bench/runs/beachprof/hotspots.json",
     "device": null,
     "arm_trace": "build/a02/env/bin/python tools/x87/trace_constant.py build/guest38/vita/shaderapidx9.o build/guest42/vita/shaderapidx9.o",
     "pairs": "perf/pairs.json",
-    "host_log": "build/bench/host42repeat.log",
-    "resume_script": "shell syntax only",
+    "host_log": "build/bench/host46.log",
+    "resume_script": "six completed timings, CITY marker capture and regression comparisons, exit 1 for timing regressions",
     "uniform_copy": "1024 boundary and bitwise register tests with ASan and UBSan",
-    "guest_traces": "48/48 identical shader upload traces with mocked external calls and 36 fewer zero-length calls"
+    "guest_traces": "48/48 identical shader upload traces with mocked external calls and 36 fewer zero-length calls",
+    "city_markers": "build/bench/runs/cityprof/hotspots.json",
+    "rep_arm": "PYTHON=build/a02/env/bin/python sh tools/vita_benchmark/rep.sh",
+    "rep_counts": {
+      "before": {
+        "code_size": 176,
+        "cases": {
+          "aligned": 667,
+          "unaligned": 667,
+          "guard": 136
+        },
+        "instructions": {
+          "aligned": 133612,
+          "unaligned": 478663,
+          "guard": 9608
+        },
+        "examples": {
+          "4_equal": 61,
+          "4_byte0": 31,
+          "4_byte3": 61,
+          "16_equal": 87,
+          "16_byte0": 34,
+          "16_byte15": 87,
+          "64_equal": 195,
+          "64_byte0": 34,
+          "64_byte63": 195,
+          "256_equal": 627,
+          "256_byte0": 34,
+          "256_byte255": 627
+        }
+      },
+      "after": {
+        "code_size": 212,
+        "cases": {
+          "aligned": 667,
+          "unaligned": 667,
+          "guard": 136
+        },
+        "instructions": {
+          "aligned": 130682,
+          "unaligned": 342026,
+          "guard": 8240
+        },
+        "examples": {
+          "4_equal": 38,
+          "4_byte0": 34,
+          "4_byte3": 55,
+          "16_equal": 65,
+          "16_byte0": 34,
+          "16_byte15": 82,
+          "64_equal": 173,
+          "64_byte0": 34,
+          "64_byte63": 190,
+          "256_equal": 605,
+          "256_byte0": 34,
+          "256_byte255": 622
+        }
+      }
+    },
+    "cold_traps": {
+      "test": "sh tools/x87/test_traps.sh",
+      "source": "edc2355",
+      "engine_text_bytes": [
+        5386912,
+        5381540
+      ],
+      "loc_200CC960_bytes": [
+        9904,
+        9540
+      ],
+      "loc_200CC960_trap_relocations": [
+        30,
+        1
+      ]
+    }
   },
   "generator_experiment": {
     "commit": "de70aef0d109991e3a5e0bf568e0a4e0ae9ebc8a",
@@ -442,7 +607,7 @@
       "4f7903d6063aa381a3ac5a67059ea7eb8d56f5185a4aae7544361975e099ce2e"
     ]
   },
-  "compare": "python3 tools/vita_benchmark/pairs.py CITY_trig01_control/CITY_trig01_paired BEACH_trig01_control/BEACH_trig01_paired BEACH_trig01_control/beach40 beach40/beach41",
+  "compare": "python3 tools/vita_benchmark/pairs.py CITY_trig01_control/CITY_trig01_paired BEACH_trig01_control/BEACH_trig01_paired BEACH_trig01_control/beach40 beach40/beach41 beach41/beach42 CITY_trig01_control/city40ac city40ac/city41 city41/city42 city42/city43 city43/city44 beach42/beach43 beach43/beach44 visit45_BEACH_64/visit45_BEACH_512 visit45_CITY_64/visit45_CITY_512",
   "rep_tail": {
     "commit": "2f8ec6b",
     "switch": "X87_REP_TAIL=1",
@@ -459,5 +624,254 @@
     "arm_traces": 48,
     "arm_uploads": 36,
     "arm_external_calls_modeled": true
+  },
+  "city_profile": {
+    "samples": 16883,
+    "last_gxm_frames": [
+      420,
+      480,
+      600
+    ],
+    "unreported": 4714,
+    "top": [
+      {
+        "symbol": "loc_20114780",
+        "samples": 1381,
+        "percent": 8.18
+      },
+      {
+        "symbol": "draw",
+        "samples": 513,
+        "percent": 3.039
+      },
+      {
+        "symbol": "loc_2A022180",
+        "samples": 484,
+        "percent": 2.867
+      },
+      {
+        "symbol": "loc_200BB6F0",
+        "samples": 452,
+        "percent": 2.677
+      },
+      {
+        "symbol": "loc_2A01D100",
+        "samples": 396,
+        "percent": 2.346
+      },
+      {
+        "symbol": "loc_2C002D90",
+        "samples": 379,
+        "percent": 2.245
+      },
+      {
+        "symbol": "loc_200775A0",
+        "samples": 279,
+        "percent": 1.653
+      },
+      {
+        "symbol": "loc_200305E0",
+        "samples": 269,
+        "percent": 1.593
+      },
+      {
+        "symbol": "loc_200BBA40",
+        "samples": 257,
+        "percent": 1.522
+      },
+      {
+        "symbol": "loc_2C0031A0",
+        "samples": 208,
+        "percent": 1.232
+      },
+      {
+        "symbol": "loc_2016455A",
+        "samples": 198,
+        "percent": 1.173
+      },
+      {
+        "symbol": "loc_20041EB0",
+        "samples": 160,
+        "percent": 0.948
+      },
+      {
+        "symbol": "loc_20042330",
+        "samples": 153,
+        "percent": 0.906
+      },
+      {
+        "symbol": "loc_2016AC55",
+        "samples": 142,
+        "percent": 0.841
+      },
+      {
+        "symbol": "loc_2001A8D0",
+        "samples": 141,
+        "percent": 0.835
+      },
+      {
+        "symbol": "loc_2000F310",
+        "samples": 138,
+        "percent": 0.817
+      },
+      {
+        "symbol": "loc_10006393",
+        "samples": 135,
+        "percent": 0.8
+      },
+      {
+        "symbol": "loc_2001A6A0",
+        "samples": 133,
+        "percent": 0.788
+      },
+      {
+        "symbol": "loc_200416F0",
+        "samples": 132,
+        "percent": 0.782
+      },
+      {
+        "symbol": "loc_20030D70",
+        "samples": 131,
+        "percent": 0.776
+      }
+    ],
+    "elf_sha256": "47f390f171cf3f37452b53e2fc217550eabb5bd9a32cccbb1648d8f008c9eba8",
+    "eboot_sha256": "6255c1adfe8479104c94ac29b9e09d57146d8bc24b03a7ae406059164f530ff5",
+    "scenario": "CITY"
+  },
+  "host_power": {
+    "city40ac": {
+      "samples": 9,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2894
+    },
+    "city41": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2725,
+      "median_mhz": 2800,
+      "max_mhz": 2875
+    },
+    "city42": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2765,
+      "median_mhz": 2800,
+      "max_mhz": 2825
+    },
+    "beach42": {
+      "samples": 14,
+      "ac_throughout_samples": true,
+      "min_mhz": 900,
+      "median_mhz": 2800,
+      "max_mhz": 2871
+    },
+    "rain42full": {
+      "samples": 11,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2700,
+      "max_mhz": 2806
+    },
+    "rain42half": {
+      "samples": 10,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2801,
+      "max_mhz": 2860
+    },
+    "city43": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2836
+    },
+    "city44": {
+      "samples": 7,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2870
+    },
+    "beach44": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2869
+    },
+    "beach43": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2873
+    },
+    "visit45_BEACH_64": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2873
+    },
+    "visit45_BEACH_512": {
+      "samples": 13,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2869
+    },
+    "visit45_CITY_512": {
+      "samples": 9,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2879
+    },
+    "visit45_CITY_64": {
+      "samples": 8,
+      "ac_throughout_samples": true,
+      "min_mhz": 2700,
+      "median_mhz": 2800,
+      "max_mhz": 2873
+    }
+  },
+  "cache_trials": {
+    "BEACH": {
+      "locked_checks_per_frame": [
+        295.35833333333335,
+        153.50416666666666
+      ],
+      "fps": [
+        9.365086543740281,
+        9.399603093926356
+      ],
+      "p99_ms": [
+        122.392,
+        132.292
+      ],
+      "regressions": [
+        "fps_1pct_low",
+        "p99_ms"
+      ]
+    },
+    "CITY": {
+      "locked_checks_per_frame": [
+        334.01666666666665,
+        150.82916666666668
+      ],
+      "fps": [
+        14.902557763245301,
+        14.37210518105409
+      ],
+      "p99_ms": [
+        97.37,
+        95.834
+      ],
+      "regressions": []
+    }
   }
 }
