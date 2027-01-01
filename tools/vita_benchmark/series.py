@@ -47,7 +47,7 @@ def main():
             "Settings and workloads can differ. The fastest average alone does not qualify a build for release.", "",
             "| Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Queue KiB/frame | Staging saved KiB/frame | Regressions |",
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
-    for label in args.labels:
+    for label in dict.fromkeys(args.labels):
         path, r = refresh(args.root / label)
         files.append(path)
         if not (r["valid"] and r["eligible"] and r["mode"] == "production"):

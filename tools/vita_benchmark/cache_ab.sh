@@ -10,7 +10,12 @@ bench=build/bench
 tool=tools/vita_benchmark
 xvfb=${XVFB:-$PWD/build/emulator/isolated/usr/bin/Xvfb}
 (cd "$bench/$id" && sha256sum -c artifacts.sha256)
-for spec in 'BEACH 64' 'BEACH 512' 'CITY 512' 'CITY 64'; do
+case ${3:-forward} in
+    forward) set -- 'BEACH 64' 'BEACH 512' 'CITY 512' 'CITY 64';;
+    reverse) set -- 'CITY 64' 'CITY 512' 'BEACH 512' 'BEACH 64';;
+    *) exit 2;;
+esac
+for spec do
     set -- $spec
     label="${prefix}_${1}_$2"
     dir="$bench/runs/$label"
@@ -23,7 +28,11 @@ import json, sys
 from pathlib import Path
 run = json.loads(Path(sys.argv[1]).read_text())
 hashes = {k:v for v,k in map(str.split,Path(sys.argv[2]).read_text().splitlines())}
+flags = run['config']
 if not (run['valid'] and run['complete'] and run['eligible'] and run['mode']=='production'
+        and (run['start'],run['end'])==(360,600) and run['environment']=='vita3k'
+        and flags.get('BL_DIRECT_UNIFORMS')==1 and flags.get('BL_VS_REUSE')==1
+        and flags.get('BL_RING_MB')==3 and flags.get('BL_CACHE_SLOTS')==int(sys.argv[4])
         and run['eboot_sha256']==hashes['eboot.bin'] and run['scenario']==sys.argv[3]
         and (run.get('subsystems') or {}).get('cache_slots')==int(sys.argv[4])):
     raise SystemExit('unexpected capture, preserve it and use a fresh prefix')

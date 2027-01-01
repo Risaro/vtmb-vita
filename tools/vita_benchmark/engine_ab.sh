@@ -7,7 +7,7 @@ export VITASDK=${VITASDK:-$HOME/vitasdk}
 cfg=${LLVM_CONFIG:-$(ls "$HOME"/.local/opt/LLVM-*/bin/llvm-config | tail -1)}
 export PATH="$("$cfg" --bindir):$VITASDK/bin:$PATH"
 export X87_VERIFY=1 LLC_JOBS=${LLC_JOBS:-2}
-unset X87_REP_TAIL X87_COV X87_PROF X87_NOFP X87_NOMERGE X87_NOALIAS X87_NOCALL X87_THUMB X87_RANGE X87_NOTOPRANGE X87_HOT X87_FP
+unset X87_COLD_TRAPS X87_REP_TAIL X87_COV X87_PROF X87_NOFP X87_NOMERGE X87_NOALIAS X87_NOCALL X87_THUMB X87_RANGE X87_NOTOPRANGE X87_HOT X87_FP
 base=${BASE_OBJECTS:-guest38}
 test -s "build/$base/vita/engine.o"
 for side in control paired; do
