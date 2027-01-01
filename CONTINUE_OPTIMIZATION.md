@@ -4,21 +4,21 @@ Read `perf/optimization-state.json` for the latest experiment and executable com
 
 ## Resume the measured series
 
-The interrupted CPU40 run ended at frame 300. Keep its power log and use the completed AC replacement city40ac. CPU40 through CPU45 have been measured on Vita3K. For the next cache trial run the following from the repository root with AC power and a fresh prefix. The reverse order starts with CITY at 64 entries. The old prefix visit45 will validate and reuse its captures.
+The interrupted CPU40 run ended at frame 300. Keep its power log and use the completed AC replacement city40ac. CPU46 passed both CPU45 comparisons with the 64-slot cache. It saved 5,376 bytes of linked text. The CITY average rose by 4.39% in one trial and BEACH by 0.09%. NPCs and HUD state differ across CITY captures. The 512-slot table cut locked checks in both maps but failed BEACH tail latency. Leave 64 slots selected.
+
+The host switched to battery during pack45_packed_half. Verify stable AC power and repeat CPU46 against CPU47 using the same engine module. Use a fresh series label for each order. Run from the repository root. The first call uses the archived binaries. Rebuild only if hashes fail or artifacts are absent.
 
 ```sh
 set -e
 export VITASDK=${VITASDK:-$HOME/vitasdk}
 export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
 sh tools/vita_benchmark/test.sh
-PYTHON=build/a02/env/bin/python sh tools/vita_benchmark/rep.sh
-python3 tools/vita_benchmark/host.py build/bench/repeat45.tsv --until build/bench/runs/repeat45_BEACH_64/result.json &
-monitor=$!
-trap 'kill "$monitor" 2>/dev/null || true' EXIT
-sh tools/vita_benchmark/cache_ab.sh cpu45 repeat45 reverse
+sh tools/vita_benchmark/paging_ab.sh repeat47 forward
 ```
 
-Check build/bench/repeat45.json and the corresponding screenshots. A comparison can exit 1 after writing a regression. Record the four labels and both comparison pairs in the checkpoint. The command `python3 tools/vita_benchmark/host.py build/bench/repeat45.tsv` groups Linux host samples by the last logged frame batch. These clocks describe the host. For physical hardware use the device checklist below. Keep all earlier results including incomplete captures under unique labels.
+Check build/bench/repeat47.json, logs and screenshots. Run `sh tools/vita_benchmark/paging_ab.sh reverse47 reverse` for the other order. This script checks the manifests, samples host power and runs the unmodified production maps using the same spawn fixtures. The `[paging]` counter covers loading through frame 600. It counts list nodes skipped during slot searches. It does not time the filesystem. Check `[geometry]` for evictions and restores and `[mem]` for free kernel pools. Recheck the first-fit path under repeated map transitions on device. Do not rank timing changes across different power conditions.
+
+The comparison command exits 1 on timing or visual regressions and on observed battery samples with `--host`. Add completed labels, pairs and host logs to the checkpoint. Place labels before `--host` in the refresh command. Keep incomplete directories under unique names. Use `sh tools/vita_benchmark/cache_ab.sh cpu45 repeat45 reverse` for the cache replication.
 
 ## Latest experiments
 
@@ -35,8 +35,11 @@ Use `perf/pairs.json` for like-for-like checks. The table in `perf/RESULTS.md` c
 | cpu44 | Shorter REPE CMPSB loop | `--ring 3 --reuse --direct-uniforms` |
 | cpu45 | Cache traffic and longest draw per window | Add `--cache-slots 64` or `--cache-slots 512` to CPU44 options |
 | cpu46 | Cold, nonreturning SIMD trap declaration in engine | CPU45 options with 64 slots |
+| cpu47 | Constant-time append for contiguous geometry slots | Same as CPU46 |
 
 The trig01 launches used the same archived LLVM inputs as the offline measurement. Both runtime source manifests match. Paired FSINCOS exceeded the CITY average and p95 regression thresholds and the BEACH p99 threshold. Keep it disabled. Direct GXM constant uploads require `BL_DIRECT_UNIFORMS=1`. The logged staging bytes count the intermediate copy avoided. They do not measure GPU memory usage. CPU42 uses a separate guest build with `X87_REP_TAIL=1` for shaderapidx9. It leaves the full DWORD copy and skips a proven zero byte count. The other 26 modules match CPU41.
+
+CPU45 and CPU46 use the native runtime at 823c5b4. For historical rebuilds use a separate worktree at that commit with the corresponding local guest artifacts. The current native source includes CPU47. To rebuild CPU47 with the existing guest objects use `X87_OUT=guest46 JOBS=2 sh tools/vita_benchmark/build.sh cpu47_repeat`. Compare its runtime manifest with build/bench/cpu47/source.sha256.
 
 For an independent rebuild of the CPU42 guest module, use a fresh output directory and LLVM 23. The trace command needs Unicorn 2.1.4 in the indicated local environment. It models REP and COM calls and checks the actual ARM function, resulting guest registers, shadow data and device upload arguments.
 
@@ -77,7 +80,7 @@ For new captures use unique labels, then run `python3 tools/vita_benchmark/pairs
 
 The marker at loc_200CC960 tracks recursive particle updates including bounds and children. The loc_200CE380 marker tracks interpolation. Run `python3 tools/native/beach_particles.py` for the asset audit. The emulator's case-sensitive staging differs from a typical case-insensitive installation. The loose patch emitter refers to an unresolved rainfog child. Keep all original game files unchanged. The optional modes `rain_full`, `rain_half` and `rain_quarter` stage a temporary mixed-case copy of the packed emitter inside the sandbox, with all three children. Compare those modes only against each other. Check the rates in rain.json and confirm lookup of the intended emitter. If interrupted with a .rain-fixture marker, compare its digest with the temporary Rain_Box_emitter.txt in the disposable profile before moving either file aside. Preserve the lowercase patch file.
 
-The mixed-case loose emitter showed much less rain even at the original rate. Use `sh tools/vita_benchmark/packed_rain.sh cpu45 pack45` to check the original archive lookup. Each mode gets an independent profile under build/bench/sandbox-packed_full or sandbox-packed_half. Only the newly cloned packed_half profile gets a fixed-length edit. Check rain.json, the three child lookups and screenshots. Both modes are diagnostics excluded from the FPS ranking.
+The mixed-case loose emitter showed much less rain even at the original rate. Use `sh tools/vita_benchmark/packed_rain.sh cpu45 pack45` to check the original archive lookup. Each mode gets an independent profile under build/bench/sandbox-packed_full or sandbox-packed_half. Only the newly cloned packed_half profile gets a fixed-length edit. Check rain.json, the three child lookups and screenshots. Both modes are diagnostics excluded from the FPS ranking. The half-rate screenshot has very little visible rain. The separate `--mode particle_half` test passes `+particle_scale 0.5` without changing archives or other settings. A boot command confirms the request only.
 
 ## Environment and builds
 
@@ -166,7 +169,7 @@ This command builds and tests both arms at CPU37 full settings. Use a new label 
 ## Physical device gate
 
 1. Use a dedicated test profile on the intended GameOS Vita. Back up saves and configuration. Verify the package, its eboot hash and matching ELF. Use the existing GameOS installation procedure. Verify GameOS is active in the boot log. Omit the emulator's BL_GAMEOS=0 and BL_VITA_USER_MB overrides.
-2. In `ux0:data/vtmb/config.txt` set BL_GXM=1, BL_FRAME_STATS=1, BL_BENCH=1 and BL_BENCH_MODE=production on separate lines. Choose a separate writable BL_DATA_DIR. Match the mod and map. Use the same test save and camera across physical runs. Leave the retail BSP untouched. Archive the save identifier, configuration, resolution, battery, clock and thermal conditions.
+2. Merge [the test keys](perf/cpu46-gameos.txt) into the device configuration for CPU46 or CPU47. In `ux0:data/vtmb/config.txt` set BL_GXM=1, BL_FRAME_STATS=1, BL_BENCH=1 and BL_BENCH_MODE=production on separate lines. Choose a separate writable BL_DATA_DIR. Match the mod and map. Use the same test save and camera across physical runs. Leave the retail BSP untouched. Archive the save identifier, configuration, resolution, battery, clock and thermal conditions.
 3. Check actual allowed and assigned CPU masks and kernel free memory before and after the guest heap. Keep thread, stack and driver headroom. The historical mask 0xf and 367 MiB free before a 324 MiB guest allocation apply to that launch only. Check GXM reservations, peak live allocations, scratch flushes, queue waits and pressure independently. Mappings overlap. Do not sum pools and their contents.
 4. Capture at least three warm runs of each scene and separate cold starts. Copy log.txt and stderr.txt before restarting. Inspect frame intervals, loading stalls, shader misses, audio, input, camera pans, fog, rain, water, shadows, missing geometry, combat, transitions, suspend, resume and save/load on a test slot.
 5. Process each log with a distinct build ID. Repeat with BEACH. Keep per-device comparisons separate from Vita3K.
