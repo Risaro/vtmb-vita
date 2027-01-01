@@ -26,6 +26,7 @@
 #include "d3d9_keyboard.h"
 #include "bl_frame_times.h"
 #include "d3d9_cg.h"
+#include "d3d9_bench.h"
 #include "d3d9_display.h"
 #include "d3d9_objects.h"
 #include "d3d9_pack.h"
@@ -47,6 +48,8 @@
         if (r_ < 0 && said_++ < 4) plat_log("[gxm] line %d: " #f " -> %08x", __LINE__, r_); \
     } while (0)
 
+static int bench;
+static unsigned triangles;
 static int ready, frame_stats, pack_constants, reuse_draw_state;
 static uint32_t flushes, peak_ring, reused_bindings;
 static unsigned long long uniform_bytes;
@@ -1085,7 +1088,8 @@ static void *usse_block(const char *name, uint32_t size, int pixel, unsigned int
 void gxm_render_init(uint32_t window)
 {
     hwnd = window;
-    frame_stats = getenv("BL_FRAME_STATS") != NULL;
+    bench = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
+    frame_stats = bench || getenv("BL_FRAME_STATS") != NULL;
     if (ready) return;
     char dir[256];
     snprintf(dir, sizeof dir, "%s/shader_cache_gxm", plat_user_dir());
@@ -1566,6 +1570,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     }
     GXM(sceGxmDraw(ctx, mode, wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, ix, verts));
     ndraws++;
+    if (bench && type >= 4 && type <= 6) triangles += count;
 }
 
 static const uint8_t *copied(const uint8_t *from, uint32_t n)
@@ -1864,6 +1869,10 @@ void gxm_render_present(struct d3d_state *s)
     if (frame_stats) bl_frame_sample("gxm", now);
     swap_us += now - t0;
     static unsigned long frames;
+    if (bench) {
+        gxm_bench_sample((unsigned)frames + 1, now, draw_us, draws, triangles, now - t0);
+        triangles = 0;
+    }
     if (frame_stats && ++frames % 60 == 0) {
         double ms = last ? (now - last) / 60000.0 : 0;
         last = now;
