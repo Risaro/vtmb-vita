@@ -16,9 +16,12 @@ void bl_studio_DrawModel(void *vcpu)
 {
     _cpu *cpu = vcpu;
     static float far2 = -1;
+    static int stats;
+    static unsigned models, reduced, preserved, traced;
     if (far2 < 0) {
         float d = getenv("BL_FACE_DIST") ? (float)atof(getenv("BL_FACE_DIST")) : 300.0f;
         far2 = d * d;
+        stats = getenv("BL_FRAME_STATS") != NULL;
     }
     uint32_t a[5], self = ecx;  // info, origin, lod out, metric out, flags
     memcpy(a, (uint32_t *)REG2PTR(esp) + 1, sizeof a);
@@ -35,12 +38,20 @@ void bl_studio_DrawModel(void *vcpu)
         uint32_t hdr;
         memcpy(&hdr, bl_g2h(a[0]), sizeof hdr);
         if (hdr && !memcmp(bl_g2h(hdr), "IDST", 4) && bl_cinematic_model(bl_g2h(hdr + 12))) {
-            static unsigned traced;
-            if (traced < 4 && getenv("BL_FRAME_STATS")) {
+            if (stats) preserved++;
+            if (stats && traced < 4) {
                 plat_log("[studio] %.96s distant %d flex %u flags %x", (char *)bl_g2h(hdr + 12), distant, on[2], a[4]);
                 traced++;
             }
             distant = 0;
+        }
+    }
+    // Counts describe submitted model calls, not unique or culled entities.
+    if (stats) {
+        reduced += distant;
+        if (++models == 2048) {
+            plat_log("[lod] %u model calls, %u reduced, %u distant cinematic preserved", models, reduced, preserved);
+            models = reduced = preserved = 0;
         }
     }
     if (distant) memcpy(kept, on, 2), on[0] = on[1] = 0, a[4] |= 4;

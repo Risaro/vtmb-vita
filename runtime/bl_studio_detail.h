@@ -6,6 +6,10 @@
 // actor can move far from its sequence origin while remaining in close-up.
 static inline int bl_cinematic_model(const char *name)
 {
-    if (!strncasecmp(name, "models/", 7) || !strncasecmp(name, "models\\", 7)) name += 7;
-    return !strncasecmp(name, "cinematic/", 10) || !strncasecmp(name, "cinematic\\", 10);
+    // Most models are ordinary props. Match each component once and
+    // only read its separator after the whole component matched.
+    if ((*name == 'm' || *name == 'M') && !strncasecmp(name, "models", 6)
+        && (name[6] == '/' || name[6] == '\\')) name += 7;
+    return (*name == 'c' || *name == 'C') && !strncasecmp(name, "cinematic", 9)
+        && (name[9] == '/' || name[9] == '\\');
 }
