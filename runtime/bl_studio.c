@@ -11,6 +11,7 @@
 #include "bl_studio_detail.h"
 
 extern void StudioRender_DrawModelOrig(void *cpu);
+extern unsigned bl_profile_draw_serial(void) __attribute__((weak));
 
 // Producer only. BL_STUDIO_STATS=1 counts DrawModel calls, 2 also measures
 // inclusive guest wall time (including queue waits, never GPU time).
@@ -33,12 +34,13 @@ static int studio_mode(void)
 
 enum { OTHER, PROP_FLAG, UNKNOWN, GROUPS, MODEL_SLOTS = 128 };
 struct model_count {
-    unsigned calls;
+    unsigned calls, draws;
     uint64_t us;
     char name[128];
 };
 static struct {
     unsigned calls[GROUPS], reduced, preserved, characters, distinct, overflow;
+    unsigned draws[GROUPS], attributed, overflow_draws;
     uint64_t us[GROUPS];
     struct model_count models[MODEL_SLOTS];
 } window;
@@ -83,6 +85,29 @@ static unsigned classify(const uint8_t *hdr, struct model_count **model)
     return flags & 0x10 ? PROP_FLAG : OTHER;
 }
 
+// Same game-thread boundaries as the call counts. The producer counter
+// starts at zero and wraps naturally. These are command entries before
+// backend filtering, not successful GPU draws.
+static void report_draws(unsigned presents)
+{
+    static unsigned previous;
+    unsigned serial = bl_profile_draw_serial(), producer = serial - previous;
+    previous = serial;
+    unsigned names = 0;
+    for (unsigned i = 0; i < MODEL_SLOTS; i++) names += window.models[i].draws != 0;
+    plat_log("[studio-draws] frame %u producer %u attributed %u prop %u other %u unknown %u overflow %u names %u",
+             presents, producer, window.attributed, window.draws[PROP_FLAG], window.draws[OTHER],
+             window.draws[UNKNOWN], window.overflow_draws, names);
+    for (unsigned rank = 1; rank <= 3 && rank <= names; rank++) {
+        struct model_count *best = window.models;
+        for (unsigned i = 1; i < MODEL_SLOTS; i++)
+            if (window.models[i].draws > best->draws) best = &window.models[i];
+        plat_log("[studio-draw-model] frame %u rank %u calls %u draws %u name %.128s",
+                 presents, rank, best->calls, best->draws, best->name);
+        best->draws = 0;
+    }
+}
+
 void bl_studio_window(unsigned presents)
 {
     if (!studio_mode()) return;
@@ -95,6 +120,7 @@ void bl_studio_window(unsigned presents)
              window.characters, window.reduced, window.preserved, window.distinct, window.overflow,
              (unsigned)(profile == 2), (unsigned long long)(us[PROP_FLAG]+us[OTHER]+us[UNKNOWN]),
              (unsigned long long)us[PROP_FLAG], (unsigned long long)us[OTHER], (unsigned long long)us[UNKNOWN]);
+    if (profile == 2 && bl_profile_draw_serial) report_draws(presents);
     // Bound log traffic even in dense scenes. Rank by inclusive time when available.
     for (unsigned rank = 1; rank <= 3; rank++) {
         struct model_count *best = NULL;
@@ -166,6 +192,9 @@ void bl_studio_DrawModel(void *vcpu)
         window.preserved += was_distant && !distant;
     }
     if (distant) memcpy(kept, on, 2), on[0] = on[1] = 0, a[4] |= 4;
+    int attribute = measure == 2 && bl_profile_draw_serial;
+    unsigned serial = attribute ? bl_profile_draw_serial() : 0;
+    unsigned credited = window.attributed;
     uint64_t start = measure == 2 ? plat_us() : 0;
     eax = bl_call_guest(cpu, bl_h2g((void *)StudioRender_DrawModelOrig), BL_THISCALL, self, 5, a);
     if (distant) memcpy(on, kept, 2);
@@ -173,5 +202,14 @@ void bl_studio_DrawModel(void *vcpu)
         uint64_t elapsed = plat_us() - start;
         window.us[group] += elapsed;
         if (model) model->us += elapsed;
+        if (attribute) {
+            // Nested DrawModel calls credited their own entries before
+            // returning. Subtract them once from the inclusive serial delta.
+            unsigned own = bl_profile_draw_serial() - serial - (window.attributed - credited);
+            window.attributed += own;
+            window.draws[group] += own;
+            if (model) model->draws += own;
+            else if (group != UNKNOWN) window.overflow_draws += own;
+        }
     }
 }
