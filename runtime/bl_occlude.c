@@ -4,7 +4,7 @@
 // can be seen. Dropped entries cost neither bones, lighting, draw calls nor the graphics chip's time.
 //   BL_OCCLUDE=0       off
 //   BL_OCCLUDE_TRIS=n  walls drawn per view, in triangles (1200)
-//   BL_FAR_PX=n        also drops what is smaller than n pixels (3), 0: nothing
+//   BL_FAR_PX=n        also drops what is smaller than n pixels; 0, the default: nothing
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -270,7 +270,7 @@ void bl_occlude_view(void *cpu, const float *origin, const float *angles, float 
     if (on < 0) {
         on = getenv("BL_OCCLUDE") ? atoi(getenv("BL_OCCLUDE")) : 1;
         most_tris = getenv("BL_OCCLUDE_TRIS") ? atoi(getenv("BL_OCCLUDE_TRIS")) : 1200;
-        far_px = getenv("BL_FAR_PX") ? (float)atof(getenv("BL_FAR_PX")) : 3;
+        far_px = getenv("BL_FAR_PX") ? (float)atof(getenv("BL_FAR_PX")) : 0;
     }
     if (!on) return;
     if (!ready) {
