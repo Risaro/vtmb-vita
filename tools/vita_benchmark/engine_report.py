@@ -11,8 +11,10 @@ import visual
 def measure(bench,scene,label,candidate,baseline,clocks):
     folders = [bench/'runs'/name for name in (baseline,label)]
     a,b = [json.loads((d/'result.json').read_text()) for d in folders]
-    if (a['build'] != baseline or b['build'] != label or a['scenario'] != scene
-            or a['environment'] != 'vita3k' or a['start'] != 360 or a['end'] != 600):
+    if (a['build'] != baseline or b['build'] != label or
+            any(r['scenario'] != scene or r['environment'] != 'vita3k' or
+                r['start'] != 360 or r['end'] != 600 or not r['valid'] or not r['complete']
+                or r['crash'] for r in (a,b))):
         raise ValueError('capture mismatch')
     for run,build in [(a,'cpu46'),(b,candidate)]:
         hashes={k:v for v,k in map(str.split,(bench/build/'artifacts.sha256').read_text().splitlines())}
@@ -21,28 +23,32 @@ def measure(bench,scene,label,candidate,baseline,clocks):
     if (folders[0]/'config.yml').read_bytes() != (folders[1]/'config.yml').read_bytes():
         raise ValueError('emulator setup mismatch')
     masks = [r['config'].pop('BL_ENGINE_TRIAL',None) for r in (a,b)]
-    if masks[0] is not None or masks[1] not in (1,2,3):
+    module_only = candidate in ('server46','edges46')
+    if masks[0] is not None or (masks[1] is not None if module_only else masks[1] not in (1,2,3)):
         raise ValueError('invalid native modes')
     for key in ('BL_CACHE_SLOTS','BL_DIRECT_UNIFORMS','BL_RING_MB','BL_VS_REUSE'):
         if a['config'].get(key) != b['config'].get(key):
             raise ValueError('render settings changed')
     row = pairs.matching(a,b)
-    text = (folders[1]/'log.txt').read_text(errors='replace')
-    trials = re.findall(r'\[engine-trial\] mask (\d+) particle (\d+)/(\d+) model (\d+)/(\d+)',text)
-    if len(trials)!=1 or int(trials[0][0])!=masks[1]:
-        raise ValueError('missing or duplicate warmup counts')
-    _,p,n,m,k = map(int,trials[0])
-    if not (p<=n and m<=k):
-        raise ValueError('invalid native counts')
-    row['warmup_271_300'] = {'mask':masks[1],'particle':[p,n],'model':[m,k]}
-    expected = p if scene=='BEACH' else m
+    if module_only:
+        row['warmup_271_300'] = None
+    else:
+        text = (folders[1]/'log.txt').read_text(errors='replace')
+        trials = re.findall(r'\[engine-trial\] mask (\d+) particle (\d+)/(\d+) model (\d+)/(\d+)',text)
+        if len(trials)!=1 or int(trials[0][0])!=masks[1]:
+            raise ValueError('missing or duplicate warmup counts')
+        _,p,n,m,k = map(int,trials[0])
+        if not (p<=n and m<=k):
+            raise ValueError('invalid native counts')
+        row['warmup_271_300'] = {'mask':masks[1],'particle':[p,n],'model':[m,k]}
+        expected = p if scene=='BEACH' else m
     frames = [visual.regions(visual.samples(d/'screen.png')) for d in folders]
     row['visual'] = visual.inspect(frames[1],frames[0])
     row['host'] = [clocks.get(name) for name in (baseline,label)]
     row['memory'] = [{k:r['memory'].get(k) for k in ('newlib_peak_kib','cdram_pool_peak_kib',
                      'mapped_pool_peak_kib','scratch_peak_kib','oom_logged')} for r in (a,b)]
     reasons = list(row['workload_flags']) + row['visual']['flags'] + visual.inspect(frames[0])['flags']
-    if not expected:
+    if not module_only and not expected:
         reasons.append('target path unused during warmup')
     if any(v['oom_logged'] for v in row['memory']):
         reasons.append('out of memory')
@@ -60,9 +66,12 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bench',type=Path,default=Path('build/bench'))
     p.add_argument('--build',default='native46')
-    p.add_argument('--out',type=Path,default=Path('perf/native-engine.json'))
+    p.add_argument('--out',type=Path)
     p.add_argument('--scenes',nargs='+',choices=['CITY','BEACH'],default=['BEACH','CITY'])
     args = p.parse_args()
+    if args.out is None:
+        args.out = Path('perf')/({'native46':'native-engine','edges46':'edges-engine',
+                                  'server46':'server-engine'}[args.build]+'.json')
     log = [args.bench/'clocks46.tsv']+[args.bench/f'{args.build}_{s}_production.tsv' for s in args.scenes]
     clocks = host.summarize(log)
     results = [measure(args.bench,s,f'{args.build}_{s}_production',args.build,'traps46_'+s,clocks)

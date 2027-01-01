@@ -84,7 +84,8 @@
     "b71449b restored the CPU46 runtime. The CPU47 experiment remains on experiment/cpu47-paging. In the reverse pair CPU47 averaged 14.99 vs 13.43 FPS, but the control rendered 125935 vs 119021 triangles per frame. The first pair showed a 1% low regression. No repeatable loading or pacing gain established.",
     "A recheck47_BEACH attempt ended with process status 143 near frame 180. Preserved under build/bench/runs/recheck47_BEACH_interrupted. The completed retry uses the original label. No cause assigned.",
     "cpu46final source and module hashes matched CPU46, but an absolute path in bl_gdi.o changed the linked binary. No runtime timing assigned to cpu46final.",
-    "native46 on e5e9d59 ran both native handlers in both scenes. BEACH 1% low fell from 8.28 to 7.23 FPS. CITY 1% low fell from 9.98 to 9.03 and p99 rose from 96.69 to 106.73 ms. Isolated, do not release."
+    "native46 on e5e9d59 ran both native handlers in both scenes. BEACH 1% low fell from 8.28 to 7.23 FPS. CITY 1% low fell from 9.98 to 9.03 and p99 rose from 96.69 to 106.73 ms. Isolated, do not release.",
+    "server46, full production workload. No average saving, 1% low fell to 7.31 FPS on BEACH and 9.23 on CITY. No release merge."
   ],
   "pending_experiments": [
     "Profile server and client work on CPU46 with repeatable NPC activity. Compare projected working sets and memory headroom during CITY and BEACH transitions on a physical GameOS Vita.",
@@ -453,9 +454,30 @@
       },
       "diagnostic": false,
       "isolated": true
+    },
+    "server46": {
+      "info": {
+        "commit": "f6c5dd432671086851e32f73fd06de6c01642dda",
+        "X87_OUT": "guestServer46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": ".",
+        "ENGINE_TRIAL": "0",
+        "TREE_PROFILE": "0",
+        "runtime": "830ae91cf245be72ccca4b1715b9c68e0dd73f46"
+      },
+      "path": "build/bench/server46",
+      "runtime": "830ae91",
+      "isolated": true,
+      "sha256": {
+        "vtmb.elf": "33e8df9ebf70f8f5bce236cfa50a0e0d0b6413f7472262f74e8079de9a5a763f",
+        "vtmb.velf": "48a60368745f73b0912466c12fd5139a96998b3e5d59cfdd031e9c45d88c8214",
+        "eboot.bin": "2bd373af6d7fbb92b2f8906878ad0e76553c91c6ca920ad008d24a8ff106b4d0"
+      },
+      "bridge": "a282a04"
     }
   },
-  "last_successful_build": "native46",
+  "last_successful_build": "server46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -528,7 +550,7 @@
     }
   },
   "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64 traps46_CITY traps46_BEACH pack45_packed_full pack45_packed_half paging47_BEACH paging47_CITY scale47 recheck47_BEACH reverse47_CITY reverse46_CITY --host build/bench/clocks43.tsv build/bench/clocks45.tsv build/bench/clocks46.tsv build/bench/clocks47.tsv build/bench/pack45_packed_full.tsv build/bench/pack45_packed_half.tsv build/bench/scale47.tsv build/bench/recheck47.tsv build/bench/reverse47.tsv",
-  "next_executable_action": "sh tools/vita_benchmark/isolate.sh server46 server46 server",
+  "next_executable_action": "sh tools/vita_benchmark/build_edges_trial.sh",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -1463,7 +1485,7 @@
       "1003BAD0",
       "1003BDD0"
     ],
-    "server_status": "Full hook delta verified, isolated build in progress",
+    "server_status": "Both hooks linked. Whole module failed 1% lows on both maps and CITY p99. Generator differences affected 1395 common guest symbol sizes. No independent hook timing.",
     "code_audit": "perf/arm-sites.json",
     "profiles": "perf/stacks.json",
     "measurements": "perf/native-engine.json",
@@ -1472,9 +1494,14 @@
       "native46": {
         "BEACH": -2.5657291666666566,
         "CITY": -0.38913333333333355
+      },
+      "server46": {
+        "BEACH": -0.005074999999990837,
+        "CITY": -0.5271083333333308
       }
     },
     "accepted_production_savings_ms": null,
-    "physical_vita": null
+    "physical_vita": null,
+    "server46_report": "perf/server-engine.json"
   }
 }

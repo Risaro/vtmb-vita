@@ -45,3 +45,16 @@ The uninstrumented trial used the production rendering settings. The only extra 
 | CITY | 64.28 | 64.67 | −0.39 | −0.61% | 15.56 → 15.46 | 9.98 → 9.03 | 96.69 → 106.73 |
 
 [The comparison data](native-engine.json) include clocks, memory and screenshot checks. Both 1% lows failed the regression gate. CITY also failed p99. All 98 sampled image regions passed on each map. Small visual changes and gameplay effects still require manual inspection. ELF text decreased by 2,432 bytes and BSS grew by 200 bytes. BEACH scratch peak rose by 15 KiB. No new pool reservation was requested. Observations come from one pair per scene and the controls were captured earlier. Treat this as a rejection of the candidate, without inferring which of the two kernels caused the result. The branch remains isolated.
+
+## Server module trial
+
+In the [server comparison](server-engine.json), only the Vampire guest object was replaced. The hook list expanded from 11,980 to 11,982. The ELF contains both new native bodies and their thunks. The virtual lookup 101CD9E0 remains translated. There were no call counters in these timed runs. The two guarded signatures passed the bridge checks. We did not independently verify every resulting entity state.
+
+| Scene | CPU46 ms | Trial ms | Saved ms | Time reduction | CPU46 → trial FPS | 1% low FPS | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| BEACH | 106.684 | 106.689 | −0.005 | −0.005% | 9.37 → 9.37 | 8.28 → 7.31 | 120.36 → 124.27 |
+| CITY | 64.28 | 64.81 | −0.53 | −0.82% | 15.56 → 15.43 | 9.98 → 9.23 | 96.69 → 103.01 |
+
+Both runs passed AC, clock, scene workload and screenshot checks. Both failed the 1% low gate. CITY failed p99 too. BEACH scratch peak increased 3 KiB. Other reported pool peaks were unchanged. ELF text decreased 22,920 bytes, with identical data and BSS sizes.
+
+The newer generator changed the sizes of 1,395 common translated functions in Vampire. The runtime sources match, though an assertion path in bl_gdi.o became 60 bytes shorter through macro prefix normalization. The numbers describe the entire binary. No causal estimate for the two handlers is available. The candidate stays isolated and CPU46 remains the device reference.

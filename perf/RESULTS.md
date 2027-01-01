@@ -1,5 +1,7 @@
 # Vita3K captures
 
+See [the CPU46 engine trials](ENGINE.md) for whole-frame comparisons, memory peaks and rejected experiments.
+
 Fixed spawn, idle camera, frames 361–600. Entries link to local captures. The 5% regression check compares each row with the first eligible run of the same scene. Settings and workloads can differ. The fastest average alone does not qualify a build for release.
 
 | Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Queue KiB/frame | Staging saved KiB/frame | Regressions |

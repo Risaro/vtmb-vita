@@ -4,7 +4,7 @@ Read `perf/optimization-state.json` for the latest experiment and executable com
 
 ## Native engine experiments
 
-Work on `experiment/native-engine46`. Keep CPU46 and its VPKs intact. Read [the engine measurements](perf/ENGINE.md), [the ARM audit](perf/arm-sites.json) and [the trial report](perf/native-engine.json). The combined track and constraint trial failed frame pacing. It remains isolated. The separate server trial changes only Vampire guest objects relative to CPU46 and explicitly builds the original CPU46 runtime.
+Work on `experiment/native-engine46`. Keep CPU46 and its VPKs intact. Read [the engine measurements](perf/ENGINE.md), [the ARM audit](perf/arm-sites.json) and [the trial report](perf/native-engine.json). The combined track and constraint trial failed frame pacing. It remains isolated. The server trial changed the Vampire guest object and normalized a runtime assertion path. It failed both pacing gates. Keep both trials out of release builds.
 
 Use these checks for the existing captures. The engine report returns 1 for the recorded regression. A missing measurement or mismatched workload must be investigated before accepting any candidate.
 
@@ -15,6 +15,7 @@ sh tests/x87_native_gate.sh
 PYTHON=build/a02/env/bin/python sh tests/particle_fast.sh
 sh tests/model_fast.sh
 python3 tools/vita_benchmark/engine_report.py
+python3 tools/vita_benchmark/engine_report.py --build server46
 ```
 
 For a fresh build with local guest46 inputs and no existing output directories use `sh tools/vita_benchmark/build_native_trial.sh`. The two independent mask bits select track updates and model constraints. Verify the branch at `build/bench/laneA` contains a282a04 before a fresh `sh tools/vita_benchmark/build_server_trial.sh`. The latter checks all additional native hooks against the CPU46 list. Keep the original sentinel for all unrelated indirect calls. Never reuse build labels for a different binary.
