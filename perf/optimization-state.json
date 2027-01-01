@@ -69,6 +69,7 @@
     "Stopped city40 after frame 300 before the measured window. The laptop reported 9% battery and all four host cores near 800 MHz. Partial output is in build/bench/runs/city40/power-limit.txt. No FPS accepted."
   ],
   "pending_experiments": [
+    "10201a0 particle directory cache passed the host test. 400 synthetic misses required 800 then 401 stat calls. Rebuild as cpu43 using X87_OUT=guest42 and test on Vita3K after resume42. CPU42 packages unchanged. Host battery reached 1% at 800 MHz.",
     "Retest CITY CPU40, CPU41 and CPU42 on AC power. Capture BEACH CPU42, rain controls and the CITY marker profile. Check every regression before promotion.",
     "Compare rain_full and rain_half on BEACH. Preserve all three emitter children. Keep Linux case diagnostics isolated because the loose patch references unresolved rainfog.",
     "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
