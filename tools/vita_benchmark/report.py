@@ -41,9 +41,12 @@ def _measure(rows):
 def _subsystems(lines, start, end):
     blocks = range(((start + 59) // 60 + 1) * 60, end + 1, 60)
     gxm = None
-    specialization, staging, visits, slow_draws = [], [], [], []
+    specialization, staging, visits, slow_draws, bypass = [], [], [], [], []
     scratch, queue, sync, uniforms, methods = [], [], [], [], []
     for line in lines:
+        if m := re.search(r"\[bypass\] frame (\d+) skipped (\d+)", line):
+            if int(m[1]) in blocks:
+                bypass.append((int(m[1]), int(m[2])))
         if m := re.search(r"\[gxm\] frame (\d+):", line):
             gxm = int(m[1])
         if m := re.search(r"\[scratch\] (\d+) flushes, (\d+) KiB peak, (\d+) KiB uniforms", line):
@@ -76,6 +79,8 @@ def _subsystems(lines, start, end):
             if int(m[1]) in blocks:
                 queue.append(tuple(map(int, m.groups())))
     result = {}
+    if bypass and [r[0] for r in bypass] == list(blocks) and all(v for _,v in bypass):
+        result["bypassed_draws_per_frame"] = fmean(r[1] for r in bypass)/60
     if scratch and [r[0] for r in scratch] == list(blocks):
         result.update(scratch_flushes=sum(r[1] for r in scratch),
                       scratch_peak_kib=max(r[2] for r in scratch),
@@ -207,6 +212,14 @@ def summarize(text, environment, scenario, build, start=360, end=600):
         result["issues"].append("unexpected gameplay map")
         result["valid"] = False
     result.update(_measure(rows) if complete else dict.fromkeys(METRICS))
+    if mode == "no_gxm_draws":
+        if (start < 300 or start%60 or end%60 or result["draws"]!=0 or result["triangles"]!=0
+                or not (result["subsystems"] or {}).get("bypassed_draws_per_frame")):
+            result["valid"] = False
+            result["issues"].append("GXM draw isolation unconfirmed")
+    elif "[bypass]" in text:
+        result.update(valid=False,eligible=False)
+        result["issues"].append("unexpected draw bypass")
     return result
 
 
