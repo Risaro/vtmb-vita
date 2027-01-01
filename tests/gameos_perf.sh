@@ -23,6 +23,9 @@ build/gameos/rep_test
 build/gameos/frame_times_test
 "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime/plat tests/vita_sticks_test.c -o build/gameos/sticks_test
 build/gameos/sticks_test
+"${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -Iruntime -Iruntime/d3d9 -Iruntime/plat tests/vita_actions_test.c runtime/plat/input.c -o build/gameos/actions_test
+build/gameos/actions_test
 compile_test pack d3d9/d3d9_pack
 for mask in 1 3 7 13 15; do
     timeout 20 build/gameos/pack_test "$mask"

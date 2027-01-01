@@ -1,6 +1,7 @@
 #pragma once
 #include <string.h>
 #include "plat/vita_keyboard.h"
+#include "plat/vita_actions.h"
 
 // Five columns per glyph, low bit on top. The overlay uses a single
 // nearest-filtered quad and has no dependency on the installed game fonts.
@@ -37,9 +38,11 @@ static inline void kb_draw(uint32_t *pixels, unsigned state)
     };
     static const char *const labels[] = {"SHIFT","ESC","SPACE","HACK","ENTER","HIDE"};
     for (int j = 0; j < 480 * 120; j++) pixels[j] = 0xff16110e;
-    for (int i = 0; i < KB_COUNT; i++) {
+    int panel = state & VA_PANEL;
+    for (int i = 0; i < (panel ? VA_COUNT : KB_COUNT); i++) {
         int left = kb_start(i)/2, width = i < 40 ? 48 : (kb_start(i+1) - kb_start(i))/2;
         int top = i/10 * 24;
+        if (panel) left = (i % VA_COLS) * 80, width = 80, top = i / VA_COLS * 24;
         int focus = i == (state & 63), shift = i == KB_SHIFT && (state & KB_UPPER);
         uint32_t edge = focus || shift ? 0xff8bdcfb : 0xff425061;
         uint32_t bg = focus ? (state & KB_PRESSED ? 0xff347894 : 0xff263c5a)
@@ -51,8 +54,21 @@ static inline void kb_draw(uint32_t *pixels, unsigned state)
         char single[2] = {(char)code,0};
         if (single[0] >= 'a' && single[0] <= 'z') single[0] -= 32;
         const char *word = i == KB_LANG ? (state & KB_RU ? "EN" : "RU") : i >= 40 ? labels[i-40] : i == 29 ? "DEL" : single;
-        int start = left + (width - (int)strlen(word)*12 + 2)/2;
+        if (panel) {
+            word = state & VA_RU ? vita_actions[i].ru : vita_actions[i].en;
+            if (focus && (state & VA_CONFIRM)) word = state & VA_RU ? "ТОЧНО?" : "SURE?";
+        }
+        int chars = 0;
+        for (const unsigned char *q = (const unsigned char *)word; *q; q++)
+            if ((*q & 0xc0) != 0x80) chars++;
+        int start = left + (width - chars*12 + 2)/2;
         for (; *word; word++, start += 12) {
+            if (panel) {
+                // All translated labels use uppercase А..Я in UTF-8.
+                code = 0;
+                if ((uint8_t)*word == 0xd0 && (uint8_t)word[1] >= 0x90 && (uint8_t)word[1] <= 0xaf)
+                    code = (uint8_t)*++word + 0x30;
+            }
             const char *p = strchr(glyphs,*word);
             const uint8_t *shape = code == 0xa8 ? cyrillic[32] :
                 code >= 0xc0 && code <= 0xdf ? cyrillic[code - 0xc0] : p ? font[p-glyphs] : NULL;

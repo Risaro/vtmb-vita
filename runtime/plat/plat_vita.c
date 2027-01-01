@@ -410,8 +410,13 @@ int plat_gl_upload_guard(uint32_t bytes, int compressed)
 
 // --- input -----------------------------------------------------------------------
 
+// Internal bits distinguish game and dialogue keys from ordinary menu buttons.
+enum { FEED = 1u << 24, RELOAD = 1u << 25, INVENTORY = 1u << 26,
+       HISTORY = 1u << 27, PAGE_UP = 1u << 28, PAGE_DOWN = 1u << 29 };
 struct button_map { uint32_t button; const char *key; int mouse; };  // mouse: 1 left, 2 right, 0 key
 static const struct button_map buttons[] = {
+    { FEED, "f", 0 }, { RELOAD, "r", 0 }, { INVENTORY, "i", 0 },
+    { HISTORY, "home", 0 }, { PAGE_UP, "pgup", 0 }, { PAGE_DOWN, "pgdn", 0 },
     { SCE_CTRL_RTRIGGER, NULL, 1 }, { SCE_CTRL_LTRIGGER, NULL, 2 }, { SCE_CTRL_CROSS, "e", 0 },
     { SCE_CTRL_TRIANGLE, "space", 0 }, { SCE_CTRL_CIRCLE, "ctrl", 0 }, { SCE_CTRL_SQUARE, "r", 0 },
     { SCE_CTRL_START, "esc", 0 }, { SCE_CTRL_SELECT, "tab", 0 }, { SCE_CTRL_LEFT, "1", 0 }, { SCE_CTRL_RIGHT, "2", 0 },
@@ -455,6 +460,7 @@ static uint32_t reply_buttons(uint32_t raw, int count)
 }
 
 #include "vita_keyboard.h"
+#include "vita_actions.h"
 #include "d3d9/d3d9_pack.h"
 _Atomic unsigned vita_keyboard;
 
@@ -483,7 +489,7 @@ static void keyboard_key(int key, int upper, int down, int russian)
     }
 }
 
-static int keyboard_poll(SceCtrlData *pad, SceTouchData *t)
+static int keyboard_poll(SceCtrlData *pad, SceTouchData *t, int gameplay)
 {
     static int enabled = -1, active, russian, focus = 10, upper, top, contact, held = -1, held_shift;
     static uint32_t last, swallow;
@@ -494,15 +500,69 @@ static int keyboard_poll(SceCtrlData *pad, SceTouchData *t)
     last = raw;
     swallow &= raw;
     if (held >= 0) keyboard_key(held, held_shift, 0, russian), held = -1;
-    if (!active && !vita_terminal_prompt) {
+    static int panel, selection, confirm = -1, action = -1, by_touch, ru_labels;
+    if (action >= 0) {
+        if (by_touch ? t->reportNum > 0 : (raw & SCE_CTRL_CROSS) != 0) {
+            swallow |= raw;
+            t->reportNum = pad->buttons = 0;
+            pad->lx = pad->ly = pad->rx = pad->ry = 128;
+            return 1;
+        }
+        key_by_name(vita_actions[action].key, 0);
+        contact = t->reportNum > 0;
+        action = -1;
+    }
+    if (!active && !panel && !vita_terminal_prompt) {
         if (pressed & SCE_CTRL_SELECT) select_start = plat_ms();
         if (raw & SCE_CTRL_SELECT) {
             pad->buttons &= ~SCE_CTRL_SELECT;
-            if (!(swallow & SCE_CTRL_SELECT) && plat_ms() - select_start >= 400) active = 1;
+            if (!(swallow & SCE_CTRL_SELECT) && select_start && plat_ms() - select_start >= 400) active = 1;
         } else if (select_start && !(swallow & SCE_CTRL_SELECT)) {
-            pad->buttons |= SCE_CTRL_SELECT;  // short tap retains Tab
+            if (gameplay) {
+                panel = 1;
+                selection = 0;
+                confirm = -1;
+                pressed = 0;
+                contact = t->reportNum > 0;
+                const char *cp = getenv("BL_FONT_CODEPAGE");
+                ru_labels = cp && atoi(cp) == 1251;
+            } else pad->buttons |= SCE_CTRL_SELECT;
             select_start = 0;
         }
+    }
+    if (vita_terminal_prompt) panel = 0;
+    if (panel) {
+        int before = selection;
+        if (pressed & SCE_CTRL_LEFT) selection = va_move(selection,-1,0);
+        if (pressed & SCE_CTRL_RIGHT) selection = va_move(selection,1,0);
+        if (pressed & SCE_CTRL_UP) selection = va_move(selection,0,-1);
+        if (pressed & SCE_CTRL_DOWN) selection = va_move(selection,0,1);
+        int hit = pressed & SCE_CTRL_CROSS ? selection : -1;
+        int touch = t->reportNum && !contact;
+        if (touch) hit = va_hit(t->report[0].x / 2, t->report[0].y / 2);
+        contact = t->reportNum > 0;
+        if (hit >= 0) selection = hit;
+        if (selection != before) confirm = -1;
+        if (!gameplay || (pressed & (SCE_CTRL_CIRCLE | SCE_CTRL_SELECT | SCE_CTRL_START))) panel = 0;
+        else if (hit >= 0) {
+            if (vita_actions[hit].confirm && confirm != hit) confirm = hit;
+            else {
+                panel = 0;
+                if (vita_actions[hit].key) {
+                    action = hit;
+                    by_touch = touch;
+                    key_by_name(vita_actions[hit].key, 1);
+                    if (getenv("BL_FRAME_STATS")) plat_log("[action] %s", vita_actions[hit].en);
+                }
+            }
+        }
+        unsigned state = KB_ACTIVE | VA_PANEL | selection | (ru_labels ? VA_RU : 0)
+                       | (confirm >= 0 ? VA_CONFIRM : 0);
+        atomic_store_explicit(&vita_keyboard, panel ? state : 0, memory_order_relaxed);
+        swallow = raw;
+        pad->buttons = t->reportNum = 0;
+        pad->lx = pad->ly = pad->rx = pad->ry = 128;
+        return 1;
     }
     if (vita_terminal_prompt) {
         vita_terminal_prompt = 0;
@@ -574,9 +634,10 @@ void plat_input_poll(uint32_t hwnd)
     }
     SceTouchData t = {0};
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1);
-    int keyboard = keyboard_poll(&pad, &t);
     int barter = vita_barter_frame && pin_frame_number() - vita_barter_frame <= 2;
-    int camera = vita_camera_active(bl_window_cursor_hidden(), bl_input_mouse_exclusive(), replies, barter, keyboard);
+    int gameplay = vita_camera_active(bl_window_cursor_hidden(), bl_input_mouse_exclusive(), replies, barter, 0);
+    int keyboard = keyboard_poll(&pad, &t, gameplay);
+    int camera = gameplay && !keyboard;
     static int ignored_touch, last_camera = -1;
     if (last_camera != camera && getenv("BL_FRAME_STATS"))
         plat_log("[input] camera %d, hidden %d, exclusive %d", camera, bl_window_cursor_hidden(), bl_input_mouse_exclusive());
@@ -603,7 +664,37 @@ void plat_input_poll(uint32_t hwnd)
     // Keep ownership until lift, even if the use action opens a dialogue.
     uint32_t now = reply_buttons(pad.buttons, replies);
     if (touch_use) now |= SCE_CTRL_CROSS;
+    // A held physical button keeps its original meaning through mode changes.
+    // Wait for release before letting the next context use it.
+    static uint32_t owned, mapped;
+    const uint32_t physical = SCE_CTRL_SQUARE | SCE_CTRL_LEFT | SCE_CTRL_RIGHT |
+                              SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER | SCE_CTRL_SELECT;
+    const uint32_t raw = now & physical, fresh = raw & ~owned;
+    owned = raw;
+    if (camera) {
+        if (fresh & SCE_CTRL_SQUARE) mapped |= FEED;
+        if (fresh & SCE_CTRL_LEFT) mapped |= RELOAD;
+        if (fresh & SCE_CTRL_RIGHT) mapped |= INVENTORY;
+    } else if (replies) {
+        if (fresh & SCE_CTRL_SELECT) mapped |= HISTORY;
+        if (fresh & SCE_CTRL_LTRIGGER) mapped |= PAGE_UP;
+        if (fresh & SCE_CTRL_RTRIGGER) mapped |= PAGE_DOWN;
+    }
+    if (!(raw & SCE_CTRL_SQUARE)) mapped &= ~FEED;
+    if (!(raw & SCE_CTRL_LEFT)) mapped &= ~RELOAD;
+    if (!(raw & SCE_CTRL_RIGHT)) mapped &= ~INVENTORY;
+    if (!(raw & SCE_CTRL_SELECT)) mapped &= ~HISTORY;
+    if (!(raw & SCE_CTRL_LTRIGGER)) mapped &= ~PAGE_UP;
+    if (!(raw & SCE_CTRL_RTRIGGER)) mapped &= ~PAGE_DOWN;
+    if (mapped & FEED) now &= ~SCE_CTRL_SQUARE;
+    if (mapped & RELOAD) now &= ~SCE_CTRL_LEFT;
+    if (mapped & INVENTORY) now &= ~SCE_CTRL_RIGHT;
+    if (mapped & HISTORY) now &= ~SCE_CTRL_SELECT;
+    if (mapped & PAGE_UP) now &= ~SCE_CTRL_LTRIGGER;
+    if (mapped & PAGE_DOWN) now &= ~SCE_CTRL_RTRIGGER;
+    now |= mapped;
     uint32_t changed = now ^ old;
+    if ((changed & FEED) && getenv("BL_FRAME_STATS")) plat_log("[action] feed %d", !!(now & FEED));
     for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
         if (!(changed & buttons[i].button)) continue;
         int down = (now & buttons[i].button) != 0;
