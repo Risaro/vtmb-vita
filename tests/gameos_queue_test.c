@@ -12,6 +12,8 @@ unsigned plat_gameos_cpus = 15;
 static _Alignas(64) uint8_t arena[2 << 20];
 static uint32_t used, draws, uploads, changes, sequence, partial;
 static uint32_t vertices[64], rect[4];
+static uint32_t dynamic_vertices[1024], streamed, borrowed;
+static uint16_t dynamic_indices[512];
 static uint16_t indices[3] = {0, 1, 2};
 
 uint32_t bl_guest_malloc(uint32_t n)
@@ -60,12 +62,23 @@ void be_draw_up(struct d3d_state *s, uint32_t type, uint32_t min, uint32_t nv, u
 void be_draw(struct d3d_state *s, uint32_t type, int32_t base, uint32_t min, uint32_t nv,
              uint32_t start, uint32_t count, int indexed, uint32_t x, uint32_t y)
 {
+    if (nv == 300) {
+        const uint32_t *v = (const uint32_t *)d3d_draw_data->stream[0] + min;
+        const uint16_t *idx = (const uint16_t *)d3d_draw_data->indices;
+        if (v == dynamic_vertices + 35 && idx == dynamic_indices + 7) borrowed++;
+        for (unsigned i = 0; i < nv; i++) {
+            assert(v[i] == streamed + i);
+            assert(idx[i] == (uint16_t)(streamed + i));
+        }
+        streamed++;
+        return;
+    }
     assert(s->rs[3] == sequence);
     uint32_t v;
     memcpy(&v, d3d_draw_data->stream[0] + min * 4, 4);
     assert(v == sequence && !memcmp(d3d_draw_data->indices, indices, sizeof indices));
 }
-void d3d_buffer_before_lock(struct obj *b);
+void d3d_buffer_before_lock(struct obj *b, uint32_t offset, uint32_t size);
 void d3d_render_free(struct obj *b);
 
 int main(int argc, char **argv)
@@ -90,7 +103,7 @@ int main(int argc, char **argv)
     assert(uploads == 1);
     d3d_buffer_changed(&vb);
     d3d_buffer_changed(&ib);
-    d3d_buffer_before_lock(&vb);
+    d3d_buffer_before_lock(&vb, 0, vb.size);
     assert(changes == 2);
     d3d_image_changed(subs[0]);
     d3d_render_free(&tex);
@@ -125,5 +138,30 @@ int main(int argc, char **argv)
     }
     d3d_render_free(&ib);
     assert(partial == 20003);
+    struct obj dyn = {.type = OBJ_VERTEXBUFFER, .usage = 0x200, .serial = 1,
+                      .size = sizeof dynamic_vertices, .mem = bl_h2g(dynamic_vertices)};
+    struct obj ind = {.type = OBJ_INDEXBUFFER, .usage = 0x200, .serial = 2,
+                      .size = sizeof dynamic_indices, .mem = bl_h2g(dynamic_indices), .format = 101};
+    st.stream[0] = &dyn;
+    st.indices = &ind;
+    d3d_touch(&st, sizeof st);
+    for (unsigned i = 0; i < 2048; i++) {
+        for (unsigned n = 0; n < 300; n++) {
+            dynamic_vertices[n+35] = i+n;
+            dynamic_indices[n+7] = (uint16_t)(i+n);
+        }
+        d3d_render_draw(&st, 4, 3, 32, 300, 7, 100, 1, 0, 0);
+        d3d_buffer_before_lock(&dyn, 350*4, 4); // disjoint append
+        dynamic_vertices[350] = 0;
+        d3d_buffer_before_lock(&dyn, 35*4, 300*4);
+        d3d_buffer_before_lock(&ind, 7*2, 300*2);
+        memset(dynamic_vertices, 0x55, sizeof dynamic_vertices);
+        memset(dynamic_indices, 0x55, sizeof dynamic_indices);
+        if (!(i % 5)) d3d_render_present(&st);
+    }
+    d3d_render_free(&dyn);
+    d3d_render_free(&ind);
+    assert(streamed == 2048);
+    assert(borrowed > 0 || (getenv("BL_RENDER_STREAMS") && !atoi(getenv("BL_RENDER_STREAMS"))));
     return 0;
 }

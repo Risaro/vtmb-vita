@@ -49,6 +49,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     plat_gameos_cpus = atoi(argv[1]);
+    unsetenv("BL_MESH_WORKERS");
     unsetenv("BL_TEX_WORKERS");
     unsigned helpers = !!(plat_gameos_cpus & 2) + !!(plat_gameos_cpus & 8);
     plat_gameos_active = 0;
@@ -72,6 +73,20 @@ int main(int argc, char **argv)
             check(fmt, 1, 8);
             check(fmt, 4, 1);
         }
+    }
+    for (unsigned i = 0; i < 500; i++) {
+        unsigned size = 16384 + (i*12347u) % (sizeof input - 16384 - 32);
+        struct mesh_copy m = {output + 3, input + 1, size};
+        memset(output, 0x55, size + 8);
+        if (!helpers) {
+            assert(!d3d_mesh_begin(&m));
+            continue;
+        }
+        assert(d3d_mesh_begin(&m));
+        assert(!d3d_mesh_begin(&m));
+        d3d_mesh_join();
+        assert(!memcmp(output+3, input+1, size));
+        assert(output[2] == 0x55 && output[size+3] == 0x55);
     }
     assert(atomic_load(&pinned) == (plat_gameos_cpus & 10));
 }

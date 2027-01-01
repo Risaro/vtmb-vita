@@ -16,12 +16,21 @@ extern unsigned plat_gameos_cpus;
 #endif
 
 #if defined(BL_VITA) || defined(BL_GAMEOS)
-// A thread can inherit the game's CPU0 pin. If its preferred core is
-// unavailable, let the scheduler use the whole verified set.
+// Keep auxiliary work off the game core when another CPU is available.
+#ifdef BL_GAMEOS
+static inline unsigned plat_aux_cpus(void)
+{
+    unsigned mask = plat_gameos_cpus & ~1u;
+    return mask ? mask : plat_gameos_cpus;
+}
+#endif
 static inline void plat_vita_pin(const char *role, unsigned preferred)
 {
 #ifdef BL_GAMEOS
-    if (plat_gameos_active && !(plat_gameos_cpus & preferred)) preferred = plat_gameos_cpus;
+    if (plat_gameos_active) {
+        preferred &= plat_gameos_cpus;
+        if (!preferred) preferred = plat_aux_cpus();
+    }
 #endif
     plat_vita_affinity(role, preferred);
 }

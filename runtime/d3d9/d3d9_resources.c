@@ -363,14 +363,13 @@ uint32_t d3d_create_index_buffer(uint32_t len, uint32_t usage, uint32_t format, 
     return D3D_OK;
 }
 
-void d3d_buffer_before_lock(struct obj *b);
+void d3d_buffer_before_lock(struct obj *b, uint32_t offset, uint32_t size);
 
 static uint32_t buffer_lock(uint32_t self, uint32_t offset, uint32_t size, uint32_t out)
 {
     struct obj *b = obj_of(self);
-    (void)size;
     if (offset > b->size) return D3DERR_INVALIDCALL;
-    d3d_buffer_before_lock(b);
+    d3d_buffer_before_lock(b, offset, size && size <= b->size - offset ? size : b->size - offset);
     b->lock_off = offset;
     b->lock_len = size && size <= b->size - offset ? size : b->size - offset;
     if (!b->mem) {  // dropped: the GPU holds it (d3d9_render_gl.c); the unlock sends this range

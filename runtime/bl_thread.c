@@ -482,7 +482,7 @@ static void *thread_main(void *arg)
 {
 #ifdef BL_GAMEOS
     // Do not inherit the main thread's single-core placement for guest workers.
-    if (plat_gameos_active) plat_vita_affinity("worker", plat_gameos_cpus);
+    if (plat_gameos_active) plat_vita_affinity("worker", plat_aux_cpus());
 #endif
     struct waitable *t = arg;
     current_thread = t;

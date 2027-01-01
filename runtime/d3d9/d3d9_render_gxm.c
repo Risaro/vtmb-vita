@@ -484,6 +484,8 @@ static struct gtex white, white_cube;
 static uint64_t tex_bytes;
 static uint32_t buf_bytes, rt_bytes, nbufs;
 static unsigned long uploads;
+static uint32_t mesh_jobs, mesh_bytes, mesh_min = 16u << 10;
+static uint64_t mesh_wait;
 
 // Cold static geometry has a CPU-readable copy in mapped memory. Only
 // recycle it after the GPU fence and a successful backing write. Never
@@ -1132,7 +1134,7 @@ void gxm_render_init(uint32_t window)
     clear_col = sceGxmProgramFindParameterByName(clear_ps->prog, "col");
     ready = 1;
     unsigned helpers = d3d_pack_init();
-    if (helpers) plat_log("[gxm] texture workers %u", helpers);
+    if (helpers) plat_log("[gxm] upload workers %u", helpers);
     plat_log("[gxm] renderer up: %u KiB of CDRAM, %u KiB of RAM for buffers", pool_size[0] >> 10, pool_size[1] >> 10);
 }
 
@@ -1449,12 +1451,24 @@ static uint64_t draw_us;
 
 // idx: guest or ring memory (copied), or NULL with ib_gpu; no indices at all: 0, 1, 2...
 static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8_t *const base[16], const uint32_t stride[16],
-                 const uint8_t *idx, const uint8_t *ib_gpu, int wide)
+                 const uint8_t *idx, const uint8_t *ib_gpu, int wide, const struct mesh_copy *mesh)
 {
     uint32_t verts;
     SceGxmPrimitiveType mode = prim(type, count, &verts);
     if (type == 3) return;  // line strips: GXM has none, the game draws none
-    if (!setup(s, base, stride, wide)) return;
+    // setup only binds stream addresses. Overlap the largest queued
+    // vertex copy with shader patching, uniforms and texture bindings.
+    int parallel = mesh && mesh->bytes && d3d_mesh_begin(mesh);
+    if (!parallel && mesh && mesh->bytes) memcpy(mesh->dst, mesh->src, mesh->bytes);
+    int ok = setup(s, base, stride, wide);
+    if (parallel) {
+        uint64_t t = plat_us();
+        d3d_mesh_join();
+        mesh_wait += plat_us() - t;
+        mesh_bytes += mesh->bytes;
+        mesh_jobs++;
+    }
+    if (!ok) return;
     const void *ix = ib_gpu;
     if (reuse_draw_state && !ix && !idx && !wide && verts <= IDENTITY_COUNT) {
         ix = identity_index;
@@ -1511,6 +1525,7 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         if (s->stream[i] && (d3d_draw_data ? d3d_draw_data->stream[i] != NULL : s->stream[i]->mem != 0))
             size += ALIGN(nv * s->stream_stride[i] + 64, 16);
     need(size + verts * 4);
+    struct mesh_copy mesh = {0};
     const uint8_t *base[16] = { 0 };
     for (int i = 0; i < 16; i++) {
         struct obj *b = s->stream[i];
@@ -1519,8 +1534,13 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         int64_t off = (int64_t)s->stream_offset[i] + (int64_t)base_vertex * stride;
         const uint8_t *live = d3d_draw_data ? d3d_draw_data->stream[i] : b->mem ? (const uint8_t *)bl_g2h(b->mem) + off : NULL;
         if (live) {
-            const uint8_t *c = copied(live + (size_t)first * stride, len);
+            const uint8_t *src = live + (size_t)first * stride;
+            uint8_t *c = scratch(len);
             if (!c) return;
+            if (d3d_draw_data && len >= mesh_min && len > mesh.bytes) {
+                if (mesh.bytes) memcpy(mesh.dst, mesh.src, mesh.bytes);
+                mesh = (struct mesh_copy){c, src, len};
+            } else memcpy(c, src, len);
             base[i] = c - (size_t)first * stride;
         } else if (b->gpu) {
             struct gbuf *g = b->gpu;
@@ -1549,7 +1569,7 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
             g->seen = frame, ibg = (const uint8_t *)at(g->mem) + off;
         }
     }
-    draw(s, type, count, base, s->stream_stride, idx, ibg, wide);
+    draw(s, type, count, base, s->stream_stride, idx, ibg, wide, &mesh);
     if (frame_stats) draw_us += plat_us() - t0;
 }
 
@@ -1566,7 +1586,7 @@ void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
     need(nv * stride + verts * 4);
     const uint8_t *base[16] = { copied(bl_g2h(data), nv * stride) };
     uint32_t strides[16] = { stride };
-    if (base[0]) draw(s, type, count, base, strides, indices ? bl_g2h(indices) : NULL, NULL, indices && index_format == 102);
+    if (base[0]) draw(s, type, count, base, strides, indices ? bl_g2h(indices) : NULL, NULL, indices && index_format == 102, NULL);
     if (frame_stats) draw_us += plat_us() - t0;
 }
 
@@ -1735,6 +1755,13 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     // The next frame writes the ring segment frame - 3 used.
     SceGxmNotification old = { fence, frame - 3 };
     if ((int32_t)(*fence - old.value) < 0) sceGxmFinish(ctx);
+    if (mesh_jobs >= 120) {
+        if (frame_stats) plat_log("[mesh] %u draws, %u KiB on helpers, %.2f ms total join, threshold %u KiB",
+                                  mesh_jobs, mesh_bytes >> 10, mesh_wait / 1000.0, mesh_min >> 10);
+        // Back off when scheduling costs more than copying at 512 MiB/s.
+        if (mesh_wait > mesh_bytes / 537u && mesh_min < SEG) mesh_min *= 2;
+        mesh_wait = mesh_bytes = mesh_jobs = 0;
+    }
     ring_at = 0;
     take_out_trash();
 }

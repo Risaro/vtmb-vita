@@ -138,6 +138,9 @@ static void render(float *out, uint32_t frames, void *user)
 static void *silent_mixer(void *arg)
 {
     (void)arg;
+#ifdef BL_GAMEOS
+    if (plat_gameos_active) plat_vita_pin("silent mixer", 8);
+#endif
     static float scratch[2 * 441];
     for (;;) {
         struct timespec ts = {0, 10 * 1000 * 1000};

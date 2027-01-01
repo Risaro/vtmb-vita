@@ -1,10 +1,9 @@
 // Drawing on another core. The game's thread writes its draws to a ring: the state changed since the last command and
-// a copy of the vertices and indices that live in guest memory (dynamic buffers, "UP" draws). The render thread runs
+// snapshots or protected dynamic ranges for guest vertices and indices. The render thread runs
 // the backend (be_*, d3d9_render_sel.c) on its own copy of the state.
 //
-// Only draws, clears, copies between render targets and the present are queued. Whatever reads or frees guest
-// memory (texture and buffer uploads, reading back, freeing an object) waits for the queue to empty and runs on the
-// render thread while the game's thread waits. BL_RENDER_THREAD=0: no thread, everything in place.
+// Readback, destruction and uploads without a stable copy wait for the queue to empty.
+// BL_RENDER_THREAD=0 runs everything in place.
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -41,9 +40,10 @@ struct cmd_draw {
     uint32_t type, min_index, nverts, start, count, index_format, stride;
     int32_t base_vertex;
     int indexed;
-    uint32_t data, indices;  // offsets into the ring, 0 none
-    uint32_t streams;        // which have copied vertices
-    int64_t at[16];          // ring offset of vertex 0: may lie before the copy
+    uint32_t data, indices;  // ring offsets, or a guest index pointer for direct bit 16
+    uint32_t streams;        // streams supplied by the queue
+    uint32_t direct;         // guest ranges protected until the consumer retires the draw
+    int64_t at[16];          // vertex 0, ring-relative or absolute for direct streams
 };
 struct cmd_misc {
     struct cmd h;
@@ -99,8 +99,12 @@ static void run(struct cmd *c, uintptr_t base)
         break;
     case OP_DRAW: {
         struct d3d_draw_data dd;
-        for (int i = 0; i < 16; i++) dd.stream[i] = d->streams >> i & 1 ? (const uint8_t *)(base + (uintptr_t)d->at[i]) : NULL;
-        dd.indices = d->indices ? (const uint8_t *)(base + d->indices) : NULL;
+        for (int i = 0; i < 16; i++) {
+            uintptr_t origin = d->direct & (1u << i) ? 0 : base;
+            dd.stream[i] = d->streams & (1u << i) ? (const uint8_t *)(origin + (uintptr_t)d->at[i]) : NULL;
+        }
+        dd.indices = d->direct & (1u << 16) ? bl_g2h(d->indices) :
+                     d->indices ? (const uint8_t *)(base + d->indices) : NULL;
         d3d_draw_data = &dd, d3d_no_upload = 1;
         be_draw(&mine, d->type, d->base_vertex, d->min_index, d->nverts, d->start, d->count, d->indexed, 0, 0);
         d3d_draw_data = NULL, d3d_no_upload = 0;
@@ -453,8 +457,60 @@ static void flush_buffers(void)
     nbuf = queued_bytes = 0;
 }
 
-void d3d_buffer_before_lock(struct obj *b)
+// A dynamic buffer is writable only between Lock and Unlock. Let GXM
+// read large slices directly on the render thread, then retire them with
+// the command. The GPU still sees only its own fenced copy. HUD replay
+// outlives the source buffer contents and must always take a snapshot.
+// Only the producer accesses this table. Collisions use normal copies.
+struct loan {
+    struct obj *owner;
+    uint32_t lo, hi, end, retry;
+};
+static struct loan loans[128];
+static int direct_streams;
+static uint32_t direct_bytes, direct_reads, direct_waits;
+static uint64_t direct_us;
+
+static struct loan *loan_slot(const struct obj *b)
 {
+    return &loans[b->serial % 128];
+}
+
+static int can_lend(struct obj *b, uint32_t size)
+{
+    if (!direct_streams || tape.on || !(b->usage & 0x200) || size < 512) return 0;
+    struct loan *l = loan_slot(b);
+    if (!l->owner) l->owner = b;
+    return l->owner == b && (!l->retry || (int32_t)(presents - l->retry) >= 0);
+}
+
+static void lend(struct obj *b, uint32_t offset, uint32_t size, uint32_t end)
+{
+    struct loan *l = loan_slot(b);
+    if (!l->hi || offset < l->lo) l->lo = offset;
+    if (offset + size > l->hi) l->hi = offset + size;
+    l->end = end;
+    l->retry = 0;
+    direct_bytes += size;
+    direct_reads++;
+}
+
+void d3d_buffer_before_lock(struct obj *b, uint32_t offset, uint32_t size)
+{
+    struct loan *l = loan_slot(b);
+    if (l->owner == b && l->hi && offset < l->hi && offset + size > l->lo) {
+        // Use unsigned distances in the wrapping ring. A disjoint append
+        // does not need to publish or wake the consumer.
+        if (written - l->end < written - atomic_load(&tail)) {
+            uint64_t start = stats ? plat_us() : 0;
+            publish();
+            WAIT_WHILE(written - l->end < written - atomic_load(&tail));
+            if (stats) direct_us += plat_us() - start;
+            direct_waits++;
+            l->retry = presents + 8; // rapidly rewritten buffers are cheaper to copy
+        }
+        l->hi = 0;
+    }
     for (unsigned i = 0; i < nbuf; i++)
         if (buffers[i] == b) {
             flush_buffers();
@@ -524,6 +580,7 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
     send_state();
     uint32_t verts = prim_verts(type, count), n = ALIGN(sizeof(struct cmd_draw));
     uint32_t first = indexed ? min_index : 0, nv = indexed ? nverts : verts, copy[16][2], streams = 0, isize = 0, ioff = 0;
+    uint32_t direct = 0;
     int now = textures_pending() || (indexed && !nverts) || (indexed && !s->indices);
     for (int i = 0; i < 16 && !now; i++) {
         struct obj *b = s->stream[i];
@@ -534,14 +591,17 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
             now = 1;
             break;
         }
+        if (from + len <= b->size && can_lend(b, (uint32_t)len)) direct |= 1u << i;
         if (from + len > b->size) len = b->size - from;
-        copy[i][0] = (uint32_t)from, copy[i][1] = (uint32_t)len, streams |= 1u << i, n += ALIGN(len);
+        copy[i][0] = (uint32_t)from, copy[i][1] = (uint32_t)len, streams |= 1u << i;
+        if (!(direct & (1u << i))) n += ALIGN(len);
     }
     if (!now && indexed && s->indices->mem) {
         uint32_t w = s->indices->format == 102 ? 4 : 2;
         ioff = start * w, isize = verts * w;
         if ((uint64_t)ioff + isize > s->indices->size) now = 1;
-        n += ALIGN(isize);
+        if (!now && can_lend(s->indices, isize)) direct |= 1u << 16;
+        else n += ALIGN(isize);
     }
     if (now || n > MAX_DATA) {
         struct draw_args d = { { type, min_index, nverts, start, count, (uint32_t)indexed }, base_vertex, 0 };
@@ -552,14 +612,22 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
     struct cmd_draw *c = room(n);
     uint8_t *p = (uint8_t *)c + ALIGN(sizeof *c);
     c->type = type, c->base_vertex = base_vertex, c->min_index = min_index, c->nverts = nverts, c->start = start;
-    c->count = count, c->indexed = indexed, c->streams = streams, c->indices = 0;
+    c->count = count, c->indexed = indexed, c->streams = streams, c->indices = 0, c->direct = direct;
     for (int i = 0; i < 16; i++) {
         if (!(streams >> i & 1)) continue;
+        if (direct & (1u << i)) {
+            lend(s->stream[i], copy[i][0], copy[i][1], written + n);
+            c->at[i] = (int64_t)(uintptr_t)bl_g2h(s->stream[i]->mem) + copy[i][0] - (int64_t)first * s->stream_stride[i];
+            continue;
+        }
         memcpy(p, (const uint8_t *)bl_g2h(s->stream[i]->mem) + copy[i][0], copy[i][1]);
         c->at[i] = (int64_t)(p - ring) - (int64_t)first * s->stream_stride[i];
         p += ALIGN(copy[i][1]);
     }
-    if (isize) memcpy(p, (const uint8_t *)bl_g2h(s->indices->mem) + ioff, isize), c->indices = (uint32_t)(p - ring);
+    if (direct & (1u << 16)) {
+        lend(s->indices, ioff, isize, written + n);
+        c->indices = s->indices->mem + ioff;
+    } else if (isize) memcpy(p, (const uint8_t *)bl_g2h(s->indices->mem) + ioff, isize), c->indices = (uint32_t)(p - ring);
     post(c, OP_DRAW, n);
     nqueued++;
 }
@@ -687,6 +755,12 @@ void d3d_render_present(struct d3d_state *s)
     if (stats) waited(W_FRAME, from);
     pin_frame(window_);
     if (stats) phases();
+    if (stats && direct_streams && presents % 120 == 0) {
+        plat_log("[streams] %u ranges, %u KiB off game thread, %u conflicts, %.2f ms blocked in 120 frames",
+                 direct_reads, direct_bytes >> 10, direct_waits, direct_us / 1000.0);
+        direct_reads = direct_bytes = direct_waits = 0;
+        direct_us = 0;
+    }
     if (stats && hud && presents % 120 == 0) {
         plat_log("[mt] HUD: %u replays, %u KiB in 120 frames", hud_replays, hud_bytes >> 10);
         hud_replays = hud_bytes = 0;
@@ -739,6 +813,8 @@ void d3d_render_init(uint32_t window)
         if (g) {
             ring = bl_g2h((g + 63) & ~63u);
 #ifdef BL_GAMEOS
+            const char *direct = getenv("BL_RENDER_STREAMS");
+            direct_streams = direct ? atoi(direct) : plat_gameos_fast;
             const char *buffers_on = getenv("BL_BUFFER_BATCH");
             batch_buffers = plat_gameos_active && (buffers_on ? atoi(buffers_on) : plat_gameos_fast);
             const char *batch_levels = getenv("BL_MIP_BATCH");
@@ -850,7 +926,11 @@ void d3d_buffer_changed(struct obj *b)
 void d3d_render_free(struct obj *o)
 {
     if (o->type >= OBJ_DINPUT) return;
-    if (nbuf && (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER)) d3d_buffer_before_lock(o);
+    if (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER) {
+        d3d_buffer_before_lock(o, 0, o->size);
+        struct loan *l = loan_slot(o);
+        if (l->owner == o) *l = (struct loan){0};
+    }
     if (pending_level && (pending_level == o || pending_level->owner == o)) pending_level = NULL;
     tape.good = 0;  // it may name this object
     if (o->gpu) call(free_now, o);
