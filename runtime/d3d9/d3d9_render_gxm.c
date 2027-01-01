@@ -211,6 +211,10 @@ static void *at(struct blk *b) { return b->at; }
 static uint32_t SEG = 2u << 20, segments = 3, segment;
 static uint64_t overflow_us, fence_us;
 static unsigned fence_waits;
+static int fence_only = 1;      // BL_FENCE_WAIT=0: a present waits for everything the chip was given
+static int replay_yield = 1;    // BL_REPLAY_YIELD=0: repeated pictures also go in front of waiting game commands
+static unsigned replay_queue;   // BL_REPLAY_QUEUE: repeated pictures under way at once
+static struct { unsigned n, mid; } late;  // repeated pictures put off for the game's commands; begun inside its frame
 static struct bl_vertex_snapshot last_vertex;
 static unsigned saved_uniforms, saved_draws;
 static int reuse_constants, specialize, direct_uniforms;
@@ -1239,6 +1243,10 @@ void gxm_render_init(uint32_t window)
     if (warp.hz > 1000) warp.hz = 1000;
     warp.flat = getenv("BL_WARP_DEPTH") && !atoi(getenv("BL_WARP_DEPTH"));
     if (warp.hz) ndisp = DISPS;
+    if (getenv("BL_FENCE_WAIT")) fence_only = atoi(getenv("BL_FENCE_WAIT"));
+    if (getenv("BL_REPLAY_YIELD")) replay_yield = atoi(getenv("BL_REPLAY_YIELD"));
+    replay_queue = getenv("BL_REPLAY_QUEUE") ? (unsigned)atoi(getenv("BL_REPLAY_QUEUE")) : 0;
+    if (!replay_queue || replay_queue > DISPS - 2) replay_queue = DISPS - 2;
     ip.displayQueueMaxPendingCount = (unsigned)ndisp - 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
     {
         int mb = getenv("BL_GXM_PB") ? atoi(getenv("BL_GXM_PB")) : 8;  // what the chip keeps of a scene's triangles, MiB
@@ -2552,18 +2560,24 @@ static void warp_show(uint64_t now)
 }
 
 // The render thread has nothing to do, or is between two draws: microseconds until the next picture, 0 without BL_WARP.
-unsigned gxm_render_idle(void)
+// queued: the game's commands are waiting. They go first, unless the picture is two refreshes late already.
+unsigned gxm_render_idle(int queued)
 {
     if (!warp.hz || !ready || !warp.usable) return 0;
     uint64_t now = plat_us();
+    if (queued && replay_yield && now >= warp.due && now < warp.due + 2000000 / warp.hz) {
+        late.n++;
+        return 1;
+    }
     // A full display queue would stop this thread, and with it the game's own draws: look again a little later.
-    if (now >= warp.due && warp.sent - atomic_load_explicit(&warp_done, memory_order_acquire) >= (unsigned)ndisp - 2) {
+    if (now >= warp.due && warp.sent - atomic_load_explicit(&warp_done, memory_order_acquire) >= replay_queue) {
         warp.held++;
         return 200;
     }
     if (now >= warp.due) {
         struct obj *c = scene_color, *d = scene_depth;
         int was = in_scene;
+        late.mid += was;
         end_scene();
         warp_show(now);
         if (was) begin(c, d);
@@ -2873,9 +2887,12 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     static unsigned primed;
     if (primed < segments) ++primed;
     if (primed == segments && (int32_t)(*fence - (frame - segments + replay.on)) < 0) {
-        uint64_t start = bench ? plat_us() : 0;
-        sceGxmFinish(ctx);
-        if (bench) fence_us += plat_us() - start, fence_waits++;
+        uint64_t start = plat_us();
+        // The chip works in order: when the frame before is finished, so is everything that read this part of the ring.
+        // sceGxmFinish would also wait for the frame just sent and the repeated pictures sent since.
+        while (fence_only && (int32_t)(*fence - (frame - segments + replay.on)) < 0 && plat_us() - start < 2000000) sceKernelDelayThread(100);
+        if ((int32_t)(*fence - (frame - segments + replay.on)) < 0) sceGxmFinish(ctx);
+        fence_us += plat_us() - start, fence_waits++;
     }
     if (mesh_jobs >= 120) {
         if (frame_stats) plat_log("[mesh] %u draws, %u KiB on helpers, %.2f ms total join, threshold %u KiB",
@@ -2938,10 +2955,10 @@ void gxm_render_present(struct d3d_state *s)
             saved_uniforms = saved_draws = 0;
             if (direct_uniforms) plat_log("[uniform] avoided %u staging bytes", staging_saved);
             staging_saved = 0;
-            plat_log("[sync] overflow %llu us, segment %u waits %llu us",
-                     (unsigned long long)overflow_us, fence_waits, (unsigned long long)fence_us);
-            overflow_us = fence_us = fence_waits = 0;
         }
+        plat_log("[sync] overflow %llu us, segment %u waits %llu us; pictures put off %u times, %u inside a frame",
+                 (unsigned long long)overflow_us, fence_waits, (unsigned long long)fence_us, late.n, late.mid);
+        overflow_us = fence_us = fence_waits = late.n = late.mid = 0;
         flushes = peak_ring = reused_bindings = 0;
         uniform_bytes = 0;
         plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);

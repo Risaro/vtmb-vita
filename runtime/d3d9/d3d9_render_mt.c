@@ -30,6 +30,7 @@ static void mark_end(uint32_t *was) { bl_prof_mark(*was); }
 #define MARK(id) __attribute__((cleanup(mark_end), unused)) uint32_t was_ = bl_prof_mark(id)
 
 void bl_crash_thread_init(void);
+void bl_overlap_present(void *cpu, uint32_t presents);
 
 const struct d3d_draw_data *d3d_draw_data;
 int d3d_render_threaded, d3d_no_upload;
@@ -292,7 +293,7 @@ static void *render_main(void *arg)
         }
         uint32_t limit = atomic_load(&head);
         // Pictures between the game's frames: also in the middle of a long run of draws.
-        unsigned wait = be_idle();
+        unsigned wait = be_idle(t != limit);
         if (t == limit && wait) {
             usleep(wait < 250 ? wait : 250);
             continue;
@@ -987,6 +988,7 @@ void d3d_render_present(struct d3d_state *s)
     uint64_t from = stats ? plat_us() : 0;
     WAIT_WHILE(Q_FRAME, presents - atomic_load(&presented) > 1);  // at most one frame behind
     if (stats) waited(W_FRAME, from);
+    bl_overlap_present(bl_thread_cpu, presents);
     pin_frame(window_);
     if (stats) phases();
     if (benchmark && presents % 60 == 0) {

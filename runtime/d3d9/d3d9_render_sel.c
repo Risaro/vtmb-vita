@@ -34,7 +34,7 @@ void gxm_render_init(uint32_t window);
 void gxm_render_resize(uint32_t width, uint32_t height);
 void gxm_render_windowed(int windowed);
 void gxm_render_present(struct d3d_state *s);
-unsigned gxm_render_idle(void);
+unsigned gxm_render_idle(int queued);
 void gxm_render_world_done(struct d3d_state *s);
 void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z,
                       uint32_t stencil);
@@ -97,10 +97,10 @@ void be_present(struct d3d_state *s)
 }
 
 // Shows pictures between the game's frames (BL_WARP); microseconds until the next one is due, 0: never.
-unsigned be_idle(void)
+unsigned be_idle(int queued)
 {
 #ifdef BL_VITA
-    if (gxm_on()) return gxm_render_idle();
+    if (gxm_on()) return gxm_render_idle(queued);
 #endif
     return 0;
 }

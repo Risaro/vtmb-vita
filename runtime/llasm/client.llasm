@@ -24,3 +24,11 @@ proc bl_occlude_draw public
         call bl_occlude_draw_c $
         Call_Asm_Return 2
 endp
+
+;; ServerGameDLL's slot 5, GameFrame, thiscall with one argument (runtime/bl_overlap.c).
+funcv bl_overlap_frame_c $
+
+proc bl_overlap_frame public
+        call bl_overlap_frame_c $
+        Call_Asm_Return 1
+endp

@@ -21,7 +21,7 @@ void be_init(uint32_t window);
 void be_resize(uint32_t width, uint32_t height);
 void be_windowed(int windowed);
 void be_present(struct d3d_state *s);
-unsigned be_idle(void);
+unsigned be_idle(int queued);
 void be_world_done(struct d3d_state *s);
 void be_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, float z, uint32_t stencil);
 void be_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, uint32_t min_index, uint32_t nverts,

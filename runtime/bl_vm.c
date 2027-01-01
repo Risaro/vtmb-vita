@@ -59,6 +59,13 @@ static int grow_arena = -1, cdram_arena = -1;
 static int small_arena = -1, large_arena = -1;
 #define LARGE_MIN (8u << 20)
 
+int bl_vm_arena(int i, uint8_t **base, uint8_t **end)
+{
+    if (i >= narenas) return 0;
+    *base = arenas[i].base, *end = arenas[i].end;
+    return 1;
+}
+
 void bl_vm_init(void)
 {
     uint32_t want = (uint32_t)BL_HEAP_MB << 20, total = 0;
