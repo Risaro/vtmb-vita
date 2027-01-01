@@ -30,6 +30,7 @@
 #include "d3d9_scale.h"
 #include "d3d9_vconstants.h"
 #include "d3d9_warp.h"
+#include "d3d9_pose.h"
 #include "d3d9_uniform_copy.h"
 #include "d3d9_display.h"
 #include "d3d9_objects.h"
@@ -70,7 +71,7 @@ struct blk { uint8_t *at; uint32_t size; int used, ram; struct blk *prev, *next;
 static uint8_t *pool;
 static uint32_t pool_size[3], pool_used[3];  // CDRAM, and what main memory is left for static buffers
 static struct blk *blocks[3];
-static struct { struct blk *b; uint32_t frame; } *trash;
+static struct { struct blk *b; uint32_t frame; int early; } *trash;  // early: only a repeated picture (struct scene_list) needs it
 static uint32_t ntrash, trash_cap;
 
 static void *map_block(const char *name, uint32_t size, SceKernelMemBlockType type)
@@ -119,8 +120,11 @@ static void gpu_free(struct blk *b)
 {
     if (!b) return;
     if (ntrash == trash_cap) trash = realloc(trash, (trash_cap = trash_cap * 2 + 256) * sizeof *trash);
-    trash[ntrash].b = b, trash[ntrash++].frame = frame;
+    trash[ntrash].b = b, trash[ntrash].early = 0, trash[ntrash++].frame = frame;
 }
+
+static int scene_repeats(uint32_t seen);
+static int scene_forget(void);
 
 // The render queue has already drained on object destruction. A static
 // buffer or sampled texture last seen by a completed frame can be reused
@@ -128,8 +132,10 @@ static void gpu_free(struct blk *b)
 static void gpu_release(struct blk *b, uint32_t seen)
 {
     if (!b) return;
-    if (!seen || (int32_t)(*fence - seen) >= 0) blk_free(b);
-    else gpu_free(b);
+    if (!seen || (int32_t)(*fence - seen) >= 0) {
+        if (!scene_repeats(seen)) { blk_free(b); return; }
+        gpu_free(b), trash[ntrash - 1].early = 1;
+    } else gpu_free(b);
 }
 
 static struct blk *gpu_try(uint32_t size, int ram)
@@ -179,6 +185,10 @@ static struct blk *gpu_alloc_in(uint32_t size, int ram)
         if (!blocks[2]) gpu_spare_pool();
         b = gpu_try(size, 2);
     }
+    if (!b && scene_forget()) {
+        b = gpu_try(size, ram);
+        if (!b) b = gpu_try(size, !ram);
+    }
     while (!b && page_out_buffer()) {
         b = gpu_try(size, ram);
         if (!b) b = gpu_try(size, !ram);
@@ -225,6 +235,58 @@ static void *scratch(uint32_t size)
     ring_at += size;
     if (frame_stats && ring_at > peak_ring) peak_ring = ring_at;
     return p;
+}
+
+// --- the scene again (BL_WARP) ---
+// Between two game frames the last one is drawn again from a list of its draws, with the camera and the poses of a moment
+// between the frame before and it (d3d9_pose.h). That is one game frame late, and has nothing to guess or to stretch.
+static struct {
+    int on, drawn; uint8_t *mem; unsigned slot, seq, slot_seq[4];
+    struct gtex *color; struct blk *depth;
+    uint32_t w, h; uint16_t gamma[3][256]; int tone;
+    unsigned matched, unmatched; uint64_t cpu; unsigned pictures, busy, missing;
+} replay;
+#define REPLAY_SLOT (384u << 10)
+#define MAX_VIEWS 8
+struct view { float c[4][4], eye[3], axis[3], angle, move[3], sx, sy, near; double inv[4][4]; int pair, cut; };
+struct scene_list {
+    struct rec *r; uint32_t n, cap;
+    float (*c)[4]; uint32_t nc, cap_c;  // vertex constants of the draws that can move
+    struct view view[MAX_VIEWS]; int views, bad, flat, ready;  // flat: the interface follows
+    uint32_t frame;
+};
+static struct scene_list scenes[3];
+static int cur_list;  // being recorded; before it the one being shown, and before that the one its poses start from
+#define SHOWN (&scenes[(cur_list + 2) % 3])
+#define BEFORE (&scenes[(cur_list + 1) % 3])
+
+static int scene_repeats(uint32_t seen)
+{
+    const struct scene_list *l = SHOWN;
+    return replay.on && l->ready && (int32_t)(seen - l->frame) >= 0;
+}
+
+static void replay_wait(void)
+{
+    if (!replay.seq) return;
+    SceGxmNotification last = { fence + 1, replay.seq };
+    sceGxmNotificationWait(&last);
+}
+
+// Memory is short: gives up the list and what only it holds.
+static int scene_forget(void)
+{
+    struct scene_list *l = SHOWN;
+    if (!replay.on || !l->ready) return 0;
+    l->ready = 0;
+    replay_wait();
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < ntrash; i++) {
+        if (trash[i].early) blk_free(trash[i].b);
+        else trash[n++] = trash[i];
+    }
+    ntrash = n;
+    return 1;
 }
 
 // --- shaders --------------------------------------------------------------------------------------
@@ -951,6 +1013,7 @@ static void flush_all(void)
     if (bench) overflow_us += plat_us() - start;
     last_vertex.variant = NULL;
     ring_at = 0;
+    scenes[cur_list].bad = 1;  // its constants and vertices are overwritten
     flushes++;
     static unsigned long n;
     if (n++ < 5) plat_log("[gxm] a frame filled its %u MB of scratch memory", SEG >> 20);
@@ -1090,6 +1153,10 @@ static void plain_state(void)
     sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0);
 }
 
+enum { REC_DRAW, REC_CLEAR, REC_BLIT };
+static int recording;  // a clear or a copy of the game's own, to the screen
+static void record_quad(int kind, const int32_t rect[4], uint32_t flags, uint32_t color, float z, uint32_t stencil, const float q[4], const float uv[4]);
+
 static void clear_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t flags, uint32_t color, float z, uint32_t stencil)
 {
     if (x0 < 0) x0 = 0;
@@ -1097,6 +1164,7 @@ static void clear_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t 
     if (x1 > (int32_t)scene_w) x1 = (int32_t)scene_w;
     if (y1 > (int32_t)scene_h) y1 = (int32_t)scene_h;
     if (x1 <= x0 || y1 <= y0) return;
+    if (recording) record_quad(REC_CLEAR, (const int32_t[4]){ x0, y0, x1, y1 }, flags, color, z, stencil, NULL, NULL);
     plain_state();
     viewport(0, 0, scene_w, scene_h, 0, 1);
     clip(0, 0, (int32_t)scene_w, (int32_t)scene_h);
@@ -1203,7 +1271,14 @@ void gxm_render_init(uint32_t window)
     reuse_constants = getenv("BL_VS_REUSE") && atoi(getenv("BL_VS_REUSE"));
     const char *layout = getenv("BL_RING_MB");
     if (layout && !strcmp(layout, "3")) SEG = 3u << 20, segments = 2;
-    ring = map_block("gxm_ring", segments * SEG, ram);
+    replay.on = warp.hz && (!getenv("BL_REPLAY") || atoi(getenv("BL_REPLAY")));
+    // The frames use a fifth of their scratch memory: the same 6 MiB also hold what repeated pictures change.
+    if (replay.on) SEG = 3u << 19, segments = 3;
+    ring = map_block("gxm_ring", 6u << 20, ram);
+    replay.mem = ring + segments * SEG;
+    static struct gtex replay_color;
+    replay.color = &replay_color;
+    fence[1] = 0;
     internal = bl_resolution(getenv("BL_INTERNAL_RES"));
     plat_log("[gxm] scratch %u x %u KiB", segments, SEG >> 10);
 
@@ -1234,7 +1309,7 @@ void gxm_render_init(uint32_t window)
         memset(disp[i].base, 0, SCREEN_W * SCREEN_H * 4);
         GXM(sceGxmSyncObjectCreate(&disp[i].sync));
     }
-    for (int i = 0; i < 3 && warp.hz; i++) {
+    for (int i = replay.on ? 2 : 0; i < 3 && warp.hz; i++) {
         struct gtex *t = i < 2 ? &warp.world[i] : &warp.full;
         t->mem = gpu_alloc(SCREEN_W * SCREEN_H * 4);
         if (!t->mem) bl_fatal("no memory for BL_WARP");
@@ -1242,7 +1317,7 @@ void gxm_render_init(uint32_t window)
         memset(at(t->mem), 0, SCREEN_W * SCREEN_H * 4);
         GXM(sceGxmTextureInitLinearStrided(&t->t, at(t->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCREEN_W, SCREEN_H, SCREEN_W * 4));
     }
-    for (int i = 0; i < 2 && warp.hz; i++) {
+    for (int i = 0; i < 2 && warp.hz && !replay.on; i++) {
         struct gtex *t = &warp.depth[i];
         t->mem = gpu_alloc(ALIGN(WARP_DW, 64) * WARP_DH * 4);
         if (!t->mem) bl_fatal("no memory for BL_WARP");
@@ -1390,9 +1465,10 @@ static int attribute_format(uint8_t type, uint8_t *fmt, uint8_t *n)
     return 1;
 }
 
-struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra, omit_alpha_fog; uint16_t pad[2]; const struct shader *v, *p; int nvc, npc; struct program *next; struct cg_registers vertex, pixel; };
+struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra, omit_alpha_fog; uint16_t pad[2]; const struct shader *v, *p; int nvc, npc, indexed; struct program *next; struct cg_registers vertex, pixel; };
 #define KEY offsetof(struct program, v)
 static struct program *programs[1024];
+static struct { const struct program *p; const struct d3d_shader_info *info; uint32_t *vu, *pu; uint32_t ns; int code; } last_setup;
 
 // Programs, constants, textures and state for a draw; base/stride: its vertex streams. 0: nothing to draw.
 static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint32_t stride[16], int wide)
@@ -1476,6 +1552,9 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         const struct shader_src *vt = d3d_shader_text(k.vs, &vv, vcode, NULL, &fv, 0), *pt = d3d_shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
         if (vt->text && pt->text) {
             char *text = d3d_swizzle_colors(strdup(vt->text), k.bgra), *vc = d3d_glsl_to_cg(text, 0), *pc = d3d_glsl_to_cg(pt->text, 1);
+            // vs_1_1 has 96 registers: an index past them is the program's mistake, and 160 more cost every skinned draw 2.5 KiB.
+            char *decl = vt->relative && vt->info.major < 2 ? strstr(vc, "uniform vec4 c[256];") : NULL;
+            if (decl) memcpy(decl, "uniform vec4 c[ 96];", 20), p->indexed = 96;
             if (pack_constants) {
                 if (!vt->relative) d3d_cg_pack(vc, 0, &p->vertex);
                 if (!pt->relative) d3d_cg_pack(pc, 1, &p->pixel);
@@ -1483,7 +1562,8 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
             p->v = shader_from_cg(vc, 0), p->p = shader_from_cg(pc, 1);
             free(text), free(vc), free(pc);
         }
-        p->nvc = vt->relative ? 256 : d3d_highest_const(&vt->info, 256), p->npc = pt->relative ? 224 : d3d_highest_const(&pt->info, 224);
+        if (vt->relative && !p->indexed) p->indexed = 256;
+        p->nvc = vt->relative ? p->indexed : d3d_highest_const(&vt->info, 256), p->npc = pt->relative ? 224 : d3d_highest_const(&pt->info, 224);
         if (p->vertex.count) p->nvc = p->vertex.extent;
         if (p->pixel.count) p->npc = p->pixel.extent;
         if (p->nvc < 4) p->nvc = 4;
@@ -1649,6 +1729,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         }
     }
     apply_state(s);
+    last_setup.p = p, last_setup.info = vsi, last_setup.vu = vu, last_setup.pu = pu, last_setup.ns = ns, last_setup.code = vcode != NULL;
     return 1;
 }
 
@@ -1719,6 +1800,288 @@ static int warp_main_view(float m[9], float eye[3])
     return 1;
 }
 
+static const uint8_t rec_rs[] = { 7, 14, 22, 23, 52, 53, 54, 55, 56, 57, 58, 59, 174, 175, 195 };
+struct rec {
+    uint8_t kind, ntex, ns, depth; int8_t view; uint8_t wide, moves, used;
+    const struct program *p; const struct d3d_shader_info *info;
+    const void *vp, *fp, *ix; uint32_t *vu, *pu;
+    SceGxmPrimitiveType mode; uint32_t verts;
+    uint32_t rs[sizeof rec_rs], viewport[6], scissor[4];
+    uint32_t c, nc;              // its constants, from row 0
+    int32_t match;               // the same draw of the frame before, or -1
+    float model[12];             // what c4..c7 hold besides the camera
+    uint8_t unit[16]; SceGxmTexture tex[16]; const void *stream[17];
+    struct { int32_t r[4]; uint32_t flags, color, stencil; float z, q[4], uv[4]; } quad;
+};
+
+static struct rec *new_rec(void)
+{
+    struct scene_list *l = &scenes[cur_list];
+    if (l->bad) return NULL;
+    if (l->n == l->cap) {
+        uint32_t cap = l->cap ? l->cap * 2 : 128;
+        struct rec *r = cap <= 2048 ? realloc(l->r, cap * sizeof *r) : NULL;
+        if (!r) { l->bad = 1; return NULL; }
+        l->r = r, l->cap = cap;
+    }
+    struct rec *r = &l->r[l->n++];
+    memset(r, 0, offsetof(struct rec, unit));
+    r->view = -1, r->match = -1;
+    return r;
+}
+
+static int in_ring(const void *p) { return (const uint8_t *)p >= ring && (const uint8_t *)p < ring + segments * SEG; }
+
+// The camera of a draw: c8..c11 hold the view-projection of Source's vertex shaders. -1: orthographic, or other constants.
+static int view_of(struct scene_list *l, const uint32_t f[][4])
+{
+    for (int i = l->views - 1; i >= 0; i--)
+        if (!memcmp(l->view[i].c, f[8], 64)) return i;
+    struct view v;
+    memset(&v, 0, sizeof v);
+    memcpy(v.c, f[8], 64);
+    float w = pose_dot(v.c[3], v.c[3]);
+    if (!(w > 0.98f && w < 1.02f) || l->views == MAX_VIEWS || !pose_invert(v.c, v.inv)) return -1;
+    float m[9];
+    for (int i = 0; i < 3; i++) memcpy(m + 3 * i, v.c[i == 2 ? 3 : i], 12);
+    const float t[3] = { v.c[0][3], v.c[1][3], v.c[3][3] };
+    if (!warp_eye(m, t, v.eye)) return -1;
+    v.sx = pose_dot(v.c[0], v.c[0]), v.sy = pose_dot(v.c[1], v.c[1]);
+    v.near = pose_dot(v.c[2], v.c[3]) / w * v.c[3][3] - v.c[2][3], v.pair = -1;
+    l->view[l->views] = v;
+    return l->views++;
+}
+
+static void record_draw(const struct d3d_state *s, SceGxmPrimitiveType mode, int wide, const void *ix, uint32_t verts)
+{
+    struct scene_list *l = &scenes[cur_list];
+    struct rec *r = new_rec();
+    if (!r) return;
+    r->kind = REC_DRAW, r->p = last_setup.p, r->info = last_setup.info, r->vu = last_setup.vu, r->pu = last_setup.pu;
+    r->vp = state_cache.vertex, r->fp = state_cache.fragment, r->mode = mode, r->wide = (uint8_t)wide, r->ix = ix, r->verts = verts;
+    r->depth = s->depth_stencil != NULL;
+    for (unsigned i = 0; i < sizeof rec_rs; i++) r->rs[i] = s->rs[rec_rs[i]];
+    memcpy(r->viewport, s->viewport, sizeof r->viewport), memcpy(r->scissor, s->scissor, sizeof r->scissor);
+    for (int i = 0; i < 16; i++)
+        if (r->p->p->samp[i] >= 0) r->unit[r->ntex] = (uint8_t)r->p->p->samp[i], r->tex[r->ntex++] = bound_texture[r->p->p->samp[i]];
+    r->ns = (uint8_t)last_setup.ns;
+    memcpy(r->stream, bound_stream, r->ns * sizeof *r->stream);
+    const struct shader *vs = r->p->v;
+    if (l->flat || !last_setup.code || !vs->c.native || vs->ci.p || vs->cb.p || r->p->nvc < 12) return;
+    if ((r->view = (int8_t)view_of(l, s->vs_f)) < 0) return;
+    r->nc = (uint32_t)r->p->nvc;
+    if (l->nc + r->nc > l->cap_c) {
+        uint32_t cap = l->cap_c ? l->cap_c * 2 : 8192;
+        void *c = cap <= 131072 ? realloc(l->c, cap * 16) : NULL;
+        if (!c) { l->bad = 1; return; }
+        l->c = c, l->cap_c = cap;
+    }
+    r->c = l->nc, l->nc += r->nc;
+    float (*c)[4] = l->c + r->c;
+    memcpy(c, s->vs_f, 16 * (size_t)r->nc);
+    if (r->p->indexed && r->nc >= 51) r->moves = 2;
+    if (!pose_near(c + 4, c + 8)) {
+        float m[4][4];
+        pose_mul(l->view[r->view].inv, c + 4, m);
+        memcpy(r->model, m, sizeof r->model), r->moves |= 1;
+    }
+}
+
+static void record_quad(int kind, const int32_t rect[4], uint32_t flags, uint32_t color, float z, uint32_t stencil, const float q[4], const float uv[4])
+{
+    struct rec *r = new_rec();
+    if (!r) return;
+    r->kind = (uint8_t)kind;
+    if (rect) memcpy(r->quad.r, rect, 16);
+    r->quad.flags = flags, r->quad.color = color, r->quad.z = z, r->quad.stencil = stencil;
+    if (q) memcpy(r->quad.q, q, 16), memcpy(r->quad.uv, uv, 16), r->tex[0] = bound_texture[0];
+}
+
+static const float *place_of(const struct scene_list *l, const struct rec *r) { return r->moves & 2 ? l->c[r->c + 48] : r->model; }
+
+// The list of the finished frame gets its counterparts in the one before.
+static void scene_finish(uint32_t of)
+{
+    struct scene_list *l = &scenes[cur_list], *b = SHOWN;
+    l->ready = !l->bad && l->views > 0, l->frame = of;
+    replay.drawn = 0;
+    for (int i = 0; i < l->views; i++) {
+        struct view *v = &l->view[i];
+        float best = 1e30f;
+        for (int j = 0; j < b->views && b->ready; j++) {
+            const struct view *o = &b->view[j];
+            float d = 0;
+            if (fabsf(o->sx - v->sx) > v->sx * 0.02f || fabsf(o->sy - v->sy) > v->sy * 0.02f || fabsf(o->near - v->near) > fabsf(v->near) * 0.5f) continue;
+            for (int k = 0; k < 3; k++) d += (v->eye[k] - o->eye[k]) * (v->eye[k] - o->eye[k]);
+            if (d < best) best = d, v->pair = j;
+        }
+        v->cut = 1;
+        if (v->pair < 0 || best > 80 * 80) continue;
+        const struct view *o = &b->view[v->pair];
+        float m[2][9], far = 0;
+        for (int k = 0; k < 9; k++) {
+            m[0][k] = o->c[k / 3 == 2 ? 3 : k / 3][k % 3], m[1][k] = v->c[k / 3 == 2 ? 3 : k / 3][k % 3];
+            far += fabsf(m[0][k] - m[1][k]);
+        }
+        if (!warp_turn(m[0], m[1], v->axis, &v->angle)) {
+            v->angle = 0;
+            if (far > 1e-3f) continue;
+        }
+        for (int k = 0; k < 3; k++) v->move[k] = v->eye[k] - o->eye[k];
+        v->cut = 0;
+    }
+    if (l->ready && b->ready)
+        for (uint32_t i = 0; i < l->n; i++) {
+            struct rec *r = &l->r[i];
+            if (r->kind != REC_DRAW || !r->moves) continue;
+            const float *at0 = place_of(l, r);
+            float best = 64 * 64;
+            for (uint32_t j = 0; j < b->n; j++) {
+                const struct rec *o = &b->r[j];
+                if (o->kind != REC_DRAW || o->used || o->moves != r->moves || o->p != r->p || o->verts != r->verts || o->view != l->view[r->view].pair) continue;
+                if (o->ix != r->ix && !(in_ring(o->ix) && in_ring(r->ix))) continue;
+                if (o->stream[0] != r->stream[0] && !(in_ring(o->stream[0]) && in_ring(r->stream[0]))) continue;
+                if (r->ntex && memcmp(&o->tex[0], &r->tex[0], sizeof r->tex[0])) continue;
+                const float *at1 = place_of(b, o);
+                float x = at0[3] - at1[3], y = at0[7] - at1[7], z = at0[11] - at1[11], d = x * x + y * y + z * z;
+                if (d < best) best = d, r->match = (int32_t)j;
+            }
+            if (r->match >= 0) b->r[r->match].used = 1, replay.matched++;
+            else replay.unmatched++;
+        }
+    cur_list = (cur_list + 1) % 3;
+    struct scene_list *n = &scenes[cur_list];
+    n->n = n->nc = 0, n->views = n->bad = n->flat = n->ready = 0;
+}
+
+// Scratch memory of the picture being drawn.
+static uint8_t *slot_at;
+static uint32_t slot_used;
+static void *slot_take(uint32_t size)
+{
+    size = ALIGN(size ? size : 16, 16);
+    if (slot_used + size > REPLAY_SLOT) return NULL;
+    slot_used += size;
+    return slot_at + slot_used - size;
+}
+
+// A draw's vertex constants at moment t (0: the frame before, 1: this one).
+static uint32_t *moved_constants(const struct scene_list *l, const struct scene_list *b, const struct rec *r, float vp[4][4], const float eye[3], float t)
+{
+    static float c[256][4];
+    const struct shader *vs = r->p->v;
+    const struct rec *o = r->match >= 0 && b->ready ? &b->r[r->match] : NULL;
+    uint32_t *to = slot_take(vs->ubuf);
+    if (!to) return NULL;
+    memcpy(c, l->c + r->c, 16 * (size_t)r->nc);
+    memcpy(c[2], eye, 12);
+    float was[4][4];
+    memcpy(was, c + 4, sizeof was);
+    if (r->moves & 1) {
+        float m[12];
+        if (o) pose_bone(o->model, r->model, t, m); else memcpy(m, r->model, sizeof m);
+        pose_model(vp, m, c + 4);
+    } else memcpy(c + 4, vp, 64);
+    memcpy(c + 8, vp, 64);
+    if (r->nc >= 15)  // model to view: the same rows without the lens
+        for (int i = 0; i < 3; i++) {
+            const float *w = was[i == 2 ? 3 : i], *n = c[4 + (i == 2 ? 3 : i)];
+            float k = pose_dot(c[12 + i], w) / pose_dot(w, w);
+            if (fabsf(c[12 + i][0] - k * w[0]) + fabsf(c[12 + i][1] - k * w[1]) + fabsf(c[12 + i][2] - k * w[2]) > 0.01f) break;
+            for (int j = 0; j < 4; j++) c[12 + i][j] = k * n[j];
+        }
+    if (r->moves & 2 && o) {
+        const float *p0 = b->c[o->c + 48], *p1 = l->c[r->c + 48];
+        for (uint32_t i = 48; i + 3 <= r->nc && i + 3 <= o->nc; i += 3, p0 += 12, p1 += 12)
+            if (memcmp(p0, p1, 48)) pose_bone(p0, p1, t, c[i]);
+    }
+    const struct cg_registers *map = &r->p->vertex;
+    uint32_t *dst = to + vs->c.offset, n = map->count ? map->count : r->nc;
+    if (n > vs->c.floats / 4) n = vs->c.floats / 4;
+    if (map->count && map->count != map->extent)
+        for (uint32_t i = 0; i < n; i++) memcpy(dst + 4 * i, c[map->source[i]], 16);
+    else {
+        memcpy(dst, c, 16 * (size_t)n);
+        for (int i = 0; i < r->info->ndefs; i++)
+            if (r->info->defs[i].reg < n) memcpy(dst + 4 * r->info->defs[i].reg, r->info->defs[i].value, 16);
+    }
+    uniform(to, &vs->vp, (const float[4]){ r->viewport[2] ? 1.0f / r->viewport[2] : 0, r->viewport[3] ? 1.0f / r->viewport[3] : 0, -1, 0 }, 4);
+    return to;
+}
+
+// Draws the scene as it was at moment t between the last two frames, into replay.color. 0: it cannot be done now.
+static int replay_scene(float t)
+{
+    struct scene_list *l = SHOWN, *b = BEFORE;
+    unsigned k = replay.slot;
+    if (!l->ready || (replay.slot_seq[k] && (int)(fence[1] - replay.slot_seq[k]) < 0)) { replay.busy++; return 0; }
+    slot_at = replay.mem + k * REPLAY_SLOT, slot_used = 0;
+    float vp[MAX_VIEWS][4][4], eye[MAX_VIEWS][3];
+    for (int i = 0; i < l->views; i++) {
+        struct view *v = &l->view[i];
+        float s = v->cut ? 0 : t - 1, move[3];
+        for (int j = 0; j < 3; j++) move[j] = v->move[j] * s, eye[i][j] = v->eye[j] + move[j];
+        if (s < 0) pose_camera(v->c, v->eye, v->axis, v->angle * s, move, vp[i]);
+        else memcpy(vp[i], v->c, 64);
+    }
+    SceGxmColorSurface cs;
+    SceGxmDepthStencilSurface ds;
+    struct gtex *to = replay.color;
+    GXM(sceGxmColorSurfaceInit(&cs, SCE_GXM_COLOR_FORMAT_A8R8G8B8, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+                               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, to->w, to->h, to->stride / 4, at(to->mem)));
+    GXM(sceGxmDepthStencilSurfaceInit(&ds, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24, SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, ALIGN(to->w, 32), at(replay.depth), NULL));
+    if (sceGxmBeginScene(ctx, 0, render_target(to->w, to->h), NULL, NULL, NULL, &cs, &ds) < 0) return 0;
+    in_scene = 1, scene_w = replay.w, scene_h = replay.h, physical_w = to->w, physical_h = to->h;
+    scene_sx = (float)physical_w / scene_w, scene_sy = (float)physical_h / scene_h;
+    state_cache.valid = 0, bound_textures = bound_streams = 0;
+    static struct d3d_state st;  // only what apply_state reads
+    const uint32_t *from = NULL;
+    uint32_t *copy = NULL;
+    static int test_color = -1;
+    if (test_color < 0) test_color = getenv("BL_REPLAY_HOLES") != NULL;
+    if (test_color) clear_rect(0, 0, (int)scene_w, (int)scene_h, 1, 0xFFFF00FF, 0, 0);
+    for (uint32_t i = 0; i < l->n; i++) {
+        struct rec *r = &l->r[i];
+        if (r->kind == REC_CLEAR) {
+            clear_rect(r->quad.r[0], r->quad.r[1], r->quad.r[2], r->quad.r[3], r->quad.flags, r->quad.color, r->quad.z, r->quad.stencil);
+            continue;
+        }
+        if (r->kind == REC_BLIT) {
+            plain_state();
+            viewport(0, 0, (float)scene_w, (float)scene_h, 0, 1);
+            clip(0, 0, (int32_t)scene_w, (int32_t)scene_h);
+            submit_texture(0, &r->tex[0]);
+            quad(blit_ps, opaque, 0, r->quad.q, r->quad.uv, 0, NULL);
+            continue;
+        }
+        uint32_t *vu = r->vu;
+        if (r->view >= 0 && t < 1) {
+            // Passes over the same surfaces share their constants.
+            if (from != r->vu || !copy) copy = moved_constants(l, b, r, vp[r->view], eye[r->view], t), from = r->vu;
+            if (!(vu = copy)) { replay.missing++; continue; }
+        }
+        for (int j = 0; j < r->ntex; j++) submit_texture(r->unit[j], &r->tex[j]);
+        if (gxm_programs_changed(&state_cache, r->vp, r->fp))
+            sceGxmSetVertexProgram(ctx, r->vp), sceGxmSetFragmentProgram(ctx, r->fp);
+        if (r->p->v->ubuf) sceGxmSetVertexDefaultUniformBuffer(ctx, vu);
+        if (r->p->p->ubuf) sceGxmSetFragmentDefaultUniformBuffer(ctx, r->pu);
+        for (uint32_t j = 0; j < r->ns; j++)
+            if (!(bound_streams & 1u << j) || bound_stream[j] != r->stream[j])
+                sceGxmSetVertexStream(ctx, j, r->stream[j]), bound_stream[j] = r->stream[j], bound_streams |= 1u << j;
+        for (unsigned j = 0; j < sizeof rec_rs; j++) st.rs[rec_rs[j]] = r->rs[j];
+        memcpy(st.viewport, r->viewport, sizeof r->viewport), memcpy(st.scissor, r->scissor, sizeof r->scissor);
+        st.depth_stencil = r->depth ? (void *)&st : NULL;
+        apply_state(&st);
+        sceGxmDraw(ctx, r->mode, r->wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, r->ix, r->verts);
+    }
+    SceGxmNotification done = { fence + 1, ++replay.seq };
+    GXM(sceGxmEndScene(ctx, NULL, &done));
+    in_scene = 0, scene_color = scene_depth = NULL;
+    state_cache.valid = 0, bound_textures = bound_streams = 0;
+    replay.slot_seq[k] = replay.seq, replay.slot = (k + 1) % 4;
+    return 1;
+}
+
 // idx: guest or ring memory (copied), or NULL with ib_gpu; no indices at all: 0, 1, 2...
 static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8_t *const base[16], const uint32_t stride[16],
                  const uint8_t *idx, const uint8_t *ib_gpu, int wide, const struct mesh_copy *mesh)
@@ -1730,7 +2093,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     // vertex copy with shader patching, uniforms and texture bindings.
     int parallel = mesh && mesh->bytes && d3d_mesh_begin(mesh);
     if (!parallel && mesh && mesh->bytes) memcpy(mesh->dst, mesh->src, mesh->bytes);
-    if (warp.hz && s->vs && scene_depth && scene_color == s->back_buffer) warp_view(s);
+    if (warp.hz && !replay.on && s->vs && scene_depth && scene_color == s->back_buffer) warp_view(s);
     int ok = setup(s, base, stride, wide);
     if (parallel) {
         uint64_t t = plat_us();
@@ -1767,6 +2130,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     }
     GXM(sceGxmDraw(ctx, mode, wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, ix, verts));
     ndraws++;
+    if (replay.on && scene_color == s->back_buffer) record_draw(s, mode, wide, ix, verts);
     if (bench && type >= 4 && type <= 6) triangles += count;
 }
 
@@ -1870,6 +2234,7 @@ void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint3
     if (!in_scene) return;
     if (!s->depth_stencil) flags &= 1;
     if (!(flags & 7)) return;
+    recording = replay.on && scene_color == s->back_buffer;
     int32_t vx = (int32_t)s->viewport[0], vy = (int32_t)s->viewport[1], vr = vx + (int32_t)s->viewport[2], vb = vy + (int32_t)s->viewport[3];
     if (!count || !rects) clear_rect(vx, vy, vr, vb, flags, color, z, stencil);
     else
@@ -1877,7 +2242,10 @@ void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint3
             const int32_t *r = bl_g2h(rects + 16 * i);
             clear_rect(r[0] > vx ? r[0] : vx, r[1] > vy ? r[1] : vy, r[2] < vr ? r[2] : vr, r[3] < vb ? r[3] : vb, flags, color, z, stencil);
         }
+    recording = 0;
 }
+
+static int is_screen(const struct obj *o) { return o->type == OBJ_SURFACE && o->owner && o->owner->type == OBJ_DEVICE && (o->usage & 1) && !(o->format >= 70 && o->format <= 83); }
 
 void gxm_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
 {
@@ -1886,7 +2254,9 @@ void gxm_render_color_fill(struct obj *surf, uint32_t rect, uint32_t color)
     if (!in_scene) return;
     int32_t r[4] = { 0, 0, (int32_t)surf->width, (int32_t)surf->height };
     if (rect) memcpy(r, bl_g2h(rect), 16);
+    recording = replay.on && is_screen(surf);
     clear_rect(r[0], r[1], r[2], r[3], 1, color, 0, 0);
+    recording = 0;
 }
 
 static const uint32_t smooth[14] = { 0, 3, 3, 0, 0, 2, 2, 0 }, nearest[14] = { 0, 3, 3, 0, 0, 1, 1, 0 };
@@ -1912,6 +2282,7 @@ void gxm_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uin
     viewport(0, 0, w, h, 0, 1);
     clip(0, 0, (int32_t)scene_w, (int32_t)scene_h);
     bind_texture(0, t, filter != 1 ? smooth : nearest);
+    if (replay.on && is_screen(dst)) record_quad(REC_BLIT, NULL, 0, 0, 0, 0, q, uv);
     quad(blit_ps, opaque, 0, q, uv, 0, NULL);
 }
 
@@ -2027,9 +2398,26 @@ static void warp_draw(float t);
 // Shows the kept picture as the camera sees it now.
 static void warp_show(uint64_t now)
 {
-    if (ring_at + 1024 > SEG) return;
+    if (ring_at + 8192 > SEG) return;
     float t = warp.span ? (float)(now - warp.at) / (float)warp.span : 0;
-    warp_draw(t > 1.25f ? 1.25f : t);
+    if (replay.on) {
+        t = warp.span ? (float)(now - warp.at + 1000000 / warp.hz) / (float)warp.span : 1;
+        if (t > 1 || !SHOWN->ready) t = 1;
+        if (replay.drawn) {  // this frame's last picture is on the screen already
+            warp.due = now + 1000000 / warp.hz;
+            return;
+        }
+        int keys = atomic_load_explicit(&vita_keyboard, memory_order_relaxed) & KB_ACTIVE;
+        if (!keys && SHOWN->ready && replay.color->mem && replay_scene(t)) {
+            paint(replay.color, replay.w, replay.h, (const uint16_t (*)[256])replay.gamma, replay.tone, 0, disp[back].base, disp[back].sync, NULL);
+            replay.pictures++;
+        } else if (!keys && SHOWN->ready && warp.span && t < 1) {
+            warp.due = now + 1000;
+            return;
+        } else warp_draw(0), t = 1;
+        replay.drawn = t >= 1;
+        replay.cpu += plat_us() - now;
+    } else warp_draw(t > 1.25f ? 1.25f : t);
     shot();
     uint64_t queued = plat_us();
     flip();
@@ -2047,6 +2435,12 @@ static void warp_show(uint64_t now)
         float s = (float)(end - warp.since) / 1e6f;
         plat_log("[warp] eye %.1f %.1f %.1f move %.2f %.2f %.2f near %.3f angle %.4f world %d depth %d held %u walked %.1f", warp.eye[0][0], warp.eye[0][1],
                  warp.eye[0][2], warp.move[0], warp.move[1], warp.move[2], warp.near, warp.angle, warp.has_world, warp.has_depth, warp.held, warp.walked / s);
+        if (replay.on) {
+            const struct scene_list *l = SHOWN;
+            plat_log("[replay] %.1f scenes a second, %.2f ms each; %u draws, %u views, %u moving matched, %u not; %u waits, %u without room, %u KiB scratch", replay.pictures / s,
+                     replay.pictures ? replay.cpu / 1000.0 / replay.pictures : 0, l->n, (unsigned)l->views, replay.matched, replay.unmatched, replay.busy, replay.missing, slot_used >> 10);
+            replay.pictures = replay.matched = replay.unmatched = replay.busy = replay.missing = 0, replay.cpu = 0;
+        }
         warp.walked = 0;
         warp.held = 0;
         plat_log("[warp] %.1f pictures a second, %.1f on screen, %.1f of them new; %.1f turned, longest gap %.1f ms, %.2f ms each, %.2f in the queue", warp.shown / s,
@@ -2115,7 +2509,8 @@ static int depth_copy(struct d3d_state *s, struct obj *bb)
 void gxm_render_world_done(struct d3d_state *s)
 {
     struct obj *bb = s->back_buffer;
-    if (!warp.hz || !ready || !bb || warp.has_world == 2) return;
+    if (replay.on) scenes[cur_list].flat = 1;
+    if (!warp.hz || replay.on || !ready || !bb || warp.has_world == 2) return;
     struct obj *c = scene_color, *d = scene_depth;
     int was = in_scene;
     end_scene();
@@ -2219,6 +2614,26 @@ static int warp_test(void)
     return 1;
 }
 
+// Memory for the repeated scene, like the game's own picture.
+static void replay_target(const struct gtex *like, uint32_t w, uint32_t h)
+{
+    struct gtex *c = replay.color;
+    replay_wait();
+    if (c->mem) gpu_free(c->mem), gpu_free(replay.depth);
+    c->rt = c->levels = c->uploaded = c->valid = 1, c->sampler_key = 0;
+    c->w = like->w, c->h = like->h, c->stride = like->stride, replay.w = w, replay.h = h;
+    c->mem = gpu_alloc(c->stride * ALIGN(c->h, 32)), replay.depth = c->mem ? gpu_alloc(ALIGN(c->w, 32) * ALIGN(c->h, 32) * 4) : NULL;
+    if (!replay.depth) {
+        if (c->mem) gpu_free(c->mem);
+        c->mem = NULL;
+        plat_log("[replay] no memory");
+        return;
+    }
+    memset(at(c->mem), 0, c->mem->size);
+    GXM(sceGxmTextureInitLinearStrided(&c->t, at(c->mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ARGB, c->w, c->h, c->stride));
+    plat_log("[replay] the scene is drawn again at %ux%u", c->w, c->h);
+}
+
 static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gamma[3][256])
 {
     end_scene();
@@ -2234,10 +2649,29 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
         shot();
         flip();
     } else {
-        int test = warp_test();
+        int test = replay.on ? 0 : warp_test();
+        static int from = -1;
+        if (from < 0) from = getenv("BL_WARP_TEST") ? atoi(getenv("BL_WARP_TEST")) : 0;
+        if (replay.on && from && (int)frame >= from && (int)frame < from + 8 * 15 && !((frame - from) % 15)) test = 2, warp_dump("old", at(warp.full.mem));
+        if (replay.on) {
+            if (w != replay.w || h != replay.h || !gamma) scenes[cur_list].bad = 1;
+            if (gamma) memcpy(replay.gamma, gamma, sizeof replay.gamma);
+            if (t && t != &white && t->mem && gamma && (!replay.color->mem || replay.color->w != t->w || replay.color->h != t->h)) replay_target(t, w, h);
+            replay.tone = tone;
+            scene_finish(frame);
+        }
         warp.cur ^= 1;
         paint(t, w, h, gamma, tone, keys, at(warp.full.mem), NULL, &done);
         if (test) warp_dump("real", at(warp.full.mem));
+        if (test == 2 && SHOWN->ready) {
+            // At 0 and 1 the scene drawn again must be the two frames themselves.
+            for (int i = 0; i < 3; i++) {
+                replay_wait();
+                if (!replay_scene(i * 0.5f)) continue;
+                paint(replay.color, w, h, gamma, tone, 0, disp[back].base, disp[back].sync, NULL);
+                warp_dump(i == 0 ? "replay0" : i == 1 ? "replayh" : "replay1", disp[back].base);
+            }
+        }
         uint64_t now = plat_us();
         warp.span = warp.at ? now - warp.at : 0, warp.at = now;
         memcpy(warp.m[1], warp.m[0], sizeof warp.m[0]), warp.seen[1] = warp.seen[0];
@@ -2260,7 +2694,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     // The first slots have no previous user. Frame numbering starts at 3.
     static unsigned primed;
     if (primed < segments) ++primed;
-    if (primed == segments && (int32_t)(*fence - (frame - segments)) < 0) {
+    if (primed == segments && (int32_t)(*fence - (frame - segments + replay.on)) < 0) {
         uint64_t start = bench ? plat_us() : 0;
         sceGxmFinish(ctx);
         if (bench) fence_us += plat_us() - start, fence_waits++;
@@ -2395,7 +2829,7 @@ void gxm_buffer_changed(struct obj *b)
     } else {
         if (!ensure_buffer(g)) bl_fatal("cannot update static geometry");
         buffer_discard(&geometry, &g->slot);
-        if ((int32_t)(*fence - g->seen) < 0) {
+        if ((int32_t)(*fence - g->seen) < 0 || (g->seen && scene_repeats(g->seen))) {
             struct blk *m = gpu_alloc_in(b->size, 1);
             if (m) memcpy(at(m), at(g->mem), b->size), gpu_free(g->mem), g->mem = m;
         }
