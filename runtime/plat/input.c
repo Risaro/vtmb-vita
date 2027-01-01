@@ -116,13 +116,14 @@ void pin_wheel(int dz)
 
 static void run_scripts(void)
 {
-    // BL_TURN=<frame>:<dx>: from that frame on the mouse moves dx every frame (a camera that turns, for measurements).
-    static long turn_from = -1, turn_by;
+    // BL_TURN=<frame>:<dx>[:<last frame>]: from that frame on the mouse moves dx every frame (a camera that turns, for measurements).
+    static long turn_from = -1, turn_by, turn_to;
     if (turn_from < 0) {
         const char *t = getenv("BL_TURN"), *c = t ? strchr(t, ':') : NULL;
         turn_from = t ? atol(t) : 0, turn_by = c ? atol(c + 1) : 0;
+        c = c ? strchr(c + 1, ':') : NULL, turn_to = c ? atol(c + 1) : 0;
     }
-    if (turn_by && (long)frame >= turn_from) pin_motion((int)turn_by, 0);
+    if (turn_by && (long)frame >= turn_from && (!turn_to || (long)frame < turn_to)) pin_motion((int)turn_by, 0);
     const char *keys = getenv("BL_KEYS");
     for (const char *p = keys; p && *p;) {
         char *end;

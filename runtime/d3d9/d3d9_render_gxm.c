@@ -237,6 +237,8 @@ static void *scratch(uint32_t size)
     return p;
 }
 
+static void chip_start(void);
+
 // --- the scene again (BL_WARP) ---
 // Between two game frames the last one is drawn again from a list of its draws, with the camera and the poses of a moment
 // between the frame before and it (d3d9_pose.h). That is one game frame late, and has nothing to guess or to stretch.
@@ -1238,7 +1240,11 @@ void gxm_render_init(uint32_t window)
     warp.flat = getenv("BL_WARP_DEPTH") && !atoi(getenv("BL_WARP_DEPTH"));
     if (warp.hz) ndisp = DISPS;
     ip.displayQueueMaxPendingCount = (unsigned)ndisp - 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
-    ip.parameterBufferSize = 8u << 20;
+    {
+        int mb = getenv("BL_GXM_PB") ? atoi(getenv("BL_GXM_PB")) : 8;  // what the chip keeps of a scene's triangles, MiB
+        ip.parameterBufferSize = (unsigned)(mb < 2 ? 2 : mb > 32 ? 32 : mb) << 20;
+        plat_log("[gxm] parameter buffer %u MiB", (unsigned)(ip.parameterBufferSize >> 20));
+    }
     GXM(sceGxmInitialize(&ip));
     fence = sceGxmGetNotificationRegion();
     *fence = 0;
@@ -1373,6 +1379,7 @@ void gxm_render_init(uint32_t window)
     if (warp.hz && (!warp_ps->prog || !warp_vs->prog || !depth_ps->prog)) bl_fatal("no BL_WARP shader");
     if (warp.hz) plat_log("[warp] %u a second, %d display buffers", warp.hz, ndisp);
     clear_col = slot_of(sceGxmProgramFindParameterByName(clear_ps->prog, "col"));
+    if (replay.on) chip_start();
     ready = 1;
     unsigned helpers = d3d_pack_init();
     if (helpers) plat_log("[gxm] upload workers %u", helpers);
@@ -1805,7 +1812,7 @@ static int warp_main_view(float m[9], float eye[3])
 
 static const uint8_t rec_rs[] = { 7, 14, 22, 23, 52, 53, 54, 55, 56, 57, 58, 59, 174, 175, 195 };
 struct rec {
-    uint8_t kind, ntex, ns, depth; int8_t view; uint8_t wide, moves, used;
+    uint8_t kind, ntex, ns, depth; int8_t view; uint8_t wide, moves, used, blend, cut;
     const struct program *p; const struct d3d_shader_info *info;
     const void *vp, *fp, *ix; uint32_t *vu, *pu;
     SceGxmPrimitiveType mode; uint32_t verts;
@@ -1863,7 +1870,7 @@ static void record_draw(const struct d3d_state *s, SceGxmPrimitiveType mode, int
     if (!r) return;
     r->kind = REC_DRAW, r->p = last_setup.p, r->info = last_setup.info, r->vu = last_setup.vu, r->pu = last_setup.pu;
     r->vp = state_cache.vertex, r->fp = state_cache.fragment, r->mode = mode, r->wide = (uint8_t)wide, r->ix = ix, r->verts = verts;
-    r->depth = s->depth_stencil != NULL;
+    r->depth = s->depth_stencil != NULL, r->blend = s->rs[27] != 0, r->cut = s->rs[15] != 0;
     for (unsigned i = 0; i < sizeof rec_rs; i++) r->rs[i] = s->rs[rec_rs[i]];
     memcpy(r->viewport, s->viewport, sizeof r->viewport), memcpy(r->scissor, s->scissor, sizeof r->scissor);
     for (int i = 0; i < 16; i++)
@@ -2040,6 +2047,54 @@ static uint32_t *moved_constants(const struct scene_list *l, const struct scene_
     return to;
 }
 
+// BL_GPU_TEST=1: how long the graphics chip takes for a repeated picture, its vertices and its pixels, and what of the scene that is
+// for: every two seconds another part is left out. Only pictures sent to an idle chip are timed.
+enum { PART_ALL, PART_NO_PIXELS, PART_NO_BLEND, PART_NO_CUTOUT, PART_NO_BONES, PART_NO_MODELS, PART_NO_WORLD, PART_OPAQUE_ONLY, PART_NO_TEXTURES, PARTS };
+static const char *const part_name[PARTS] = { "all", "no pixels", "no blending", "no cutouts", "no skinned models", "no models", "models only", "neither blending nor cutouts", "white textures" };
+static struct { int on, part; SceUID sem; volatile int busy; uint64_t sent, vertex, pixel; unsigned n, seq, tris, draws; uint64_t since; } chip;
+
+static int chip_thread(SceSize n, void *arg)
+{
+    (void)n, (void)arg;
+    for (;;) {
+        sceKernelWaitSema(chip.sem, 1, NULL);
+        SceGxmNotification v = { fence + 2, chip.seq }, p = { fence + 1, chip.seq };
+        sceGxmNotificationWait(&v);
+        uint64_t a = plat_us();
+        sceGxmNotificationWait(&p);
+        uint64_t b = plat_us();
+        chip.vertex += a - chip.sent, chip.pixel += b - a, chip.n++;
+        atomic_thread_fence(memory_order_release);
+        chip.busy = 0;
+    }
+    return 0;
+}
+
+static void chip_start(void)
+{
+    chip.on = getenv("BL_GPU_TEST") ? atoi(getenv("BL_GPU_TEST")) : 0;
+    if (!chip.on) return;
+    fence[2] = 0;
+    chip.sem = sceKernelCreateSema("chip", 0, 0, 1, NULL);
+    SceUID t = sceKernelCreateThread("chip", chip_thread, 0x10000100 - 20, 0x4000, 0, 0, NULL);
+    if (chip.sem < 0 || t < 0 || sceKernelStartThread(t, 0, NULL) < 0) chip.on = 0;
+    plat_log("[chip] timing %s", chip.on ? "on" : "failed");
+}
+
+static int chip_skips(const struct rec *r)
+{
+    int model = (r->moves & 3) != 0;
+    switch (chip.part) {
+    case PART_NO_BLEND: return r->blend;
+    case PART_NO_CUTOUT: return r->cut;
+    case PART_OPAQUE_ONLY: return r->blend || r->cut;
+    case PART_NO_BONES: return (r->moves & 2) != 0;
+    case PART_NO_MODELS: return model;
+    case PART_NO_WORLD: return !model;
+    }
+    return 0;
+}
+
 // Draws the scene as it was at moment t between the last two frames, into replay.color. 0: it cannot be done now.
 static uint32_t replay_limit = ~0u;
 static int replay_scene(float t)
@@ -2070,6 +2125,7 @@ static int replay_scene(float t)
     static struct d3d_state st;  // only what apply_state reads
     const uint32_t *from = NULL;
     uint32_t *copy = NULL;
+    unsigned tris = 0, drawn = 0;
     static int test_color = -1;
     if (test_color < 0) test_color = getenv("BL_REPLAY_HOLES") != NULL;
     if (test_color) clear_rect(0, 0, (int)scene_w, (int)scene_h, 1, 0xFFFF00FF, 0, 0);
@@ -2087,13 +2143,14 @@ static int replay_scene(float t)
             quad(blit_ps, opaque, 0, r->quad.q, r->quad.uv, 0, NULL);
             continue;
         }
+        if (chip.on && chip_skips(r)) continue;
         uint32_t *vu = r->vu;
         if (r->view >= 0 && t < 1) {
             // Passes over the same surfaces share their constants.
             if (from != r->vu || !copy) copy = moved_constants(l, b, r, vp[r->view], eye[r->view], t), from = r->vu;
             if (!(vu = copy)) { replay.missing++; continue; }
         }
-        for (int j = 0; j < r->ntex; j++) submit_texture(r->unit[j], &r->tex[j]);
+        for (int j = 0; j < r->ntex; j++) submit_texture(r->unit[j], chip.part == PART_NO_TEXTURES ? &white.t : &r->tex[j]);
         if (gxm_programs_changed(&state_cache, r->vp, r->fp))
             sceGxmSetVertexProgram(ctx, r->vp), sceGxmSetFragmentProgram(ctx, r->fp);
         if (r->p->v->ubuf) sceGxmSetVertexDefaultUniformBuffer(ctx, vu);
@@ -2105,10 +2162,22 @@ static int replay_scene(float t)
         memcpy(st.viewport, r->viewport, sizeof r->viewport), memcpy(st.scissor, r->scissor, sizeof r->scissor);
         st.depth_stencil = r->depth ? (void *)&st : NULL;
         apply_state(&st);
+        if (chip.part == PART_NO_PIXELS) clip(0, 0, 32, 32);
+        if (chip.on) tris += r->mode == SCE_GXM_PRIMITIVE_TRIANGLES ? r->verts / 3 : r->verts > 2 ? r->verts - 2 : 0, drawn++;
         sceGxmDraw(ctx, r->mode, r->wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, r->ix, r->verts);
     }
-    SceGxmNotification done = { fence + 1, ++replay.seq };
-    GXM(sceGxmEndScene(ctx, NULL, &done));
+    int idle = chip.on && !chip.busy && fence[1] == replay.seq && (int32_t)(*fence - (frame - 1)) >= 0;
+    SceGxmNotification done = { fence + 1, ++replay.seq }, vertices = { fence + 2, replay.seq };
+    GXM(sceGxmEndScene(ctx, chip.on ? &vertices : NULL, &done));
+    if (idle) {
+        chip.busy = 1, chip.seq = replay.seq, chip.sent = plat_us(), chip.tris = tris, chip.draws = drawn;
+        sceKernelSignalSema(chip.sem, 1);
+    }
+    if (chip.on && !chip.busy && plat_us() - chip.since > 2000000) {
+        if (chip.n) plat_log("[chip] %-28s vertices %.2f ms, pixels %.2f ms; %u draws, %u triangles, %u timed", part_name[chip.part], chip.vertex / 1000.0 / chip.n,
+                             chip.pixel / 1000.0 / chip.n, chip.draws, chip.tris, chip.n);
+        chip.n = 0, chip.vertex = chip.pixel = 0, chip.since = plat_us(), chip.part = (chip.part + 1) % PARTS;
+    }
     in_scene = 0, scene_color = scene_depth = NULL;
     state_cache.valid = 0, bound_textures = bound_streams = 0;
     replay.slot_seq[k] = replay.seq, replay.slot = (k + 1) % REPLAY_SLOTS;
