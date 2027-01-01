@@ -42,15 +42,18 @@ static unsigned asset_probe(const char *root, const char *path, struct stat *st,
         seen = gen;
     }
     size_t top = (size_t)(strchr(sub + 1, '/') - path);
-    if (top < parent && top < sizeof roots[0].key) {
+    int flat = top == parent && !strncasecmp(sub, "/particles/", 11);
+    int known_parent = 0;
+    if ((top < parent || flat) && top < sizeof roots[0].key) {
         unsigned i;
         for (i = 0; i < 12; i++) {
             if (roots[i].len == top && !memcmp(roots[i].key, path, top)) {
                 if (roots[i].missing) return BL_ERROR_PATH_NOT_FOUND;
+                known_parent = flat;
                 break;
             }
         }
-        if (i == 12) {
+        if (i == 12 && !flat) {
             char dir[sizeof roots[0].key];
             memcpy(dir, path, top);
             dir[top] = 0;
@@ -74,15 +77,23 @@ static unsigned asset_probe(const char *root, const char *path, struct stat *st,
         return 0;
     }
     if (errno != ENOENT) return 0;
-    char dir[sizeof recent[0].key];
-    memcpy(dir, path, parent);
-    dir[parent] = 0;
     unsigned error = BL_ERROR_FILE_NOT_FOUND;
-    if (stat(dir, st)) {
-        if (errno != ENOENT) return 0;
-        error = BL_ERROR_PATH_NOT_FOUND;
-        n = parent;
-    } else if (!S_ISDIR(st->st_mode)) return 0;
+    if (!known_parent) {
+        char dir[sizeof recent[0].key];
+        memcpy(dir, path, parent);
+        dir[parent] = 0;
+        if (stat(dir, st)) {
+            if (errno != ENOENT) return 0;
+            error = BL_ERROR_PATH_NOT_FOUND;
+            n = parent;
+        } else if (!S_ISDIR(st->st_mode)) return 0;
+        else if (flat && top < sizeof roots[0].key) {
+            struct directory *r = &roots[next_root++ % 12];
+            memcpy(r->key, dir, top);
+            r->len = top;
+            r->missing = 0;
+        }
+    }
     struct miss *m = &recent[cursor++ % 8];
     memcpy(m->key, path, n);
     m->len = n;

@@ -3,6 +3,7 @@
 #include "bl_studio_detail.h"
 #include "plat/dialog_input.h"
 #include <errno.h>
+#include <stdio.h>
 #include <pthread.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -16,7 +17,7 @@ static int card_stat(const char *path, struct stat *st)
         st->st_mode = !strcmp(path, "game/mod/materials") ? S_IFDIR : S_IFREG;
         return 0;
     }
-    if (!strcmp(path, "game/mod/sound")) {
+    if (!strcmp(path, "game/mod/sound") || !strcmp(path, "game/patch/particles")) {
         st->st_mode = S_IFDIR;
         return 0;
     }
@@ -118,5 +119,15 @@ int main(void)
     exists = 0;
     assert(!PROBE("game/mod/materials/ui/art") && exists && calls == 18);
     assert(bl_take_texture_hint() == BL_DETAIL_FACE);
+    int before = calls;
+    for (unsigned i = 0; i < 400; i++) {
+        char file[64];
+        snprintf(file, sizeof file, "game/patch/particles/p%u.txt", i);
+        assert(PROBE(file) == BL_ERROR_FILE_NOT_FOUND);
+    }
+    assert(calls - before == 401);
+    assets_changed();
+    assert(PROBE("game/patch/particles/p399.txt") == BL_ERROR_FILE_NOT_FOUND);
+    assert(calls - before == 403);
     return 0;
 }
