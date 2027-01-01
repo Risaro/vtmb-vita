@@ -13,6 +13,7 @@ bench=tools/vita_benchmark
 lock=/tmp/vtmb-vita-benchmark.lock
 id=scene46recheck
 flock -w 120 "$lock" sh "$bench/test_scene.sh"
+SANITIZE=1 flock -w 120 "$lock" sh "$bench/test_scene.sh"
 flock -w 120 "$lock" sh "$bench/build_scene.sh" "$id"
 flock -w 120 "$lock" build/a02/env/bin/python "$bench/scene_replay.py" "build/bench/$id/vtmb.elf" >"build/bench/$id/replay.json"
 python3 "$bench/hardware_kit.py" --scene "$id"

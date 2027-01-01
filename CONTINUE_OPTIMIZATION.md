@@ -2,6 +2,23 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
+## Scene checkpoint after CPU46
+
+Continue on `experiment/scene46`. Keep `hardware/architecture46`, `baseline/cpu46` and the separate compiler worktree intact. Read [the scene evidence](perf/SCENE.md) and [the integration requirements](perf/SCENE_INTEGRATION.md). The independently verified ARM ELF and both VPKs are under `build/bench/scene46b`. Never distribute or select scene46a. Visibility reuse failed its differential check. Use the existing scene46b ELF unless its hashes change.
+
+All timing runs require `/tmp/vtmb-vita-benchmark.lock` and a host free of compiler work. The runner below monitors both. Choose a new label on every launch. Keep the scene sandbox separate from the earlier architecture experiments. If the launcher stops on a conflict, do not rank the interrupted interval.
+
+```sh
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+(cd build/bench/scene46b && sha256sum -c artifacts.sha256)
+sha256sum build/bench/VTMB-scene46b-*.zip
+python3 tools/vita_benchmark/scene_idle.py scene46b BEACH verify scene46b_verify_next
+python3 tools/vita_benchmark/scene_report.py build/bench/runs/scene46b_verify_next/log.txt BEACH --environment vita3k > build/bench/scene46b_verify_next.json
+```
+
+Check the guard result, model index matches, checked poses, one active view, map generation and zero mismatches. Reuse requires verified hits. Run `device46 BEACH control`, `scene46b BEACH observe` and `scene46b BEACH reuse` with different labels through scene_idle.py. Compare using `python3 tools/vita_benchmark/scene_compare.py BEACH CONTROL_LABEL REUSE_LABEL`. Repeat on CITY. Separate fresh CPU46 control captures from older reference data. Do not rank diagnostic packages as production. For the physical protocol see [the device instructions](perf/SCENE_DEVICE.md). No combined build is permitted before separate successful trials.
+
 ## Execution architecture and device builds
 
 The current branch is `hardware/architecture46`. Review [execution evidence](perf/ARCHITECTURE.md), [the device instructions](perf/DEVICE.md), [the scheduler and server audit](tools/native/server-architecture.md) and [the backend audit](tools/native/backend-audit.md). All earlier branches remain available. Treat their rejected results as emulator decisions. The hardware result remains open. Do not rank the instrumented VPKs as releases.

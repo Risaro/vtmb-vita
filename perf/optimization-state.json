@@ -63,6 +63,7 @@
     "388237d caches the last geometry slot. Append only if the tail end equals total live bytes. Fragmented stores retain first fit. Runtime counter reports skipped list nodes, including loading."
   ],
   "failed_experiments": [
+    "53b576a scene46a. Visibility result reuse changed byte 32 in ARM differential replay. Excluded and disabled in d1fd596.",
     "CPU36 reduced resolution missed tail regression gates on both maps. Keep overrides opt-in.",
     "Early EFLAGS sinking regressed 17690 to 17841 trace instructions. Late sinking saved 4 bytes with unchanged count. Both are offline.",
     "ARM -O3 grew sample text. Default PGO link lacks gcov helpers. No compiler flag change.",
@@ -91,6 +92,7 @@
     "Iterator46 hardware experiment retained. One diagnostic Vita3K BEACH pair differed by 1.18 ms overall and 0.098 ms in the server stage. 1% low was slightly worse. No production merge."
   ],
   "pending_experiments": [
+    "Compare full-scene control, observe, verify and reuse in alternating order after checking scene46b ARM replay and shared lock. Require a clear screen-time difference and device confirmation.",
     "Collect three physical CPU46 and iterator pairs per scene. Keep hardware eligibility separate from Vita3K conclusions. Require independent client snapshot and callback ordering evidence before overlapping simulation.",
     "Measure complete particle parent and static model pass costs on a matched build. Split GameFrame at the native body boundaries only. Avoid ranking 16-byte guest tail thunks as native self time. Keep callbacks serial unless dependencies and effect ordering are proven independent.",
     "Profile server and client work on CPU46 with repeatable NPC activity. Compare projected working sets and memory headroom during CITY and BEACH transitions on a physical GameOS Vita.",
@@ -528,9 +530,23 @@
       "isolated": true,
       "diagnostic": true,
       "hardware_tested": false
+    },
+    "scene46b": {
+      "path": "build/bench/scene46b",
+      "commit": "d1fd5963117009b7561b9828f6b6f4a2ab98bd50",
+      "sha256": {
+        "vtmb.elf": "18300c75552e389aae75b2237ed23ca6b262c45888a3dbd0bcfe27677a97cc62",
+        "vtmb.velf": "f6adca2b95a5e87ee433fe9702226045408d8305eff4f4b467cb6a6f5f24aa22",
+        "eboot.bin": "9c7a26479d95c6dc993561988a588f8548f5a11d8414765e0b0426f98faebc2b",
+        "vtmb.vpk": "d642a2a84fddc1c6943404949a5d4e088adece7b06304e2e767c5ee83fe8cbf6",
+        "vtmb_ru.vpk": "b02ea6be1cafa581cf22531555150b4b1e4fbc764cec0e53fdb40d8747f46db7"
+      },
+      "isolated": true,
+      "diagnostic": true,
+      "hardware_tested": false
     }
   },
-  "last_successful_build": "iterator46",
+  "last_successful_build": "scene46b",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -603,7 +619,7 @@
     }
   },
   "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64 traps46_CITY traps46_BEACH pack45_packed_full pack45_packed_half paging47_BEACH paging47_CITY scale47 recheck47_BEACH reverse47_CITY reverse46_CITY --host build/bench/clocks43.tsv build/bench/clocks45.tsv build/bench/clocks46.tsv build/bench/clocks47.tsv build/bench/pack45_packed_full.tsv build/bench/pack45_packed_half.tsv build/bench/scale47.tsv build/bench/recheck47.tsv build/bench/reverse47.tsv",
-  "next_executable_action": "python3 tools/vita_benchmark/architecture.py build/device/CPU46-BEACH-1/log.txt BEACH --environment hardware --out build/device/CPU46-BEACH-1/report",
+  "next_executable_action": "python3 tools/vita_benchmark/scene_idle.py scene46b BEACH verify scene46b_verify_next",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -1475,7 +1491,7 @@
     "config": "perf/cpu46-gameos.txt",
     "reason": "Matched 64-slot captures for CITY and BEACH passed the timing and broad visual comparisons on the first attempt versus CPU45. CPU47 failed the first CITY 1% low check. Device acceptance remains pending."
   },
-  "next_device_action": "Use the separate benchmark bubbles described in perf/DEVICE.md. Capture physical pairs with unchanged save, camera, mod, clock, and external power. Retain the original CPU46 release package.",
+  "next_device_action": "Follow perf/SCENE_DEVICE.md with CPU46 and scene46b. Confirm pose matches and zero mismatches before reuse.",
   "phase1": {
     "baseline": "baseline/cpu46@830ae91",
     "coordinator": "profile/coordinator",
@@ -1640,5 +1656,127 @@
     "iterator_comparison": "perf/iterator-beach.json",
     "baseline_ref": "baseline/cpu46",
     "baseline_commit": "830ae91cf245be72ccca4b1715b9c68e0dd73f46"
+  },
+  "scene_experiment": {
+    "branch": "experiment/scene46",
+    "reference": "baseline/cpu46",
+    "control": "device46",
+    "source": "d1fd596",
+    "kit": "125228f",
+    "guard": "1db1207",
+    "manifest": {
+      "vtmb.elf": "18300c75552e389aae75b2237ed23ca6b262c45888a3dbd0bcfe27677a97cc62",
+      "vtmb.velf": "f6adca2b95a5e87ee433fe9702226045408d8305eff4f4b467cb6a6f5f24aa22",
+      "eboot.bin": "9c7a26479d95c6dc993561988a588f8548f5a11d8414765e0b0426f98faebc2b",
+      "vtmb.vpk": "d642a2a84fddc1c6943404949a5d4e088adece7b06304e2e767c5ee83fe8cbf6",
+      "vtmb_ru.vpk": "b02ea6be1cafa581cf22531555150b4b1e4fbc764cec0e53fdb40d8747f46db7"
+    },
+    "hardware": null,
+    "production_accepted": null,
+    "lock": "/tmp/vtmb-vita-benchmark.lock",
+    "scene_index": {
+      "CITY": {
+        "props": 1043,
+        "models": 120,
+        "bytes": 82216
+      },
+      "BEACH": {
+        "props": 256,
+        "models": 58,
+        "bytes": 23000
+      }
+    },
+    "arm_replay": {
+      "20078440": {
+        "cases": 64,
+        "changed_cpu_bytes": []
+      },
+      "2C004E10": {
+        "cases": 64,
+        "changed_cpu_bytes": []
+      },
+      "reused": [
+        0,
+        64
+      ],
+      "checks": [
+        0,
+        128
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "elf_sha256": "18300c75552e389aae75b2237ed23ca6b262c45888a3dbd0bcfe27677a97cc62",
+      "passed": true
+    },
+    "host_tests": {
+      "python": 80,
+      "c": 2
+    },
+    "integration": "perf/SCENE_INTEGRATION.md",
+    "device": "perf/SCENE_DEVICE.md",
+    "kits": {
+      "RU": {
+        "path": "build/bench/VTMB-scene46b-RU.zip",
+        "sha256": "1eb35106b2b2861ba207f0e11a07fadbce5befd21cd2d825768d87895990e0fb"
+      },
+      "EN": {
+        "path": "build/bench/VTMB-scene46b-EN.zip",
+        "sha256": "a1a0061447b5bdc5df54d5449f12a1475dd2caeef1b7ec1d7d55514e1f01e671"
+      }
+    },
+    "attempts": {
+      "scene46_control_b": {
+        "guard_passed": false,
+        "conflicts": [
+          "build.sh",
+          "clang++",
+          "clang-23",
+          "ld.lld"
+        ],
+        "issues": [
+          "incomplete frame window",
+          "Vita3K exited before stop"
+        ],
+        "complete": false,
+        "scene": "BEACH"
+      },
+      "scene46_control_b2": {
+        "guard_passed": false,
+        "conflicts": [
+          "build.sh",
+          "clang++",
+          "clang-23"
+        ],
+        "issues": [
+          "incomplete frame window",
+          "requested map absent",
+          "model cache configuration unconfirmed",
+          "direct constant upload diagnostics absent",
+          "scratch layout unconfirmed",
+          "missing architecture samples"
+        ],
+        "complete": false,
+        "scene": "BEACH"
+      },
+      "scene46_verify_b": {
+        "guard_passed": false,
+        "conflicts": [
+          "build_runtime.sh",
+          "clang"
+        ],
+        "issues": [
+          "incomplete frame window",
+          "requested map absent",
+          "model cache configuration unconfirmed",
+          "direct constant upload diagnostics absent",
+          "scratch layout unconfirmed",
+          "missing architecture samples"
+        ],
+        "complete": false,
+        "scene": "BEACH"
+      }
+    }
   }
 }
