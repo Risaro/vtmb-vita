@@ -10,9 +10,10 @@
 
 extern uint32_t bl_cache_map_epoch(void);
 enum phase { NONE, VIEW, STAGE, STATIC_PROP, MODEL, STUDIO, PASSES, MESH, MATERIAL,
-             PARTICLES, EFFECTS, VISIBILITY, TRANSFORM, DRAW, SERVER, GAMEFRAME, SERVER_CHILD, PHASES };
+             PARTICLES, EFFECTS, VISIBILITY, TRANSFORM, DRAW, SERVER, GAMEFRAME, SERVER_CHILD, WORLD_LIST, WORLD_DRAW, BRUSH, VIS_SETUP, LIGHTS, TRANSLUCENT, BONES, SHADOW, PHASES };
 static const char *names[] = {"outside","view","stage","static","model","studio","passes","mesh",
-    "material","particles","effects","visibility","transform","draw","server","gameframe","server_child"};
+    "material","particles","effects","visibility","transform","draw","server","gameframe","server_child",
+    "world_list","world_draw","brush","vis_setup","lights","translucent","bones","shadow"};
 static struct { uint64_t us, self; unsigned calls; } totals[PHASES];
 static unsigned parent, instances, sample_count, static_draws, studio_draws, invalid;
 static uint64_t edge, static_us[PHASES], server_us[PHASES];
@@ -88,6 +89,16 @@ void bl_scene_draw_end(struct bl_draw_scope *s)
     scene_original_##id(vcpu); leave(&s); }
 
 TIMED(2010E660,VIEW)
+TIMED(2010EE50,WORLD_LIST)
+TIMED(2010EEA0,WORLD_DRAW)
+TIMED(2010E8C0,BRUSH)
+TIMED(2010F080,VIS_SETUP)
+TIMED(2010EF60,LIGHTS)
+TIMED(200A8230,LIGHTS)
+TIMED(200A7DA0,LIGHTS)
+TIMED(2010EFB0,TRANSLUCENT)
+TIMED(200E78F0,BONES)
+TIMED(200A6990,SHADOW)
 TIMED(2001C150,STAGE)
 TIMED(200A6640,MODEL)
 TIMED(200CEB40,PARTICLES)
@@ -206,7 +217,7 @@ static void prepare(_cpu *cpu,unsigned kind,scene_fn fallback)
     }
     uint32_t after=esp+(kind?8:4);
     unsigned hit=e->ready && !memcmp(&key,&e->k,sizeof key);
-    if (hit && mode==REUSE && e->ready>=3 && !disabled) {
+    if (kind && hit && mode==REUSE && e->ready>=3 && !disabled) {
         if (kind) memcpy(bl_g2h(key.dest),e->output,48);
         eax=e->a; ecx=e->c; edx=e->d;
         esp=after;
@@ -237,7 +248,7 @@ static void prepare(_cpu *cpu,unsigned kind,scene_fn fallback)
     if (game!=vcpu) return scene_original_##id(vcpu); \
     struct bl_draw_scope s={0}; \
     if (bl_arch_sample) s=enter(scope); \
-    if (mode && !disabled && (kind ? prop_id>=0 : prop!=0)) \
+    if (mode && !disabled && (kind ? prop_id>=0 : mode==VERIFY && prop!=0)) \
         prepare(vcpu,kind,scene_original_##id); \
     else scene_original_##id(vcpu); \
     if (s.start) leave(&s); }
@@ -260,7 +271,9 @@ void bl_scene_frame(unsigned frame)
     if (parent) invalid++;
     for (unsigned i=1;i<PHASES;i++)
         plat_log("[scene] %u %s n=%u calls=%u us=%llu self=%llu static=%llu server=%llu",
-                 frame,names[i],sample_count,totals[i].calls,totals[i].us,totals[i].self,static_us[i],server_us[i]);
+                 frame,names[i],sample_count,totals[i].calls,
+                 (unsigned long long)totals[i].us,(unsigned long long)totals[i].self,
+                 (unsigned long long)static_us[i],(unsigned long long)server_us[i]);
     plat_log("[scene-cache] %u map=%u instances=%u found=%u static_draws=%u studio_draws=%u box=%u/%u/%u pose=%u/%u/%u mismatch=%u disabled=%d invalid=%u",
         frame,map,instances,found,static_draws,studio_draws,reused[0],checks[0],rejected[0],
         reused[1],checks[1],rejected[1],mismatches,disabled,invalid);
