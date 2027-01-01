@@ -112,6 +112,18 @@ def _subsystems(lines, start, end):
     return result or None
 
 
+def map_loads(text):
+    loads = []
+    for m in re.finditer(r"\[load\] (?:reading (\S+)\.bsp|camera active) at (\d+) ms", text):
+        name, tick = m[1], int(m[2])
+        if name:
+            if not loads or loads[-1]["map"]!=name or loads[-1]["camera_ms"] is not None:
+                loads.append(dict(map=name, read_ms=tick, camera_ms=None, read_to_camera_ms=None))
+        elif loads and loads[-1]["camera_ms"] is None and tick>=loads[-1]["read_ms"]:
+            loads[-1].update(camera_ms=tick,read_to_camera_ms=tick-loads[-1]["read_ms"])
+    return loads
+
+
 def summarize(text, environment, scenario, build, start=360, end=600):
     if environment not in ("hardware", "vita3k") or start < 1 or end <= start:
         raise ValueError("use hardware or vita3k and 1 <= start < end (first interval unavailable)")
@@ -171,7 +183,7 @@ def summarize(text, environment, scenario, build, start=360, end=600):
                   start=start, end=end, frames=len(rows), complete=complete,
                   crash=crash if complete or crash else None, valid=not problems,
                   issues=sorted(problems), subsystems=_subsystems(lines, start, end),
-                  maps=maps, memory=mem, game_phases=phase.summarize(text),
+                  maps=maps, map_loads=map_loads(text), memory=mem, game_phases=phase.summarize(text),
                   over_30fps_budget=sum(row[0] > budget for row in rows) if complete else None,
                   shader_compiles=shader, asset_stalls=sum(b[3] for b in bulk) if bulk else None,
                   asset_stall_ms=sum(b[4] for b in bulk) / 1000 if bulk else None,

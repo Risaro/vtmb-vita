@@ -53,7 +53,7 @@ def main():
             "Settings and workloads can differ. The fastest average alone does not qualify a build for release.", "",
             "| Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Queue KiB/frame | Staging saved KiB/frame | Regressions |",
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
-    visits = []
+    visits, paging = [], []
     for label in dict.fromkeys(args.labels):
         path, r = refresh(args.root / label)
         files.append(path)
@@ -73,6 +73,13 @@ def main():
                                    "worst_ms", "render_ms")]
         sub = r["subsystems"] or {}
         if sub.get("cache_slots") is not None:
+            mem = r["memory"]
+            if mem.get("geometry_evictions") is not None:
+                load = next((v["read_to_camera_ms"] for v in r["map_loads"]
+                             if v["read_to_camera_ms"] is not None), "–")
+                skipped = mem.get("geometry_saved_steps")
+                paging.append(f"| {label} | {load} | {mem['geometry_evictions']} | {mem['geometry_restores']} | "
+                              f"{mem['geometry_backed_peak_kib']} | {skipped if skipped is not None else '–'} |")
             slow = sub.get("longest_draw") or {}
             worst = r["worst_frame"]
             peak = f"{slow['ms']:.3f}" if slow else "–"
@@ -99,6 +106,12 @@ def main():
             mhz = [str(sample[k]) if sample[k] is not None else "–"
                    for k in ("min_mhz","median_mhz","max_mhz")]
             rows.append(" | ".join(["",name,ac,str(sample["samples"]),*mhz,""]).strip())
+    if paging:
+        rows.extend(["", "## Geometry paging", "",
+                     "Elapsed time starts at the first logged map read and ends at camera activation. "
+                     "It includes other work during loading. Search counts include the loading phase.", "",
+                     "| Run | Read to camera (ms) | Evictions | Restores | Backed KiB | List visits avoided |",
+                     "|---|---:|---:|---:|---:|---:|", *paging])
     if visits:
         rows.extend(["", "## Model cache and draw timing", "",
                      "Checks and locks are per frame on the game thread. The longest draw can occur "

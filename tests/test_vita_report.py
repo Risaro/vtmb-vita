@@ -20,6 +20,19 @@ def result(text):
 
 
 class ReportTest(unittest.TestCase):
+    def test_loads(self):
+        rows = report.map_loads("""[load] camera active at 1 ms
+[load] reading a.bsp at 20 ms
+[load] reading a.bsp at 40 ms
+[load] camera active at 200 ms
+[load] camera active at 212 ms
+[load] reading b.bsp at 222 ms
+[load] reading c.bsp at 240 ms
+[load] camera active at 230 ms
+[load] camera active at 265 ms""")
+        self.assertEqual([r["read_to_camera_ms"] for r in rows], [180,None,25])
+        self.assertEqual([r["map"] for r in rows], ["a","b","c"])
+
     def test_longest_draw(self):
         rows = ['[gxm] frame 60:', '[drawmax] frame 12 us 15500 type 4 count 10 vs 5 ps 6',
                 '[gxm] frame 120:', '[drawmax] frame 88 us 1000 type 5 count 6 vs 0 ps 2']
