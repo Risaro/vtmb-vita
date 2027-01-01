@@ -7,6 +7,8 @@
 
 #include "com_gen.h"
 #include "d3d9_objects.h"
+#include "d3d9_stats.h"
+#include "plat.h"
 #include "d3d9_state.h"
 
 struct obj *d3d_new_surface(uint32_t w, uint32_t h, uint32_t format, uint32_t usage, uint32_t pool, uint32_t multisample);
@@ -24,6 +26,20 @@ void d3d_fill_caps(uint32_t caps);
 
 #include "d3d9_render_mt.h"
 struct d3d_state st;
+struct d3d_stats *d3d_calls;
+
+static void report_d3d_calls(void)
+{
+    static unsigned presents;
+    if (++presents % 60) return;
+#define D3D_FORMAT(name) " " #name "=%u"
+#define D3D_ARG(name) , d3d_calls->name
+    plat_log("[d3d] frame=%u window=60" D3D_METHODS(D3D_FORMAT), presents D3D_METHODS(D3D_ARG));
+#undef D3D_ARG
+#undef D3D_FORMAT
+    memset(d3d_calls, 0, sizeof *d3d_calls);
+}
+
 #define TOUCH(f) d3d_touch(&(f), sizeof(f))
 static struct obj *device, *swapchain;
 
@@ -89,6 +105,9 @@ uint32_t bl_IDirect3D9_CreateDevice_c(uint32_t self, uint32_t adapter, uint32_t 
 {
     (void)self;
     if (adapter || device) return D3DERR_INVALIDCALL;
+    static struct d3d_stats counts;
+    const char *stats = getenv("BL_D3D_STATS");
+    if (stats && atoi(stats)) d3d_calls = &counts;
     device = obj_new(OBJ_DEVICE, bl_vtbl_IDirect3DDevice9());
     swapchain = obj_new(OBJ_SWAPCHAIN, bl_vtbl_IDirect3DSwapChain9());
     swapchain->owner = device;
@@ -167,6 +186,7 @@ uint32_t bl_IDirect3DDevice9_Present_c(DEV, uint32_t src, uint32_t dst, uint32_t
 {
     UNUSED, (void)src, (void)dst, (void)window, (void)dirty;
     d3d_render_present(&st);
+    if (d3d_calls) report_d3d_calls();
     return D3D_OK;
 }
 
@@ -204,6 +224,7 @@ uint32_t bl_IDirect3DDevice9_GetGammaRamp_c(DEV, uint32_t chain, uint32_t ramp)
 uint32_t bl_IDirect3DDevice9_CreateTexture_c(DEV, uint32_t w, uint32_t h, uint32_t levels, uint32_t usage, uint32_t fmt,
                                             uint32_t pool, uint32_t out, uint32_t shared)
 {
+    D3D_COUNT(CreateTexture);
     UNUSED, (void)shared;
     return d3d_create_texture(w, h, levels, usage, fmt, pool, out);
 }
@@ -225,6 +246,7 @@ uint32_t bl_IDirect3DDevice9_CreateCubeTexture_c(DEV, uint32_t edge, uint32_t le
 uint32_t bl_IDirect3DDevice9_CreateVertexBuffer_c(DEV, uint32_t len, uint32_t usage, uint32_t fvf, uint32_t pool,
                                                  uint32_t out, uint32_t shared)
 {
+    D3D_COUNT(CreateVertexBuffer);
     UNUSED, (void)shared;
     return d3d_create_vertex_buffer(len, usage, fvf, pool, out);
 }
@@ -232,6 +254,7 @@ uint32_t bl_IDirect3DDevice9_CreateVertexBuffer_c(DEV, uint32_t len, uint32_t us
 uint32_t bl_IDirect3DDevice9_CreateIndexBuffer_c(DEV, uint32_t len, uint32_t usage, uint32_t fmt, uint32_t pool,
                                                 uint32_t out, uint32_t shared)
 {
+    D3D_COUNT(CreateIndexBuffer);
     UNUSED, (void)shared;
     return d3d_create_index_buffer(len, usage, fmt, pool, out);
 }
@@ -239,6 +262,7 @@ uint32_t bl_IDirect3DDevice9_CreateIndexBuffer_c(DEV, uint32_t len, uint32_t usa
 uint32_t bl_IDirect3DDevice9_CreateRenderTarget_c(DEV, uint32_t w, uint32_t h, uint32_t fmt, uint32_t ms, uint32_t q,
                                                  uint32_t lockable, uint32_t out, uint32_t shared)
 {
+    D3D_COUNT(CreateRenderTarget);
     UNUSED, (void)q, (void)lockable, (void)shared;
     G32(out) = d3d_new_surface(w, h, fmt, 1, 0, ms)->guest;
     return D3D_OK;
@@ -271,6 +295,7 @@ static void copy_image(struct obj *src, struct obj *dst)
 
 uint32_t bl_IDirect3DDevice9_UpdateSurface_c(DEV, uint32_t src, uint32_t rect, uint32_t dst, uint32_t point)
 {
+    D3D_COUNT(UpdateSurface);
     UNUSED, (void)rect, (void)point;
     copy_image(obj_of(src), obj_of(dst));
     return D3D_OK;
@@ -278,6 +303,7 @@ uint32_t bl_IDirect3DDevice9_UpdateSurface_c(DEV, uint32_t src, uint32_t rect, u
 
 uint32_t bl_IDirect3DDevice9_UpdateTexture_c(DEV, uint32_t src, uint32_t dst)
 {
+    D3D_COUNT(UpdateTexture);
     UNUSED;
     struct obj *s = obj_of(src), *d = obj_of(dst);
     for (uint32_t i = 0; i < s->nsubs && i < d->nsubs; i++) copy_image(s->subs[i], d->subs[i]);
@@ -286,6 +312,7 @@ uint32_t bl_IDirect3DDevice9_UpdateTexture_c(DEV, uint32_t src, uint32_t dst)
 
 uint32_t bl_IDirect3DDevice9_GetRenderTargetData_c(DEV, uint32_t rt, uint32_t dst)
 {
+    D3D_COUNT(GetRenderTargetData);
     UNUSED;
     d3d_render_read_back(obj_of(rt));
     copy_image(obj_of(rt), obj_of(dst));
@@ -296,6 +323,7 @@ uint32_t bl_IDirect3DDevice9_GetFrontBufferData_c(DEV, uint32_t chain, uint32_t 
 
 uint32_t bl_IDirect3DDevice9_StretchRect_c(DEV, uint32_t src, uint32_t srect, uint32_t dst, uint32_t drect, uint32_t filter)
 {
+    D3D_COUNT(StretchRect);
     UNUSED;
     d3d_render_stretch(obj_of(src), srect, obj_of(dst), drect, filter);
     return D3D_OK;
@@ -310,6 +338,7 @@ uint32_t bl_IDirect3DDevice9_ColorFill_c(DEV, uint32_t surf, uint32_t rect, uint
 
 uint32_t bl_IDirect3DDevice9_SetRenderTarget_c(DEV, uint32_t i, uint32_t surf)
 {
+    D3D_COUNT(SetRenderTarget);
     UNUSED;
     if (i >= 4 || (i == 0 && !surf)) return D3DERR_INVALIDCALL;
     hold(&st.render_target[i], surf);
@@ -331,7 +360,10 @@ uint32_t bl_IDirect3DDevice9_GetRenderTarget_c(DEV, uint32_t i, uint32_t out)
     return st.render_target[i] ? D3D_OK : 0x88760866u;  // D3DERR_NOTFOUND
 }
 
-uint32_t bl_IDirect3DDevice9_SetDepthStencilSurface_c(DEV, uint32_t surf) { UNUSED; hold(&st.depth_stencil, surf); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetDepthStencilSurface_c(DEV, uint32_t surf) {
+    D3D_COUNT(SetDepthStencilSurface);
+    UNUSED; hold(&st.depth_stencil, surf); return D3D_OK;
+}
 
 uint32_t bl_IDirect3DDevice9_GetDepthStencilSurface_c(DEV, uint32_t out)
 {
@@ -346,6 +378,7 @@ uint32_t bl_IDirect3DDevice9_EndScene_c(DEV) { UNUSED; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_Clear_c(DEV, uint32_t count, uint32_t rects, uint32_t flags, uint32_t color, uint32_t z,
                                     uint32_t stencil)
 {
+    D3D_COUNT(Clear);
     UNUSED;
     d3d_render_clear(&st, count, rects, flags, color, u2f(z), stencil);
     return D3D_OK;
@@ -361,6 +394,7 @@ static uint32_t *transform(uint32_t state)
 
 uint32_t bl_IDirect3DDevice9_SetTransform_c(DEV, uint32_t state, uint32_t m)
 {
+    D3D_COUNT(SetTransform);
     UNUSED;
     uint32_t *t = transform(state);
     if (t) memcpy(t, bl_g2h(m), 64), d3d_touch(t, 64);
@@ -394,6 +428,7 @@ uint32_t bl_IDirect3DDevice9_MultiplyTransform_c(DEV, uint32_t state, uint32_t m
 
 uint32_t bl_IDirect3DDevice9_SetViewport_c(DEV, uint32_t vp)
 {
+    D3D_COUNT(SetViewport);
     UNUSED;
     memcpy(st.viewport, bl_g2h(vp), 24), TOUCH(st.viewport);
     static int trace = -1;
@@ -443,7 +478,10 @@ uint32_t bl_IDirect3DDevice9_GetClipPlane_c(DEV, uint32_t i, uint32_t p)
     return D3D_OK;
 }
 
-uint32_t bl_IDirect3DDevice9_SetRenderState_c(DEV, uint32_t s, uint32_t v) { UNUSED; if (s < 256 && st.rs[s] != v) st.rs[s] = v, TOUCH(st.rs[s]); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetRenderState_c(DEV, uint32_t s, uint32_t v) {
+    D3D_COUNT(SetRenderState);
+    UNUSED; if (s < 256 && st.rs[s] != v) st.rs[s] = v, TOUCH(st.rs[s]); return D3D_OK;
+}
 
 uint32_t bl_IDirect3DDevice9_GetRenderState_c(DEV, uint32_t s, uint32_t v)
 {
@@ -477,6 +515,7 @@ uint32_t bl_IDirect3DDevice9_GetTexture_c(DEV, uint32_t s, uint32_t out)
 
 uint32_t bl_IDirect3DDevice9_SetTexture_c(DEV, uint32_t s, uint32_t tex)
 {
+    D3D_COUNT(SetTexture);
     UNUSED;
     int i = sampler_index(s);
     if (i >= 0) hold(&st.texture[i], tex);
@@ -492,6 +531,7 @@ uint32_t bl_IDirect3DDevice9_GetTextureStageState_c(DEV, uint32_t stage, uint32_
 
 uint32_t bl_IDirect3DDevice9_SetTextureStageState_c(DEV, uint32_t stage, uint32_t type, uint32_t v)
 {
+    D3D_COUNT(SetTextureStageState);
     UNUSED;
     if (stage < 8 && type < 33 && st.tss[stage][type] != v) st.tss[stage][type] = v, TOUCH(st.tss[stage][type]);
     return D3D_OK;
@@ -507,6 +547,7 @@ uint32_t bl_IDirect3DDevice9_GetSamplerState_c(DEV, uint32_t s, uint32_t type, u
 
 uint32_t bl_IDirect3DDevice9_SetSamplerState_c(DEV, uint32_t s, uint32_t type, uint32_t v)
 {
+    D3D_COUNT(SetSamplerState);
     UNUSED;
     int i = sampler_index(s);
     if (i >= 0 && type < 14 && st.ss[i][type] != v) st.ss[i][type] = v, TOUCH(st.ss[i][type]);
@@ -518,7 +559,10 @@ uint32_t bl_IDirect3DDevice9_SetPaletteEntries_c(DEV, uint32_t n, uint32_t e) { 
 uint32_t bl_IDirect3DDevice9_GetPaletteEntries_c(DEV, uint32_t n, uint32_t e) { UNUSED, (void)n, (void)e; return D3DERR_INVALIDCALL; }
 uint32_t bl_IDirect3DDevice9_SetCurrentTexturePalette_c(DEV, uint32_t n) { UNUSED, (void)n; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetCurrentTexturePalette_c(DEV, uint32_t n) { UNUSED; G32(n) = 0; return D3D_OK; }
-uint32_t bl_IDirect3DDevice9_SetScissorRect_c(DEV, uint32_t r) { UNUSED; memcpy(st.scissor, bl_g2h(r), 16), TOUCH(st.scissor); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetScissorRect_c(DEV, uint32_t r) {
+    D3D_COUNT(SetScissorRect);
+    UNUSED; memcpy(st.scissor, bl_g2h(r), 16), TOUCH(st.scissor); return D3D_OK;
+}
 uint32_t bl_IDirect3DDevice9_GetScissorRect_c(DEV, uint32_t r) { UNUSED; memcpy(bl_g2h(r), st.scissor, 16); return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_SetSoftwareVertexProcessing_c(DEV, uint32_t on) { UNUSED, (void)on; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetSoftwareVertexProcessing_c(DEV) { UNUSED; return 0; }
@@ -527,6 +571,7 @@ uint32_t bl_IDirect3DDevice9_GetNPatchMode_c(DEV) { UNUSED; return 0; }
 
 uint32_t bl_IDirect3DDevice9_DrawPrimitive_c(DEV, uint32_t type, uint32_t start, uint32_t count)
 {
+    D3D_COUNT(DrawPrimitive);
     UNUSED;
     d3d_render_draw(&st, type, (int32_t)start, 0, 0, 0, count, 0, 0, 0);
     return D3D_OK;
@@ -535,6 +580,7 @@ uint32_t bl_IDirect3DDevice9_DrawPrimitive_c(DEV, uint32_t type, uint32_t start,
 uint32_t bl_IDirect3DDevice9_DrawIndexedPrimitive_c(DEV, uint32_t type, uint32_t base, uint32_t min, uint32_t nverts,
                                                    uint32_t start, uint32_t count)
 {
+    D3D_COUNT(DrawIndexedPrimitive);
     UNUSED;
     d3d_render_draw(&st, type, (int32_t)base, min, nverts, start, count, 1, 0, 0);
     return D3D_OK;
@@ -544,6 +590,7 @@ uint32_t bl_IDirect3DDevice9_DrawIndexedPrimitive_c(DEV, uint32_t type, uint32_t
 // buffer are unset afterwards, as on Windows.
 uint32_t bl_IDirect3DDevice9_DrawPrimitiveUP_c(DEV, uint32_t type, uint32_t count, uint32_t data, uint32_t stride)
 {
+    D3D_COUNT(DrawPrimitiveUP);
     UNUSED;
     hold(&st.stream[0], 0);
     st.stream_offset[0] = 0, st.stream_stride[0] = 0;
@@ -555,6 +602,7 @@ uint32_t bl_IDirect3DDevice9_DrawPrimitiveUP_c(DEV, uint32_t type, uint32_t coun
 uint32_t bl_IDirect3DDevice9_DrawIndexedPrimitiveUP_c(DEV, uint32_t type, uint32_t min, uint32_t nverts, uint32_t count,
                                                      uint32_t indices, uint32_t ifmt, uint32_t data, uint32_t stride)
 {
+    D3D_COUNT(DrawIndexedPrimitiveUP);
     UNUSED;
     hold(&st.stream[0], 0);
     st.stream_offset[0] = 0, st.stream_stride[0] = 0;
@@ -573,20 +621,27 @@ uint32_t bl_IDirect3DDevice9_ProcessVertices_c(DEV, uint32_t src, uint32_t dst, 
 }
 
 uint32_t bl_IDirect3DDevice9_CreateVertexDeclaration_c(DEV, uint32_t e, uint32_t out) { UNUSED; return d3d_create_vertex_declaration(e, out); }
-uint32_t bl_IDirect3DDevice9_SetVertexDeclaration_c(DEV, uint32_t d) { UNUSED; hold(&st.vdecl, d); if (d) st.fvf = 0, TOUCH(st.fvf); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetVertexDeclaration_c(DEV, uint32_t d) {
+    D3D_COUNT(SetVertexDeclaration);
+    UNUSED; hold(&st.vdecl, d); if (d && st.fvf) st.fvf = 0, TOUCH(st.fvf); return D3D_OK;
+}
 uint32_t bl_IDirect3DDevice9_GetVertexDeclaration_c(DEV, uint32_t out) { UNUSED; give(out, st.vdecl); return D3D_OK; }
 
 uint32_t bl_IDirect3DDevice9_SetFVF_c(DEV, uint32_t fvf)
 {
+    D3D_COUNT(SetFVF);
     UNUSED;
-    st.fvf = fvf, TOUCH(st.fvf);
+    if (st.fvf != fvf) st.fvf = fvf, TOUCH(st.fvf);
     if (fvf) hold(&st.vdecl, 0);
     return D3D_OK;
 }
 
 uint32_t bl_IDirect3DDevice9_GetFVF_c(DEV, uint32_t out) { UNUSED; G32(out) = st.fvf; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_CreateVertexShader_c(DEV, uint32_t code, uint32_t out) { UNUSED; return d3d_create_shader(OBJ_VSHADER, code, out); }
-uint32_t bl_IDirect3DDevice9_SetVertexShader_c(DEV, uint32_t s) { UNUSED; hold(&st.vs, s); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetVertexShader_c(DEV, uint32_t s) {
+    D3D_COUNT(SetVertexShader);
+    UNUSED; hold(&st.vs, s); return D3D_OK;
+}
 uint32_t bl_IDirect3DDevice9_GetVertexShader_c(DEV, uint32_t out) { UNUSED; give(out, st.vs); return D3D_OK; }
 
 // Shader constants: float4 / int4 registers (16 bytes), bools (4 bytes).
@@ -604,15 +659,25 @@ static uint32_t consts(void *bank, uint32_t nregs, uint32_t regsize, uint32_t st
     return D3D_OK;
 }
 
-uint32_t bl_IDirect3DDevice9_SetVertexShaderConstantF_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.vs_f, 256, 16, s, d, n, 1); }
+uint32_t bl_IDirect3DDevice9_SetVertexShaderConstantF_c(DEV, uint32_t s, uint32_t d, uint32_t n) {
+    D3D_COUNT(SetVertexShaderConstantF);
+    UNUSED; return consts(st.vs_f, 256, 16, s, d, n, 1);
+}
 uint32_t bl_IDirect3DDevice9_GetVertexShaderConstantF_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.vs_f, 256, 16, s, d, n, 0); }
-uint32_t bl_IDirect3DDevice9_SetVertexShaderConstantI_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.vs_i, 16, 16, s, d, n, 1); }
+uint32_t bl_IDirect3DDevice9_SetVertexShaderConstantI_c(DEV, uint32_t s, uint32_t d, uint32_t n) {
+    D3D_COUNT(SetVertexShaderConstantI);
+    UNUSED; return consts(st.vs_i, 16, 16, s, d, n, 1);
+}
 uint32_t bl_IDirect3DDevice9_GetVertexShaderConstantI_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.vs_i, 16, 16, s, d, n, 0); }
-uint32_t bl_IDirect3DDevice9_SetVertexShaderConstantB_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.vs_b, 16, 4, s, d, n, 1); }
+uint32_t bl_IDirect3DDevice9_SetVertexShaderConstantB_c(DEV, uint32_t s, uint32_t d, uint32_t n) {
+    D3D_COUNT(SetVertexShaderConstantB);
+    UNUSED; return consts(st.vs_b, 16, 4, s, d, n, 1);
+}
 uint32_t bl_IDirect3DDevice9_GetVertexShaderConstantB_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.vs_b, 16, 4, s, d, n, 0); }
 
 uint32_t bl_IDirect3DDevice9_SetStreamSource_c(DEV, uint32_t i, uint32_t vb, uint32_t offset, uint32_t stride)
 {
+    D3D_COUNT(SetStreamSource);
     UNUSED;
     if (i >= 16) return D3DERR_INVALIDCALL;
     hold(&st.stream[i], vb);
@@ -633,16 +698,31 @@ uint32_t bl_IDirect3DDevice9_GetStreamSource_c(DEV, uint32_t i, uint32_t out, ui
 
 uint32_t bl_IDirect3DDevice9_SetStreamSourceFreq_c(DEV, uint32_t i, uint32_t f) { UNUSED; if (i < 16) st.stream_freq[i] = f; return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_GetStreamSourceFreq_c(DEV, uint32_t i, uint32_t f) { UNUSED; G32(f) = i < 16 ? st.stream_freq[i] : 1; return D3D_OK; }
-uint32_t bl_IDirect3DDevice9_SetIndices_c(DEV, uint32_t ib) { UNUSED; hold(&st.indices, ib); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetIndices_c(DEV, uint32_t ib) {
+    D3D_COUNT(SetIndices);
+    UNUSED; hold(&st.indices, ib); return D3D_OK;
+}
 uint32_t bl_IDirect3DDevice9_GetIndices_c(DEV, uint32_t out) { UNUSED; give(out, st.indices); return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_CreatePixelShader_c(DEV, uint32_t code, uint32_t out) { UNUSED; return d3d_create_shader(OBJ_PSHADER, code, out); }
-uint32_t bl_IDirect3DDevice9_SetPixelShader_c(DEV, uint32_t s) { UNUSED; hold(&st.ps, s); return D3D_OK; }
+uint32_t bl_IDirect3DDevice9_SetPixelShader_c(DEV, uint32_t s) {
+    D3D_COUNT(SetPixelShader);
+    UNUSED; hold(&st.ps, s); return D3D_OK;
+}
 uint32_t bl_IDirect3DDevice9_GetPixelShader_c(DEV, uint32_t out) { UNUSED; give(out, st.ps); return D3D_OK; }
-uint32_t bl_IDirect3DDevice9_SetPixelShaderConstantF_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.ps_f, 224, 16, s, d, n, 1); }
+uint32_t bl_IDirect3DDevice9_SetPixelShaderConstantF_c(DEV, uint32_t s, uint32_t d, uint32_t n) {
+    D3D_COUNT(SetPixelShaderConstantF);
+    UNUSED; return consts(st.ps_f, 224, 16, s, d, n, 1);
+}
 uint32_t bl_IDirect3DDevice9_GetPixelShaderConstantF_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.ps_f, 224, 16, s, d, n, 0); }
-uint32_t bl_IDirect3DDevice9_SetPixelShaderConstantI_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.ps_i, 16, 16, s, d, n, 1); }
+uint32_t bl_IDirect3DDevice9_SetPixelShaderConstantI_c(DEV, uint32_t s, uint32_t d, uint32_t n) {
+    D3D_COUNT(SetPixelShaderConstantI);
+    UNUSED; return consts(st.ps_i, 16, 16, s, d, n, 1);
+}
 uint32_t bl_IDirect3DDevice9_GetPixelShaderConstantI_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.ps_i, 16, 16, s, d, n, 0); }
-uint32_t bl_IDirect3DDevice9_SetPixelShaderConstantB_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.ps_b, 16, 4, s, d, n, 1); }
+uint32_t bl_IDirect3DDevice9_SetPixelShaderConstantB_c(DEV, uint32_t s, uint32_t d, uint32_t n) {
+    D3D_COUNT(SetPixelShaderConstantB);
+    UNUSED; return consts(st.ps_b, 16, 4, s, d, n, 1);
+}
 uint32_t bl_IDirect3DDevice9_GetPixelShaderConstantB_c(DEV, uint32_t s, uint32_t d, uint32_t n) { UNUSED; return consts(st.ps_b, 16, 4, s, d, n, 0); }
 uint32_t bl_IDirect3DDevice9_DrawRectPatch_c(DEV, uint32_t h, uint32_t s, uint32_t i) { UNUSED, (void)h, (void)s, (void)i; D3D_NOT_DONE("DrawRectPatch"); return D3D_OK; }
 uint32_t bl_IDirect3DDevice9_DrawTriPatch_c(DEV, uint32_t h, uint32_t s, uint32_t i) { UNUSED, (void)h, (void)s, (void)i; D3D_NOT_DONE("DrawTriPatch"); return D3D_OK; }

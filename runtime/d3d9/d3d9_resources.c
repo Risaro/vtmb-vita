@@ -7,6 +7,7 @@
 
 #include "com_gen.h"
 #include "d3d9_objects.h"
+#include "d3d9_stats.h"
 #include "bl_texture_detail.h"
 
 _Noreturn void bl_com_unimplemented(const char *method);
@@ -186,6 +187,7 @@ uint32_t bl_IDirect3DTexture9_GetSurfaceLevel_c(uint32_t self, uint32_t l, uint3
 
 uint32_t bl_IDirect3DTexture9_LockRect_c(uint32_t self, uint32_t l, uint32_t locked, uint32_t rect, uint32_t flags)
 {
+    D3D_COUNT(Texture_Lock);
     (void)flags;
     struct obj *s = level(self, 0, l);
     return s ? lock_rect(s, locked, rect) : D3DERR_INVALIDCALL;
@@ -193,6 +195,7 @@ uint32_t bl_IDirect3DTexture9_LockRect_c(uint32_t self, uint32_t l, uint32_t loc
 
 uint32_t bl_IDirect3DTexture9_UnlockRect_c(uint32_t self, uint32_t l)
 {
+    D3D_COUNT(Texture_Unlock);
     struct obj *s = level(self, 0, l);
     if (!s) return D3DERR_INVALIDCALL;
     report_trap(s);
@@ -222,6 +225,7 @@ uint32_t bl_IDirect3DCubeTexture9_GetCubeMapSurface_c(uint32_t self, uint32_t fa
 uint32_t bl_IDirect3DCubeTexture9_LockRect_c(uint32_t self, uint32_t face, uint32_t l, uint32_t locked, uint32_t rect,
                                             uint32_t flags)
 {
+    D3D_COUNT(CubeTexture_Lock);
     (void)flags;
     struct obj *s = level(self, face, l);
     return s ? lock_rect(s, locked, rect) : D3DERR_INVALIDCALL;
@@ -229,6 +233,7 @@ uint32_t bl_IDirect3DCubeTexture9_LockRect_c(uint32_t self, uint32_t face, uint3
 
 uint32_t bl_IDirect3DCubeTexture9_UnlockRect_c(uint32_t self, uint32_t face, uint32_t l)
 {
+    D3D_COUNT(CubeTexture_Unlock);
     struct obj *s = level(self, face, l);
     if (!s) return D3DERR_INVALIDCALL;
     d3d_image_changed(s);
@@ -265,6 +270,7 @@ uint32_t bl_IDirect3DVolumeTexture9_GetVolumeLevel_c(uint32_t self, uint32_t l, 
 // D3DLOCKED_BOX {RowPitch, SlicePitch, pBits}; box = optional D3DBOX {Left, Top, Right, Bottom, Front, Back}.
 uint32_t bl_IDirect3DVolumeTexture9_LockBox_c(uint32_t self, uint32_t l, uint32_t locked, uint32_t box, uint32_t flags)
 {
+    D3D_COUNT(VolumeTexture_Lock);
     (void)flags;
     struct obj *s = level(self, 0, l);
     if (!s) return D3DERR_INVALIDCALL;
@@ -282,6 +288,7 @@ uint32_t bl_IDirect3DVolumeTexture9_LockBox_c(uint32_t self, uint32_t l, uint32_
 
 uint32_t bl_IDirect3DVolumeTexture9_UnlockBox_c(uint32_t self, uint32_t l)
 {
+    D3D_COUNT(VolumeTexture_Unlock);
     struct obj *s = level(self, 0, l);
     if (!s) return D3DERR_INVALIDCALL;
     d3d_image_changed(s);
@@ -313,12 +320,14 @@ uint32_t bl_IDirect3DSurface9_GetDesc_c(uint32_t self, uint32_t desc)
 
 uint32_t bl_IDirect3DSurface9_LockRect_c(uint32_t self, uint32_t locked, uint32_t rect, uint32_t flags)
 {
+    D3D_COUNT(Surface_Lock);
     (void)flags;
     return lock_rect(obj_of(self), locked, rect);
 }
 
 uint32_t bl_IDirect3DSurface9_UnlockRect_c(uint32_t self)
 {
+    D3D_COUNT(Surface_Unlock);
     report_trap(obj_of(self));
     d3d_image_changed(obj_of(self));
     return D3D_OK;
@@ -387,12 +396,14 @@ void d3d_buffer_changed(struct obj *b);
 
 uint32_t bl_IDirect3DVertexBuffer9_Lock_c(uint32_t self, uint32_t offset, uint32_t size, uint32_t out, uint32_t flags)
 {
+    D3D_COUNT(VertexBuffer_Lock);
     (void)flags;
     return buffer_lock(self, offset, size, out);
 }
 
 uint32_t bl_IDirect3DVertexBuffer9_Unlock_c(uint32_t self)
 {
+    D3D_COUNT(VertexBuffer_Unlock);
     d3d_buffer_changed(obj_of(self));
     return D3D_OK;
 }
@@ -412,12 +423,14 @@ uint32_t bl_IDirect3DVertexBuffer9_GetDesc_c(uint32_t self, uint32_t d)
 
 uint32_t bl_IDirect3DIndexBuffer9_Lock_c(uint32_t self, uint32_t offset, uint32_t size, uint32_t out, uint32_t flags)
 {
+    D3D_COUNT(IndexBuffer_Lock);
     (void)flags;
     return buffer_lock(self, offset, size, out);
 }
 
 uint32_t bl_IDirect3DIndexBuffer9_Unlock_c(uint32_t self)
 {
+    D3D_COUNT(IndexBuffer_Unlock);
     d3d_buffer_changed(obj_of(self));
     return D3D_OK;
 }
