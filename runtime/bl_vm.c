@@ -516,19 +516,20 @@ _Thread_local void *bl_thread_cpu;
 // instead when the CPU is freed.
 struct cpu_alloc {
     _cpu cpu;
-    uint32_t stack_block;
+    uint32_t stack_block, self_block;
 };
 #define STACK_CANARY 0x5AFE57ACu
 
 void *bl_cpu_new(uint32_t stack_size)
 {
-    uint32_t gcpu = bl_guest_malloc(sizeof(struct cpu_alloc));
-    _cpu *cpu = gcpu ? memset(bl_g2h(gcpu), 0, sizeof(struct cpu_alloc)) : NULL;
+    // The registers are the most used memory of all: all eight in one 32-byte cache line.
+    uint32_t self = bl_guest_malloc(sizeof(struct cpu_alloc) + 64), gcpu = (self + 63) & ~63u;
+    _cpu *cpu = self ? memset(bl_g2h(gcpu), 0, sizeof(struct cpu_alloc)) : NULL;
     uint32_t block = bl_guest_malloc(stack_size + 64);
     if (!cpu || !block) bl_fatal("out of memory creating a guest CPU (stack %u)", stack_size);
     uint32_t stack = (block + 63) & ~63u;
     *(uint32_t *)bl_g2h(stack) = STACK_CANARY;
-    ((struct cpu_alloc *)cpu)->stack_block = block;
+    ((struct cpu_alloc *)cpu)->stack_block = block, ((struct cpu_alloc *)cpu)->self_block = self;
     cpu->stack_bottom = bl_g2h(stack);
     cpu->stack_top = (uint8_t *)cpu->stack_bottom + stack_size;
     cpu->_st_cw = 0x037f;  // x87 default: round to nearest, 64-bit precision, all masked
@@ -544,7 +545,7 @@ void bl_cpu_free(void *vcpu)
     if (*(uint32_t *)cpu->stack_bottom != STACK_CANARY) bl_fatal("guest stack overflow (cpu %p)", vcpu);
     bl_guest_free(((struct cpu_alloc *)cpu)->stack_block);
     if (bl_thread_cpu == cpu) bl_thread_cpu = NULL;
-    bl_guest_free(bl_h2g(cpu));
+    bl_guest_free(((struct cpu_alloc *)cpu)->self_block);
 }
 
 uint32_t bl_call_cdecl(void *vcpu, void (*entry)(void *), int nargs, const uint32_t *args)
