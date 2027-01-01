@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bl_phase.h"
 #include "bl_vm.h"
 #include "llasm_cpu.h"
 #include "plat.h"
@@ -214,6 +215,7 @@ void bl_occlude_collate_c(void *vcpu)
     int32_t was[6];
     memcpy(was, l->n, sizeof was);
     eax = bl_call_guest(cpu, original, BL_THISCALL, self, 4, a);
+    if (bl_phases) for (int g = 0; g < 6; g++) bl_phase_things += (unsigned)(l->n[g] - was[g]);
     if (!view.valid) return;
     float off = fabsf(render_eye[0] - view.eye[0]) + fabsf(render_eye[1] - view.eye[1]) + fabsf(render_eye[2] - view.eye[2]);
     if (!(off < 0.5f)) { stat.other++; return; }
@@ -241,7 +243,7 @@ void bl_occlude_collate_c(void *vcpu)
             if (cost_views) take_class(e->what);
             l->e[g][to++] = *e, stat.kept++;
         }
-        l->n[g] = to;
+        bl_phase_things -= (unsigned)(l->n[g] - to), l->n[g] = to;
     }
     stat.test_us += plat_us() - t0;
 }

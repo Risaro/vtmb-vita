@@ -25,6 +25,7 @@
 #include "d3d9_buffer_store.h"
 #include "d3d9_keyboard.h"
 #include "bl_frame_times.h"
+#include "bl_phase.h"
 #include "d3d9_cg.h"
 #include "d3d9_bench.h"
 #include "d3d9_scale.h"
@@ -998,10 +999,53 @@ static SceGxmRenderTarget *render_target(uint32_t w, uint32_t h)
     return rt;
 }
 
+// BL_PHASES: what the graphics chip is busy with. Every scene tells when it is done, a thread looks twice in a millisecond which
+// one is the oldest that is not. Scenes may overlap by their vertices: the time goes to the older.
+static struct { _Atomic unsigned sent; unsigned other; struct { uint32_t word, value; enum bl_phase what; } scene[64]; } busy;
+
+static const SceGxmNotification *busy_scene(const SceGxmNotification *n, enum bl_phase what)
+{
+    static SceGxmNotification own;
+    if (!bl_phases) return n;
+    if (!n) own = (SceGxmNotification){ fence + 3, ++busy.other }, n = &own;
+    unsigned at = atomic_load_explicit(&busy.sent, memory_order_relaxed);
+    busy.scene[at % 64].word = (uint32_t)(n->address - fence), busy.scene[at % 64].value = n->value, busy.scene[at % 64].what = what;
+    return n;
+}
+static void busy_sent(void) { if (bl_phases) atomic_fetch_add_explicit(&busy.sent, 1, memory_order_release); }
+
+static int busy_thread(SceSize n, void *arg)
+{
+    (void)n, (void)arg;
+    unsigned at = 0;
+    uint64_t last = plat_us();
+    for (;;) {
+        sceKernelDelayThread(500);
+        unsigned sent = atomic_load_explicit(&busy.sent, memory_order_acquire);
+        if (sent - at > 60) at = sent - 60;
+        uint64_t now = plat_us();
+        enum bl_phase what = PHASE_FIXED;
+        if (at != sent) what = busy.scene[at % 64].what;  // what it was at since the last look
+        while (at != sent && (int32_t)(fence[busy.scene[at % 64].word] - busy.scene[at % 64].value) >= 0) at++;
+        if (what != PHASE_FIXED) bl_phase_put(what, now - last);
+        last = now;
+    }
+    return 0;
+}
+
+static void busy_start(void)
+{
+    if (!bl_phases) return;
+    fence[3] = 0;
+    SceUID t = sceKernelCreateThread("chip busy", busy_thread, 0x10000100 - 20, 0x2000, 0, 0, NULL);
+    if (t >= 0) sceKernelStartThread(t, 0, NULL);
+}
+
 static void end_scene(void)
 {
     if (!in_scene) return;
-    GXM(sceGxmEndScene(ctx, NULL, NULL));
+    GXM(sceGxmEndScene(ctx, NULL, busy_scene(NULL, PHASE_G_GAME)));
+    busy_sent();
     in_scene = 0, scene_color = scene_depth = NULL;
 }
 
@@ -1198,6 +1242,7 @@ static void show(const void *data)
     if (warp.hz && warp.hz <= 60) sceDisplayWaitSetFrameBuf();
     atomic_fetch_add_explicit(&warp_flips, 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&warp_done, 1, memory_order_release);
+    bl_phase_flip();
 }
 
 static void white_texture(struct gtex *t, int cube)
@@ -1379,6 +1424,7 @@ void gxm_render_init(uint32_t window)
     if (warp.hz && (!warp_ps->prog || !warp_vs->prog || !depth_ps->prog)) bl_fatal("no BL_WARP shader");
     if (warp.hz) plat_log("[warp] %u a second, %d display buffers", warp.hz, ndisp);
     clear_col = slot_of(sceGxmProgramFindParameterByName(clear_ps->prog, "col"));
+    busy_start();
     if (replay.on) chip_start();
     ready = 1;
     unsigned helpers = d3d_pack_init();
@@ -1765,6 +1811,7 @@ static inline void measure_draw(const struct d3d_state *s, uint64_t start, uint3
 {
     uint64_t elapsed = plat_us() - start;
     draw_us += elapsed;
+    bl_phase_time(PHASE_R_DRAW, elapsed);
     if (bench && elapsed > max_draw.us) {
         max_draw.us = elapsed;
         max_draw.vs = s->vs ? s->vs->serial : 0;
@@ -2198,7 +2245,8 @@ static int replay_scene(float t)
         sceGxmDraw(ctx, r->mode, r->wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, r->ix, r->verts);
     }
     SceGxmNotification done = { fence + 1, ++replay.seq }, vertices = { fence + 2, replay.seq };
-    GXM(sceGxmEndScene(ctx, chip.timed ? &vertices : NULL, &done));
+    GXM(sceGxmEndScene(ctx, chip.timed ? &vertices : NULL, busy_scene(&done, PHASE_G_AGAIN)));
+    busy_sent();
     if (chip.timed) chip.tris = tris, chip.draws = drawn;
     in_scene = 0, scene_color = scene_depth = NULL;
     state_cache.valid = 0, bound_textures = bound_streams = 0;
@@ -2505,7 +2553,8 @@ static void paint(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gamma[3
             quad(blit_ps, opaque, 1, q, uv, 0, NULL);
         }
     }
-    GXM(sceGxmEndScene(ctx, NULL, done));
+    GXM(sceGxmEndScene(ctx, NULL, busy_scene(done, PHASE_G_COPY)));
+    busy_sent();
     in_scene = 0, scene_color = scene_depth = NULL;
     if (sync) sceGxmPadHeartbeat(&cs, sync);
 }
@@ -2540,13 +2589,17 @@ static void warp_show(uint64_t now)
             return;
         } else warp_draw(0), t = 1;
         replay.drawn = t >= 1;
-        replay.cpu += plat_us() - now;
+        uint64_t spent = plat_us() - now;
+        replay.cpu += spent;
+        bl_phase_time(PHASE_R_AGAIN, spent);
     } else warp_draw(t > 1.25f ? 1.25f : t);
     shot();
     uint64_t queued = plat_us();
     flip();
     warp.sent++;
-    warp.queue += plat_us() - queued;
+    queued = plat_us() - queued, warp.queue += queued;
+    bl_phase_time(PHASE_R_QUEUE, queued);
+    bl_phase_picture(t < 1);
     last_vertex.variant = NULL;
     state_cache.valid = 0;
     if (warp.last && now - warp.last > warp.worst) warp.worst = now - warp.last;
@@ -2624,7 +2677,8 @@ static int depth_copy(struct d3d_state *s, struct obj *bb)
     const float q[4] = { -w, -h, w, h }, uv[4] = { 0, 0, (float)c->w / dw, (float)c->h / dh };
     GXM(sceGxmSetFragmentTexture(ctx, (unsigned)depth_ps->samp[0], &x));
     quad(depth_ps, opaque, 1, q, uv, 0, NULL);
-    GXM(sceGxmEndScene(ctx, NULL, NULL));
+    GXM(sceGxmEndScene(ctx, NULL, busy_scene(NULL, PHASE_G_COPY)));
+    busy_sent();
     in_scene = 0, scene_color = scene_depth = NULL;
     bound_textures = 0;
     return 1;
@@ -2697,7 +2751,8 @@ static void warp_draw(float t)
             warp.turned++;
         }
     }
-    GXM(sceGxmEndScene(ctx, NULL, NULL));
+    GXM(sceGxmEndScene(ctx, NULL, busy_scene(NULL, PHASE_G_COPY)));
+    busy_sent();
     in_scene = 0, scene_color = scene_depth = NULL;
     sceGxmPadHeartbeat(&cs, disp[back].sync);
 }
@@ -2936,6 +2991,7 @@ void gxm_render_present(struct d3d_state *s)
     uint64_t now = frame_stats ? plat_us() : 0;
     if (frame_stats) bl_frame_sample("gxm", now);
     swap_us += now - t0;
+    bl_phase_time(PHASE_R_PRESENT, now - t0);
     if (bench) {
         gxm_bench_sample((unsigned)frames + 1, now, draw_us, draws, triangles, now - t0);
         triangles = 0;

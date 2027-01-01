@@ -12,6 +12,7 @@
 #include "bl_bulk.h"
 #include <unistd.h>
 
+#include "bl_phase.h"
 #include "bl_prof.h"
 #include "bl_arch_bench.h"
 #ifdef BL_TREE
@@ -102,7 +103,12 @@ static unsigned long nsync, nqueued;
 enum { W_DRAW, W_IMAGE, W_BUFFER, W_FREE, W_FREE_IDLE, W_STRETCH, W_FRAME, W_OTHER, W_N };
 static struct { unsigned long n, us; } waits[W_N];
 static const char *const wait_name[W_N] = { "draw", "image", "buffer", "free", "free-idle", "stretch", "frame", "other" };
-static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (unsigned long)(plat_us() - from); }
+static void waited(int why, uint64_t from)
+{
+    uint64_t us = plat_us() - from;
+    waits[why].n++, waits[why].us += (unsigned long)us;
+    bl_phase_time(why == W_FRAME ? PHASE_WAIT_FRAME : PHASE_WAIT_OTHER, us);
+}
 
 // --- render thread ------------------------------------------------------------------------
 
@@ -121,9 +127,11 @@ extern void bl_studio_window(unsigned) __attribute__((weak));
 
 static void encoded(uint64_t *since)
 {
-    if (profile_queue) {
-        encode.us += plat_us() - *since;
+    if (profile_queue || bl_phases) {
+        uint64_t us = plat_us() - *since;
+        encode.us += us;
         encode.draws++;
+        bl_phase_time(PHASE_SUBMIT, us);
     }
 }
 
@@ -757,12 +765,12 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
                      uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
 {
     MARK(PROF_DRAW);
-    if (profile_queue) ++draw_serial;
+    if (profile_queue || bl_phases) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
         return;
     }
-    __attribute__((cleanup(encoded))) uint64_t started = profile_queue ? plat_us() : 0;
+    __attribute__((cleanup(encoded))) uint64_t started = profile_queue || bl_phases ? plat_us() : 0;
     if (!d3d_render_threaded) {
         be_draw(s, type, base_vertex, min_index, nverts, start, count, indexed, unused0, unused1);
         return;
@@ -832,12 +840,12 @@ void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     MARK(PROF_DRAW_UP);
-    if (profile_queue) ++draw_serial;
+    if (profile_queue || bl_phases) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
         return;
     }
-    __attribute__((cleanup(encoded))) uint64_t started = profile_queue ? plat_us() : 0;
+    __attribute__((cleanup(encoded))) uint64_t started = profile_queue || bl_phases ? plat_us() : 0;
     if (!d3d_render_threaded) {
         be_draw_up(s, type, min_index, nverts, count, indices, index_format, data, stride);
         return;
@@ -989,6 +997,10 @@ void d3d_render_present(struct d3d_state *s)
     if (stats) waited(W_FRAME, from);
     pin_frame(window_);
     if (stats) phases();
+    if (bl_phases) {
+        static unsigned drawn;
+        bl_phase_frame(bl_thread_cpu, draw_serial - drawn), drawn = draw_serial;
+    }
     if (benchmark && presents % 60 == 0) {
         queue_report();
 #ifdef BL_TREE
@@ -1070,6 +1082,7 @@ void d3d_render_init(uint32_t window)
         const char *mode = getenv("BL_BENCH_MODE");
         profile_drop = profile_queue && mode && !strcmp(mode, "no_draw_commands");
         stats = benchmark || getenv("BL_FRAME_STATS") != NULL;
+        if (stats) bl_phase_start();
         batch_size = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
         game_thread = pthread_self();
 #ifdef BL_TREE

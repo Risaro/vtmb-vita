@@ -1,0 +1,17 @@
+;; A timed call of any guest function (runtime/bl_phase.c). Each half leaves where to go on as a return address.
+include llasm.llinc
+include asm-calls.llinc
+
+funcv bl_phase_probe_c $
+
+proc bl_phase_probe public
+        call bl_phase_probe_c $
+        Call_Asm_Return 0
+endp
+
+funcv bl_phase_back_c $
+
+proc bl_phase_back public
+        call bl_phase_back_c $
+        Call_Asm_Return 0
+endp
