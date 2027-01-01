@@ -51,8 +51,7 @@
         if (r_ < 0 && said_++ < 4) plat_log("[gxm] line %d: " #f " -> %08x", __LINE__, r_); \
     } while (0)
 
-static int bench, diagnostic_skip;
-static unsigned bypassed;
+static int bench;
 static unsigned triangles;
 static int ready, frame_stats, pack_constants, reuse_draw_state;
 static uint32_t flushes, peak_ring, reused_bindings;
@@ -1129,8 +1128,6 @@ void gxm_render_init(uint32_t window)
 {
     hwnd = window;
     bench = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
-    const char *mode = getenv("BL_BENCH_MODE");
-    diagnostic_skip = bench && mode && !strcmp(mode, "no_gxm_draws");
     frame_stats = bench || getenv("BL_FRAME_STATS") != NULL;
     if (ready) return;
     char dir[256];
@@ -1686,10 +1683,6 @@ void gxm_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
 {
     (void)unused0, (void)unused1;
     if (!ready || !count || !s->render_target[0]) return;
-    if (diagnostic_skip && frames >= 300) {
-        ++bypassed;
-        return;
-    }
     uint64_t t0 = frame_stats ? plat_us() : 0;
     begin(s->render_target[0], s->depth_stencil);
     if (!in_scene) return;
@@ -1754,10 +1747,6 @@ void gxm_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     if (!ready || !count || !s->render_target[0]) return;
-    if (diagnostic_skip && frames >= 300) {
-        ++bypassed;
-        return;
-    }
     uint64_t t0 = frame_stats ? plat_us() : 0;
     begin(s->render_target[0], s->depth_stencil);
     if (!in_scene) return;
@@ -1993,10 +1982,6 @@ void gxm_render_present(struct d3d_state *s)
         plat_log("[scratch] %u flushes, %u KiB peak, %u KiB uniforms/frame, %u bindings reused",
                  flushes, peak_ring >> 10, (unsigned)(uniform_bytes / (60 * 1024)), reused_bindings);
         if (bench) {
-            if (diagnostic_skip) {
-                plat_log("[bypass] frame %lu skipped %u", frames, bypassed);
-                bypassed = 0;
-            }
             if (max_draw.us) {
                 plat_log("[drawmax] frame %u us %llu type %u count %u vs %llu ps %llu",
                          max_draw.frame, (unsigned long long)max_draw.us, max_draw.type, max_draw.count,

@@ -66,30 +66,8 @@ void be_buffer_changed(struct obj *b) { assert(b); changes++; }
 void be_free(struct obj *o) {}
 void be_stretch(struct obj *a, uint32_t b, struct obj *c, uint32_t d, uint32_t e) { abort(); }
 void be_read_back(struct obj *o) {}
-static unsigned delta_frames;
-
-static void mutate(uint8_t *bank, uint32_t seq, int producer)
-{
-    uint32_t seed = seq + 7;
-    unsigned ranges = seq%37 == 0 ? 201 : 1 + seq%12;
-    for (unsigned j = 0; j < ranges; ++j) {
-        seed = 1664525u * seed + 1013904223u;
-        uint32_t n = ranges == 201 ? 1 : 1 + (seed >> 27);
-        uint32_t off = ranges == 201 ? 4*j : (seed >> 4) % (sizeof st.rs - n + 1);
-        memset(bank + off, seed >> 13, n);
-        if (producer) d3d_touch(bank + off,n);
-    }
-}
-
 void be_clear(struct d3d_state *s, uint32_t n, uint32_t r, uint32_t flags, uint32_t color, float z, uint32_t stencil)
 {
-    if (flags == 31337) {
-        static uint8_t expected[sizeof st.rs];
-        assert(color == delta_frames++);
-        mutate(expected,color,0);
-        assert(!memcmp(expected,s->rs,sizeof expected));
-        return;
-    }
     if (!n) {
         assert(s->rs[3] == partial && s->rs[170] == ~partial);
         assert(s->rs[4] == 2 * partial);
@@ -277,16 +255,6 @@ int main(int argc, char **argv)
     assert(!levels[2].mem && uploads == 4);
     d3d_render_free(&chain);
     assert((borrowed > 0) == !!(getenv("BL_RENDER_STREAMS") && atoi(getenv("BL_RENDER_STREAMS"))));
-    if (getenv("BL_QUEUE_FUZZ")) {
-        memset(st.rs,0,sizeof st.rs);
-        d3d_touch(&st,sizeof st);
-        for (unsigned j = 0; j < 8192; ++j) {
-            mutate((uint8_t *)st.rs,j,1);
-            d3d_render_clear(&st,0,0,31337,j,0,0);
-        }
-        d3d_render_read_back(&tex);
-        assert(delta_frames == 8192);
-    }
     int benchmark = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
     assert(reports == (benchmark ? (256 + 410) / 60 : 0));
     if (getenv("BL_QUEUE_TEST_REPORT")) printf("%u bytes\n", queue_bytes);

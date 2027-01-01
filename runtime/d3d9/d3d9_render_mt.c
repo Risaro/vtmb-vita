@@ -104,27 +104,17 @@ static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (u
 
 // Offsets in command payloads are relative to the original ring. On replay
 // use the corresponding address in the saved copy, including for DrawUP.
-_Static_assert(sizeof st <= UINT16_MAX, "state ranges must fit in the command header");
-
-static inline void state_copy(void *dst, const void *src, uint32_t n)
-{
-    if (n == 4) memcpy(dst, src, 4);
-    else if (n == 16) memcpy(dst, src, 16);
-    else memcpy(dst, src, n);
-}
-
 static void run(struct cmd *c, uintptr_t base)
 {
     struct cmd_draw *d = (struct cmd_draw *)c;
     struct cmd_misc *m = (struct cmd_misc *)c;
     switch (c->op) {
     case OP_STATE:
-        for (uint8_t *p = (uint8_t *)(c + 1), *e = (uint8_t *)c + c->size; p < e;) {
-            uint32_t key = *(const uint32_t *)p;
-            if (!key) break;
-            uint32_t n = key >> 16;
-            state_copy((uint8_t *)&mine + (key & 65535u), p + 4, n);
-            p += 4 + ((n + 3) & ~3u);
+        for (uint8_t *p = (uint8_t *)(c + 1), *e = (uint8_t *)c + c->size; p + 8 <= e;) {
+            uint32_t off = ((uint32_t *)p)[0], n = ((uint32_t *)p)[1];
+            if (!n) break;
+            memcpy((uint8_t *)&mine + off, p + 8, n);
+            p += 8 + ((n + 7) & ~7u);
         }
         break;
     case OP_DRAW: {
@@ -417,17 +407,16 @@ static void send_state(void)
 {
     if (touched_all) touched[0].off = 0, touched[0].n = sizeof st, ntouched = 1;
     if (!ntouched) return;
-    uint32_t n = sizeof(struct cmd);
-    for (int i = 0; i < ntouched; i++) n += 4 + ((touched[i].n + 3) & ~3u);
+    uint32_t n = sizeof(struct cmd) + 8;
+    for (int i = 0; i < ntouched; i++) n += 8 + ((touched[i].n + 7) & ~7u);
     n = ALIGN(n);
     uint8_t *c = room(n), *p = c + sizeof(struct cmd);
     for (int i = 0; i < ntouched; i++) {
-        uint32_t off = touched[i].off, len = touched[i].n;
-        *(uint32_t *)p = off | (len << 16);
-        state_copy(p + 4, (const uint8_t *)&st + off, len);
-        p += 4 + ((len + 3) & ~3u);
+        ((uint32_t *)p)[0] = touched[i].off, ((uint32_t *)p)[1] = touched[i].n;
+        memcpy(p + 8, (const uint8_t *)&st + touched[i].off, touched[i].n);
+        p += 8 + ((touched[i].n + 7) & ~7u);
     }
-    if (p < c + n) *(uint32_t *)p = 0;
+    if (p + 8 <= c + n) ((uint32_t *)p)[0] = ((uint32_t *)p)[1] = 0;
     post(c, OP_STATE, n);
     ntouched = 0, touched_all = 0;
 }

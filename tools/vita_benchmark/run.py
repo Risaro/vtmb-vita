@@ -24,7 +24,7 @@ SCENES = dict(CITY='sm_hub_1', BEACH='sm_pier_1', MENU='', EMPTY_SCENE='sm_pier_
 MODES = {
     **dict.fromkeys(rain.MODES, ''),
     **dict.fromkeys(rain.PACKED, ''),
-    'particle_half': '', 'no_gxm_draws': '',
+    'particle_half': '',
     'no_precipitation': '+particles_enable_precipitation 0',
     'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
     'world': '+r_drawentities 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
@@ -237,8 +237,6 @@ def main():
     parser.add_argument('--end',type=int,default=600)
     parser.add_argument('--timeout',type=int,default=360)
     a = parser.parse_args()
-    if a.mode == 'no_gxm_draws' and (a.profile or a.start < 300 or a.start%60 or a.scene not in ('CITY','BEACH')):
-        parser.error('GXM isolation requires CITY or BEACH and full 60-frame windows after frame 300')
     if not re.fullmatch('[a-zA-Z0-9_-]{1,48}',a.label) or not 1<=a.start<a.end or a.end%60:
         parser.error('use a short alphanumeric label and end on a 60-frame boundary')
     if a.mode in rain.PACKED:
