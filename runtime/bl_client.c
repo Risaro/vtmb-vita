@@ -328,7 +328,8 @@ void bl_terminal_Prompt(_cpu *cpu)
 #ifdef BL_VITA
     const uint8_t *terminal = REG2PTR(ebx);
     if (getenv("BL_FRAME_STATS")) plat_log("[terminal] focused %d prompt %d", terminal[0xf04], terminal[0xe88]);
-    if (terminal[0xf04] && terminal[0xe88]) vita_terminal_prompt = 1;
+    // The client installs its text callback before the focus flag is set.
+    if (terminal[0xe88]) vita_terminal_prompt = 1;
 #else
     (void)cpu;
 #endif

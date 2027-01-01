@@ -4,14 +4,14 @@
 
 // Positions in the native 960x544 display. The input thread publishes a
 // single snapshot so GXM never reads partially updated key or shift state.
-enum { KB_SHIFT = 40, KB_ESC, KB_SPACE, KB_HACK, KB_ENTER, KB_HIDE, KB_COUNT };
-enum { KB_ACTIVE = 64, KB_UPPER = 128, KB_TOP = 256, KB_PRESSED = 512 };
+enum { KB_SHIFT = 40, KB_ESC, KB_SPACE, KB_HACK, KB_ENTER, KB_HIDE, KB_LANG, KB_COUNT };
+enum { KB_ACTIVE = 64, KB_UPPER = 128, KB_TOP = 256, KB_PRESSED = 512, KB_RU = 1024 };
 extern _Atomic unsigned vita_keyboard;
 extern int vita_terminal_prompt;
 
 static inline int kb_start(int i)
 {
-    static const int x[] = {0, 144, 264, 504, 624, 816, 960};
+    static const int x[] = {0, 144, 264, 444, 564, 732, 864, 960};
     return i < 40 ? i % 10 * 96 : x[i-40];
 }
 
@@ -26,7 +26,7 @@ static inline int kb_hit(int x, int y, int top)
 
 static inline int kb_move(int i, int dx, int dy)
 {
-    int row = i / 10, col = i % 10, cols = row == 4 ? 6 : 10;
+    int row = i / 10, col = i % 10, cols = row == 4 ? KB_COUNT - 40 : 10;
     if (dx) return row * 10 + (col + dx + cols) % cols;
     int center = kb_start(i) + (row == 4 ? (kb_start(i + 1) - kb_start(i))/2 : 48);
     return kb_hit(center, ((row + dy + 5) % 5) * 48, 1);
@@ -37,6 +37,23 @@ static inline char kb_char(int i, int upper)
     const char *layout = upper ? "!@#$%^&*()QWERTYUIOPASDFGHJKL\bZXCVBNM_?:" :
                                  "1234567890qwertyuiopasdfghjkl\bzxcvbnm-./";
     return i >= 0 && i < 40 ? layout[i] : 0;
+}
+
+// The terminal stores single-byte strings. Send Windows-1251 bytes,
+// keeping the physical scan code for key-up and modifier handling.
+static inline int kb_text(int i, int upper, int russian)
+{
+    if (!russian || i < 0 || i >= 40) return kb_char(i, upper);
+    static const uint8_t layout[40] = {
+        0xb8, 0xf5, 0xfa, 0xfd, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30,
+        0xe9, 0xf6, 0xf3, 0xea, 0xe5, 0xed, 0xe3, 0xf8, 0xf9, 0xe7,
+        0xf4, 0xfb, 0xe2, 0xe0, 0xef, 0xf0, 0xee, 0xeb, 0xe4, 0x08,
+        0xff, 0xf7, 0xf1, 0xec, 0xe8, 0xf2, 0xfc, 0xe1, 0xfe, 0xe6,
+    };
+    int c = layout[i];
+    if (upper && c >= 0xe0) return c - 32;
+    if (upper && c == 0xb8) return 0xa8;
+    return c;
 }
 
 static inline int kb_scan(int i)

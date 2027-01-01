@@ -24,6 +24,8 @@
 #include "plat.h"
 #ifdef BL_VITA
 #include "bl_asset_probe.h"
+#include "bl_mod_python.h"
+static const char *python_patch;
 #include "bl_texture_detail.h"
 _Thread_local uint8_t bl_texture_hint;
 #else
@@ -240,7 +242,14 @@ int bl_path_to_host(const char *win, char *host, size_t cap)
         return 1;
     }
     if (data_path(rest, host, cap)) return 1;
-    size_t n = (size_t)snprintf(host, cap, "%s%s", game_dir, rest);
+    size_t n;
+#ifdef BL_VITA
+    const char *suffix = python_patch ? bl_loader_suffix(rest) : NULL;
+    if (suffix)
+        n = (size_t)snprintf(host, cap, "%s/%s%s", game_dir, python_patch, suffix);
+    else
+#endif
+        n = (size_t)snprintf(host, cap, "%s%s", game_dir, rest);
     if (n >= cap) return 0;
     for (char *s = host + strlen(game_dir); *s; s++)
         if (*s == '\\') *s = '/';
@@ -1443,6 +1452,22 @@ void bl_win32_init(const char *dir, const char *cmdline)
     size_t n = strlen(game_dir);
     if (n && game_dir[n - 1] == '/') game_dir[n - 1] = 0;
     migrate_data();
+#ifdef BL_VITA
+    python_patch = NULL;
+    const char *patch = bl_patch_name(cmdline);
+    if (patch) {
+        struct stat st;
+        char path[1100];
+        snprintf(path, sizeof path, "%s/loader/python", game_dir);
+        if (stat(path, &st) != 0) {
+            snprintf(path, sizeof path, "%s/%s/python/vamputil.py", game_dir, patch);
+            if (!stat(path, &st) && S_ISREG(st.st_mode)) {
+                python_patch = patch;
+                plat_log("[python] loader/python -> %s/python", patch);
+            }
+        }
+    }
+#endif
     char buf[1024];
     snprintf(buf, sizeof buf, "\"%s\\vampire.exe\"%s%s", BL_WIN_ROOT, cmdline && *cmdline ? " " : "",
              cmdline ? cmdline : "");

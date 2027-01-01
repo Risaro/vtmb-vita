@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "bl_mod_python.h"
 #include "d3d9_buffer_store.h"
 #include "d3d9_keyboard.h"
 #include "d3d9_gxm_state.h"
@@ -26,6 +27,17 @@ static void test_geometry(void)
     fclose(store.file);
 }
 
+static void test_python_path(void)
+{
+    assert(!bl_patch_name(NULL) && !bl_patch_name("  "));
+    assert(!bl_patch_name("-game Vampire") && !bl_patch_name("-game Unofficial_Patch_old"));
+    assert(!bl_patch_name("-game ../Unofficial_Patch"));
+    assert(!strcmp(bl_patch_name(" -game Unofficial_Patch +map abc"), "Unofficial_Patch"));
+    assert(!strcmp(bl_patch_name("-foo 1 -GAME \"unofficial_patch_ru\""), "Unofficial_Patch_RU"));
+    assert(!strcmp(bl_loader_suffix("\\Loader\\python\\zvtool\\__init__.py"), "\\python\\zvtool\\__init__.py"));
+    assert(!bl_loader_suffix("\\loader\\python2") && !bl_loader_suffix("\\Vampire\\python"));
+}
+
 static void test_keyboard(void)
 {
     static uint32_t pixels[480*120];
@@ -39,6 +51,16 @@ static void test_keyboard(void)
     }
     assert(kb_hit(720, 532, 0) == KB_ENTER && kb_hit(720, 300, 0) == -1);
     assert(kb_char(10,0) == 'q' && kb_char(10,1) == 'Q');
+    int letters[256] = {0};
+    for (int i = 0; i < 40; i++) {
+        kb_draw(pixels, KB_ACTIVE | KB_RU | i);
+        letters[kb_text(i, 0, 1)]++;
+        letters[kb_text(i, 1, 1)]++;
+        assert(kb_text(i, 1, 0) == kb_char(i, 1));
+    }
+    for (int c = 0xc0; c <= 0xff; c++) assert(letters[c] == 1);
+    assert(letters[0xa8] == 1 && letters[0xb8] == 1);
+    assert(kb_hit(900, 520, 0) == KB_LANG);
     struct pointer_tap tap = {0};
     assert(!pointer_step(&tap, 9, 1, 308, 445));
     assert(!pointer_step(&tap, 10, 0, 0, 0));
@@ -79,6 +101,7 @@ static void test_map_mips(void)
 int main(void)
 {
     test_map_mips();
+    test_python_path();
     test_keyboard();
     test_geometry();
     assert(bl_texture_room(BL_DETAIL_UI, 128, 128, 63u<<20, 0, 19u<<20, 0, 8, 0) >= 128);

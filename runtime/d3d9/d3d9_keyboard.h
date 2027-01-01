@@ -23,6 +23,18 @@ static inline void kb_draw(uint32_t *pixels, unsigned state)
         {54,73,85,34,80},{20,8,62,8,20},{0,28,34,65,0},{0,65,34,28,0}
     };
     _Static_assert(sizeof font / sizeof font[0] == sizeof glyphs - 1, "key glyph count");
+    // Upper-case А..Я and Ё, in the same 5x7 grid as the Latin labels.
+    static const uint8_t cyrillic[33][5] = {
+        {126,9,9,9,126},{127,73,73,73,49},{127,73,73,73,54},{127,1,1,1,1},
+        {96,63,33,63,96},{127,73,73,73,65},{119,8,127,8,119},{34,65,73,73,54},
+        {127,32,16,8,127},{126,33,18,9,126},{127,8,20,34,65},{64,62,1,1,127},
+        {127,2,12,2,127},{127,8,8,8,127},{62,65,65,65,62},{127,1,1,1,127},
+        {127,9,9,9,6},{62,65,65,65,34},{1,1,127,1,1},{7,72,72,72,63},
+        {28,34,127,34,28},{99,20,8,20,99},{63,32,32,63,96},{15,16,16,16,127},
+        {127,64,127,64,127},{63,32,63,32,127},{1,127,72,72,48},{127,72,48,0,127},
+        {127,72,72,72,48},{34,65,73,73,62},{127,8,62,65,62},{70,41,25,9,127},
+        {126,75,74,75,66}
+    };
     static const char *const labels[] = {"SHIFT","ESC","SPACE","HACK","ENTER","HIDE"};
     for (int j = 0; j < 480 * 120; j++) pixels[j] = 0xff16110e;
     for (int i = 0; i < KB_COUNT; i++) {
@@ -35,15 +47,18 @@ static inline void kb_draw(uint32_t *pixels, unsigned state)
         for (int y = 1; y < 23; y++)
             for (int x = 1; x < width-1; x++)
                 pixels[(top+y)*480+left+x] = x==1 || y==1 || x==width-2 || y==22 ? edge : bg;
-        char single[2] = {kb_char(i, state & KB_UPPER),0};
+        int code = kb_text(i, state & KB_RU ? 1 : state & KB_UPPER, state & KB_RU);
+        char single[2] = {(char)code,0};
         if (single[0] >= 'a' && single[0] <= 'z') single[0] -= 32;
-        const char *word = i >= 40 ? labels[i-40] : i == 29 ? "DEL" : single;
+        const char *word = i == KB_LANG ? (state & KB_RU ? "EN" : "RU") : i >= 40 ? labels[i-40] : i == 29 ? "DEL" : single;
         int start = left + (width - (int)strlen(word)*12 + 2)/2;
         for (; *word; word++, start += 12) {
             const char *p = strchr(glyphs,*word);
-            if (!p) continue;
+            const uint8_t *shape = code == 0xa8 ? cyrillic[32] :
+                code >= 0xc0 && code <= 0xdf ? cyrillic[code - 0xc0] : p ? font[p-glyphs] : NULL;
+            if (!shape) continue;
             for (int x = 0; x < 5; x++) for (int y = 0; y < 7; y++)
-                if (font[p-glyphs][x] & (1 << y)) {
+                if (shape[x] & (1 << y)) {
                     uint32_t *out = pixels + (top+5+y*2)*480 + start+x*2;
                     out[0] = out[1] = out[480] = out[481] = i >= 40 || focus ? 0xffa6d9fc : 0xffd5e9ec;
                 }

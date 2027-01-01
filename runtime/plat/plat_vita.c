@@ -460,7 +460,7 @@ _Atomic unsigned vita_keyboard;
 
 // All text passes through the game's keyboard path, including the terminal's
 // own limits, password checks and command parsing.
-static void keyboard_key(int key, int upper, int down)
+static void keyboard_key(int key, int upper, int down, int russian)
 {
     if (key == KB_HACK) {
         if (down) key_by_name("ctrl", 1);
@@ -477,14 +477,14 @@ static void keyboard_key(int key, int upper, int down)
         if (base == '.') vk = 0xbe;
         if (base == '/') vk = 0xbf;
         if (upper && down) key_by_name("shift", 1);
-        pin_key(kb_scan(key), vk, down, kb_char(key, upper));
+        pin_key(kb_scan(key), vk, down, kb_text(key, upper, russian));
         if (upper && !down) key_by_name("shift", 0);
     }
 }
 
 static int keyboard_poll(SceCtrlData *pad, SceTouchData *t)
 {
-    static int enabled = -1, active, focus = 10, upper, top, contact, held = -1, held_shift;
+    static int enabled = -1, active, russian, focus = 10, upper, top, contact, held = -1, held_shift;
     static uint32_t last, swallow;
     static uint64_t select_start;
     if (enabled < 0) enabled = getenv("BL_GXM") && atoi(getenv("BL_GXM"));
@@ -492,7 +492,7 @@ static int keyboard_poll(SceCtrlData *pad, SceTouchData *t)
     uint32_t raw = pad->buttons, pressed = raw & ~last;
     last = raw;
     swallow &= raw;
-    if (held >= 0) keyboard_key(held, held_shift, 0), held = -1;
+    if (held >= 0) keyboard_key(held, held_shift, 0, russian), held = -1;
     if (!active && !vita_terminal_prompt) {
         if (pressed & SCE_CTRL_SELECT) select_start = plat_ms();
         if (raw & SCE_CTRL_SELECT) {
@@ -528,23 +528,25 @@ static int keyboard_poll(SceCtrlData *pad, SceTouchData *t)
     if (pressed & SCE_CTRL_SQUARE) key = 29;
     if (pressed & SCE_CTRL_TRIANGLE) key = KB_SPACE;
     if (pressed & SCE_CTRL_START) key = KB_ENTER;
-    if (pressed & SCE_CTRL_CIRCLE) key = KB_HIDE;
+    if (pressed & SCE_CTRL_SELECT) key = KB_LANG;
+    if (pressed & SCE_CTRL_CIRCLE) key = KB_ESC;
     if (t->reportNum && !contact) {
         key = kb_hit(t->report[0].x / 2, t->report[0].y / 2, top);
         if (key >= 0) focus = key;
     }
     contact = t->reportNum > 0;
     if (key == KB_SHIFT) upper ^= 1;
+    else if (key == KB_LANG) russian ^= 1;
     else if (key == KB_HIDE) active = 0;
     else if (key >= 0) {
-        keyboard_key(key, upper, 1);
+        keyboard_key(key, upper, 1, russian);
         held = key;
         held_shift = upper;
         if (key == KB_ENTER || key == KB_ESC) active = 0;
     }
     if (!active) upper = top = 0;
     unsigned state = active ? KB_ACTIVE | focus | (upper ? KB_UPPER : 0) | (top ? KB_TOP : 0)
-                   | (key == focus ? KB_PRESSED : 0) : 0;
+                   | (russian ? KB_RU : 0) | (key == focus ? KB_PRESSED : 0) : 0;
     atomic_store_explicit(&vita_keyboard, state, memory_order_relaxed);
     pad->buttons = 0;
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
