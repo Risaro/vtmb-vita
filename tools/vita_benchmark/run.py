@@ -121,6 +121,28 @@ def configure(a, directory):
     return flags
 
 
+def configuration_errors(flags, text):
+    errors = []
+    preset = flags.get('BL_PRESET')
+    size = flags.get('BL_INTERNAL_RES') or {
+        'PERFORMANCE':'480x272', 'BALANCED':'720x408', 'QUALITY':'960x544'
+    }.get(preset)
+    ring = flags.get('BL_RING_MB') or (3 if preset == 'PERFORMANCE' else None)
+    if size and 'internal '+size not in text:
+        errors.append('resolution unconfirmed')
+    if ring and f'[gxm] scratch {6//int(ring)} x {int(ring)*1024} KiB' not in text:
+        errors.append('scratch layout unconfirmed')
+    return errors
+
+
+def emulator_warnings(directory):
+    path = directory / 'emulator.log'
+    if not path.exists():
+        return None
+    with path.open('rb') as stream:
+        return sum(b'Unhandled SIGSEGV' in line for line in stream)
+
+
 def launch(a, out):
     exe = shutil.which(a.vita3k)
     if not exe:
@@ -220,8 +242,8 @@ def main():
         result['issues'].append('requested map absent')
     if a.scene=='STREAMING_TRANSITION' and 'sm_pier_1' not in result['maps']:
         result['issues'].append('transition absent')
-    if 'BL_INTERNAL_RES' in flags and 'internal '+flags['BL_INTERNAL_RES'] not in text:
-        result['issues'].append('resolution unconfirmed')
+    result['issues'].extend(configuration_errors(flags, text))
+    result['emulator_sigsegv_lines'] = emulator_warnings(out)
     if result['issues']:
         result['valid']=False
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n')

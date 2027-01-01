@@ -1,6 +1,7 @@
 """python3 tools/native/test_replacements.py (no game or SDK required)."""
 import json
 import unittest
+from hotspots import aggregate
 from audit_replacements import HERE, profile, validate
 
 
@@ -26,6 +27,14 @@ class ReplacementTest(unittest.TestCase):
 [prof] 81003000:20 3:6 81003010:4
 [prof] 81003000:3""", {0x81001000: 'bl_prof_frame', 0x81002000: 'loc_20114780'})
         self.assertEqual(rows, [(480, 100, {'loc_20114780':23, '3':6, 'unknown':4})])
+
+    def test_complete_intervals(self):
+        data = aggregate([(240, 100, {'1': 40}), (360, 100, {'1': 60}),
+                          (420, 100, {'1': 80, 'loc_20114780': 10})], 360)
+        self.assertEqual(data['unreported'], 10)
+        self.assertEqual(data['top'][0], dict(symbol='draw', samples=80, percent=80))
+        with self.assertRaises(ValueError):
+            aggregate([(360, 100, {'1': 40})], 360)
 
     def test_malformed_profile(self):
         for s in ('[prof] 200:1', '[prof] 1 samples, base 0x100\n[prof] 1:2', ''):

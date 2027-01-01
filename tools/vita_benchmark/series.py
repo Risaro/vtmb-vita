@@ -6,6 +6,7 @@ from pathlib import Path
 
 import dashboard
 import report
+from run import configuration_errors, emulator_warnings
 
 
 def refresh(directory):
@@ -14,7 +15,11 @@ def refresh(directory):
     text = (directory / "log.txt").read_text(errors="replace")
     metrics = report.summarize(text, old["environment"], old["scenario"], old["build"],
                                old["start"], old["end"])
-    metrics["issues"] = sorted(set(old["issues"] + metrics["issues"]))
+    metrics["issues"] = sorted(set(old["issues"] + metrics["issues"] +
+                                   configuration_errors(old["config"], text)))
+    metrics["emulator_sigsegv_lines"] = emulator_warnings(directory)
+    if metrics["issues"]:
+        metrics["valid"] = False
     metrics["valid"] &= old["valid"]
     metrics["eligible"] &= old["eligible"]
     if old["crash"]:

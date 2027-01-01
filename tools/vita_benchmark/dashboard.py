@@ -28,11 +28,12 @@ def update(data, files, reset=False):
     best = {env: {} for env in ENVIRONMENTS}
     for key, run in sorted(runs.items()):
         fps = run.get("fps_avg")
-        if (run.get("eligible") is False or run.get("mode", "production") != "production"
+        if (run.get("scenario") not in ("CITY", "BEACH") or run.get("eligible") is not True
+                or run.get("mode", "production") != "production"
                 or run.get("crash") is not False or not run.get("frames")
                 or not isinstance(fps, (int, float)) or not math.isfinite(fps)
-                or fps <= 0 or run.get("valid") is False
-                or run.get("complete") is False):
+                or fps <= 0 or run.get("valid") is not True
+                or run.get("complete") is not True):
             continue
         board = best[run["environment"]]
         scene = run["scenario"]
