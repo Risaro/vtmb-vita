@@ -25,7 +25,7 @@ MODES = {
     **dict.fromkeys(rain.MODES, ''),
     **dict.fromkeys(rain.PACKED, ''),
     'particle_half': '', 'no_gxm_draws': '',
-    'profile_scene': '', 'no_draw_commands': '',
+    'call_tree': '', 'profile_scene': '', 'no_draw_commands': '',
     'no_static_props': '+r_drawstaticprops 0', 'no_entities': '+r_drawentities 0',
     'no_precipitation': '+particles_enable_precipitation 0',
     'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
@@ -143,6 +143,8 @@ def configuration_errors(flags, text):
         'PERFORMANCE':'480x272', 'BALANCED':'720x408', 'QUALITY':'960x544'
     }.get(preset)
     ring = flags.get('BL_RING_MB') or (3 if preset == 'PERFORMANCE' else None)
+    if flags.get('BL_BENCH_MODE')=='call_tree' and '[tree-fn]' not in text:
+        errors.append('tree sampler unavailable')
     if flags.get('BL_DRAW_PROFILE') and not all(s in text for s in ('[encode]', '[decode]', '[drawprofile]', '[studio-window]')):
         errors.append('frame breakdown unavailable')
     if flags.get("BL_PARTICLE_SCALE") and not re.search(
@@ -243,8 +245,10 @@ def main():
     parser.add_argument('--end',type=int,default=600)
     parser.add_argument('--timeout',type=int,default=360)
     a = parser.parse_args()
-    if a.mode == 'no_gxm_draws' and (a.profile or a.start < 300 or a.start%60 or a.scene not in ('CITY','BEACH')):
-        parser.error('GXM isolation requires CITY or BEACH and full 60-frame windows after frame 300')
+    if a.mode in ('no_gxm_draws','no_draw_commands') and (a.profile or a.start < 300 or a.start%60 or a.scene not in ('CITY','BEACH')):
+        parser.error('Draw isolation requires CITY or BEACH and full 60-frame windows after frame 300')
+    if a.mode == 'call_tree' and (a.profile or a.start != 360 or a.end != 600 or a.scene not in ('CITY','BEACH')):
+        parser.error('Call tree requires CITY or BEACH with default frame window')
     if not re.fullmatch('[a-zA-Z0-9_-]{1,48}',a.label) or not 1<=a.start<a.end or a.end%60:
         parser.error('use a short alphanumeric label and end on a 60-frame boundary')
     if a.mode in rain.PACKED:

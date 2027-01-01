@@ -10,7 +10,15 @@ for token in "$id" "$prefix"; do
 done
 xvfb=${XVFB:-$PWD/build/emulator/isolated/usr/bin/Xvfb}
 (cd "$bench/$id" && sha256sum -c artifacts.sha256)
-for spec in 'BEACH production' 'BEACH no_gxm_draws' 'CITY no_gxm_draws' 'CITY production'; do
+case "${3:-gxm}" in
+    gxm) set -- 'BEACH production' 'BEACH no_gxm_draws' 'CITY no_gxm_draws' 'CITY production';;
+    phases) set -- 'BEACH profile_scene' 'BEACH no_draw_commands' 'BEACH no_static_props' 'BEACH no_entities' 'CITY profile_scene' 'CITY no_draw_commands';;
+    tree) set -- 'BEACH call_tree' 'CITY call_tree';;
+    models) set -- 'BEACH profile_scene' 'CITY profile_scene';;
+    beach) set -- 'BEACH profile_scene';;
+    *) exit 2;;
+esac
+for spec do
     set -- $spec
     name="${prefix}_${1}_$2"
     dir="$bench/runs/$name"
@@ -20,7 +28,7 @@ for spec in 'BEACH production' 'BEACH no_gxm_draws' 'CITY no_gxm_draws' 'CITY pr
         pid=$!
         trap 'kill "$pid" 2>/dev/null || true' EXIT
         python3 "$tool/run.py" --xvfb "$xvfb" "$bench/$id/eboot.bin" "$1" "$name" \
-            --ring 3 --reuse --direct-uniforms --cache-slots 64 --mode "$2"
+            --ring 3 --reuse --direct-uniforms --cache-slots 64 --mode "$2" --timeout 480
         wait "$pid"
         trap - EXIT
     fi
@@ -37,4 +45,7 @@ if not (run['scenario']==sys.argv[3] and run['eboot_sha256']==hashes['eboot.bin'
         and flags.get('BL_RING_MB')==3 and (run.get('subsystems') or {}).get('cache_slots')==64):
     raise SystemExit('unexpected run, preserve this capture and use a fresh label')
 PY
+    if [ "$2" = call_tree ]; then
+        python3 "$tool/tree.py" "$dir/log.txt" "$bench/$id/vtmb.elf" "$dir/tree.json"
+    fi
 done

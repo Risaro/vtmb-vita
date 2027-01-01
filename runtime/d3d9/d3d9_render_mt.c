@@ -13,6 +13,9 @@
 #include <unistd.h>
 
 #include "bl_prof.h"
+#ifdef BL_TREE
+#include "bl_tree.h"
+#endif
 #include "bl_vm.h"
 #include "d3d9_objects.h"
 #include "d3d9_render_mt.h"
@@ -106,6 +109,8 @@ static void waited(int why, uint64_t from) { waits[why].n++, waits[why].us += (u
 // use the corresponding address in the saved copy, including for DrawUP.
 static int profile_queue, profile_drop;
 static unsigned dropped;
+static unsigned draw_serial;
+unsigned bl_profile_draw_serial(void) { return draw_serial; }
 static struct { uint64_t state, draw, images, buffers; unsigned states, commands, textures, meshes; } decode;
 static struct { uint64_t us; unsigned draws; } encode;
 extern void bl_studio_window(unsigned) __attribute__((weak));
@@ -262,6 +267,9 @@ static void stop_at_exit(void)
 static void *render_main(void *arg)
 {
     (void)arg;
+#ifdef BL_TREE
+    bl_tree_register(1);
+#endif
 #ifdef BL_VITA
     plat_vita_pin("render", 4);
 #endif
@@ -724,6 +732,7 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
                      uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
 {
     MARK(PROF_DRAW);
+    if (profile_queue) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
         return;
@@ -798,6 +807,7 @@ void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     MARK(PROF_DRAW_UP);
+    if (profile_queue) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
         return;
@@ -943,6 +953,9 @@ void d3d_render_present(struct d3d_state *s)
     if (stats) phases();
     if (benchmark && presents % 60 == 0) {
         queue_report();
+#ifdef BL_TREE
+        bl_tree_frame(presents);
+#endif
         if (profile_queue) {
             plat_log("[encode] frame=%u calls=%u draw_us=%llu", presents, encode.draws, (unsigned long long)encode.us);
             if (profile_drop) {
@@ -1018,6 +1031,9 @@ void d3d_render_init(uint32_t window)
         stats = benchmark || getenv("BL_FRAME_STATS") != NULL;
         batch_size = n < 1 ? 1 : n > 64 ? 64 : (unsigned)n;
         game_thread = pthread_self();
+#ifdef BL_TREE
+        bl_tree_register(0);
+#endif
         uint32_t g = 0;
         if ((!e || atoi(e)) && be_threads()) g = bl_guest_malloc(RING + 64);
         if (g) {

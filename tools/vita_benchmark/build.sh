@@ -9,6 +9,10 @@ export TARGET=vita GAMEOS=1 X87=1 GAMEOS_BUNDLE=1 JOBS="${JOBS:-2}"
 export X87_OUT="${X87_OUT:-x87cpu35}" VITASDK="${VITASDK:-$HOME/vitasdk}"
 export PATH="$VITASDK/bin:$PATH"
 unset SKIP NATIVE NO_VPK EXTRA_LDFLAGS PYTHONOPTIMIZE
+if [ "${PROFILE_ELF_ONLY:-0}" = 1 ]; then
+    test -n "${PROFILE_A:-}${PROFILE_C:-}${TREE_PROFILE:-}"
+    export NO_VPK=1
+fi
 commit=$(git rev-parse HEAD)
 label=${1:-$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)}
 for name in "$label" "$X87_OUT"; do
@@ -70,6 +74,11 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     sh "$work/tools/build_runtime.sh"
     sh "$work/tools/link.sh"
     sha256sum -c "$OUT_DIR/modules.sha256"
+    if [ -n "${NO_VPK:-}" ]; then
+        cd "$OUT_DIR"
+        sha256sum vtmb.elf vtmb.velf eboot.bin > artifacts.sha256
+        exit 0
+    fi
     release=$(python3 -c 'from tools.pack_gameos import installer; print(installer())')
     python3 tests/check_gameos_vpk.py "$OUT_DIR" "$release"
     cd "$OUT_DIR"

@@ -212,6 +212,17 @@ def summarize(text, environment, scenario, build, start=360, end=600):
         result["issues"].append("unexpected gameplay map")
         result["valid"] = False
     result.update(_measure(rows) if complete else dict.fromkeys(METRICS))
+    if mode == "no_draw_commands":
+        rows_drop = [(int(f),int(c)) for f,c in re.findall(r"\[drop\] frame=(\d+) calls=(\d+)",text)
+                     if start < int(f) <= end]
+        if (start < 300 or start % 60 or end % 60 or result["draws"] != 0 or result["triangles"] != 0
+                or [f for f,c in rows_drop] != list(range(start+60,end+1,60))
+                or not rows_drop or not all(c > 0 for f,c in rows_drop)):
+            result["valid"] = False
+            result["issues"].append("draw producer isolation unconfirmed")
+    elif "[drop]" in text:
+        result.update(valid=False,eligible=False)
+        result["issues"].append("unexpected draw producer bypass")
     if mode == "no_gxm_draws":
         if (start < 300 or start%60 or end%60 or result["draws"]!=0 or result["triangles"]!=0
                 or not (result["subsystems"] or {}).get("bypassed_draws_per_frame")):

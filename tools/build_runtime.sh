@@ -52,10 +52,22 @@ PLAT=plat/plat_vita.c
 [ "${GAMEOS:-0}" = 1 ] && PLAT="$PLAT plat/gameos_start.c"
 case "$TARGET" in linux32|linux64) PLAT=plat/plat_linux32.c ;; esac
 # One compiler per core; xargs fails if any of them does.
-export CC CFLAGS HERE
+if [ "${TREE_PROFILE:-0}" = 1 ]; then
+    CFLAGS="$CFLAGS -DBL_TREE"
+    PLAT="$PLAT bl_tree.c"
+fi
+export CC CFLAGS HERE TREE_PROFILE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
     case "$f" in /*|com_gen.c) echo "$f" ;; *) echo "$HERE/runtime/$f" ;; esac
-done | xargs -P "${JOBS:-4}" -I{} sh -c '$CC $CFLAGS -c "$1" -o "obj/$(basename "$1" .c).o"' sh {}
+done | xargs -P "${JOBS:-4}" -I{} sh -c '
+    trace=
+    if [ "${TREE_PROFILE:-0}" = 1 ]; then
+        case "$1" in
+            */d3d9/*.c|*/bl_cache.c|*/bl_studio.c|*/bl_special.c|*/bl_rep.c|*/bl_bulk.c|*/bl_dsp.c|*/bl_crt.c|*/bl_sendtable.c|*/bl_kernel32.c|*/bl_hud.c)
+                trace="-finstrument-functions -finstrument-functions-exclude-file-list=.h" ;;
+        esac
+    fi
+    $CC $CFLAGS $trace -c "$1" -o "obj/$(basename "$1" .c).o"' sh {}
 
 rm -rf sr-src && mkdir sr-src && cp "$SUPPORT"/llasm_*.c sr-src/
 patch -s -d sr-src -p1 < "$REF/tools/sr-x87-flags.patch"
