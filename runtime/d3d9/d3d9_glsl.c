@@ -753,9 +753,24 @@ static void ps_samplers(struct gen *g, struct out *o, uint32_t mask)
         if (mask & (1u << i)) put(o, "uniform %s s%u;\n", tex_kind(g, i) == D3D_TEX_CUBE ? "samplerCube" : "sampler2D", i);
 }
 
+// The general tail asks the uniforms; a variant has the draw's own alpha comparison and fog in it (enum below). A `discard`
+// left in a program costs the chip its hidden surface removal even when it never runs.
 static void ps_tail(struct out *o, const struct d3d_shader_variant *v)
 {
-    if (v && v->omit_alpha_fog) {
+    static const char *const cmp[9] = { "", "false", "oc0.w < bl_alpha.x", "abs(oc0.w - bl_alpha.x) < 0.5 / 255.0",
+        "oc0.w <= bl_alpha.x + 0.5 / 255.0", "oc0.w > bl_alpha.x", "abs(oc0.w - bl_alpha.x) >= 0.5 / 255.0",
+        "oc0.w >= bl_alpha.x - 0.5 / 255.0", "true" };
+    static const char *const fog[5] = { "", "v_fog.x", "(bl_fog.y - v_fog.y) / (bl_fog.y - bl_fog.x)", "exp(-bl_fog.z * v_fog.y)",
+        "exp(-(bl_fog.z * v_fog.y) * (bl_fog.z * v_fog.y))" };
+    unsigned k = v ? v->omit_alpha_fog : 0;
+    if (k & D3D_TAIL_OWN) {
+        unsigned func = k & 15, mode = k >> 4 & 7;
+        if (func < 8) line(o, "if (!(%s)) discard;", cmp[func]);
+        if (mode) line(o, "oc0.xyz = mix(bl_fogc.xyz, oc0.xyz, clamp(%s, 0.0, 1.0));", fog[mode]);
+        line(o, "gl_FragColor = clamp(oc0, 0.0, 1.0);");
+        return;
+    }
+    if (k) {
         line(o, "gl_FragColor = clamp(oc0, 0.0, 1.0);");
         return;
     }

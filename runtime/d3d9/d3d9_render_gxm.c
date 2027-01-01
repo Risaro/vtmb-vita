@@ -213,7 +213,7 @@ static uint64_t overflow_us, fence_us;
 static unsigned fence_waits;
 static struct bl_vertex_snapshot last_vertex;
 static unsigned saved_uniforms, saved_draws;
-static int reuse_constants, specialize, direct_uniforms;
+static int reuse_constants, specialize, direct_uniforms, link_stages, drawing_points;
 static unsigned staging_saved;
 static unsigned specialized_draws, eligible_draws;
 static struct bl_resolution internal;
@@ -291,6 +291,20 @@ static int scene_forget(void)
     ntrash = n;
     return 1;
 }
+
+// BL_GXM_DUMP=<first>:<step>:<count>: those frames' scenes and draws go to gxm_dump.txt, their indices to gxm_dump.bin and the
+// text of every program to <hash>.cg in the user directory, for research/claude/agents/gxm_count.py.
+static struct { int on; unsigned from, step, count; FILE *text, *bin; } dump;
+static void dump_open(void)
+{
+    const char *e = getenv("BL_GXM_DUMP");
+    char path[256];
+    if (!e || sscanf(e, "%u:%u:%u", &dump.from, &dump.step, &dump.count) != 3 || !dump.step) return;
+    snprintf(path, sizeof path, "%s/gxm_dump.txt", plat_user_dir()), dump.text = fopen(path, "w");
+    snprintf(path, sizeof path, "%s/gxm_dump.bin", plat_user_dir()), dump.bin = fopen(path, "wb");
+    dump.on = dump.text && dump.bin;
+}
+static int dumping(void) { return dump.on && frame >= dump.from && frame < dump.from + dump.step * dump.count && (frame - dump.from) % dump.step == 0; }
 
 // --- shaders --------------------------------------------------------------------------------------
 
@@ -405,6 +419,11 @@ static struct shader *shader_from_cg(const char *cg, int pixel)
     struct shader *s = calloc(1, sizeof *s);
     s->hash = h, s->next = shaders[h % 512], shaders[h % 512] = s;
     char path[256];
+    if (dump.on) {
+        snprintf(path, sizeof path, "%s/%016llx.cg", plat_user_dir(), (unsigned long long)h);
+        FILE *c = fopen(path, "w");
+        if (c) fputs(cg, c), fclose(c);
+    }
     snprintf(path, sizeof path, "%s/shader_cache_gxm/bl1-%016llx.gxp", plat_user_dir(), (unsigned long long)h);
     FILE *f = fopen(path, "rb");
     if (f) {
@@ -998,6 +1017,9 @@ static SceGxmRenderTarget *render_target(uint32_t w, uint32_t h)
     return rt;
 }
 
+static int load_depth = 1;    // BL_GXM_DEPTH_LOAD=1: as before, every scene reads the depth of the one before from memory
+static int depth_cleared;     // the next scene starts with a clear of all its depth and stencil
+
 static void end_scene(void)
 {
     if (!in_scene) return;
@@ -1070,7 +1092,7 @@ static void begin(struct obj *color, struct obj *depth)
         if (!d->depth && (d->depth = gpu_alloc(dw * dh * 4))) memset(at(d->depth), 0xFF, dw * dh * 4), rt_bytes += d->depth->size;
         if (d->depth) {
             GXM(sceGxmDepthStencilSurfaceInit(&ds, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24, SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, dw, at(d->depth), NULL));
-            sceGxmDepthStencilSurfaceSetForceLoadMode(&ds, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+            if (!depth_cleared) sceGxmDepthStencilSurfaceSetForceLoadMode(&ds, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
             sceGxmDepthStencilSurfaceSetForceStoreMode(&ds, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
             has = 1;
         }
@@ -1082,6 +1104,7 @@ static void begin(struct obj *color, struct obj *depth)
         GXM(r);
         return;
     }
+    if (dumping()) fprintf(dump.text, "%u scene %p %ux%u depth %p load %d\n", frame, (void *)color, t->w, t->h, has ? (void *)depth : NULL, !depth_cleared);
     t->seen = frame;
     state_cache.valid = 0;
     bound_textures = bound_streams = 0;
@@ -1167,6 +1190,7 @@ static void clear_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t 
     if (x1 > (int32_t)scene_w) x1 = (int32_t)scene_w;
     if (y1 > (int32_t)scene_h) y1 = (int32_t)scene_h;
     if (x1 <= x0 || y1 <= y0) return;
+    if (dumping()) fprintf(dump.text, "%u clear %u %d %d %d %d\n", frame, flags, (int)x0, (int)y0, (int)x1, (int)y1);
     if (recording) record_quad(REC_CLEAR, (const int32_t[4]){ x0, y0, x1, y1 }, flags, color, z, stencil, NULL, NULL);
     plain_state();
     viewport(0, 0, scene_w, scene_h, 0, 1);
@@ -1225,6 +1249,7 @@ void gxm_render_init(uint32_t window)
     bench = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
     frame_stats = bench || getenv("BL_FRAME_STATS") != NULL;
     if (ready) return;
+    dump_open();
     char dir[256];
     snprintf(dir, sizeof dir, "%s/shader_cache_gxm", plat_user_dir());
     sceIoMkdir(dir, 0777);
@@ -1273,7 +1298,12 @@ void gxm_render_init(uint32_t window)
     if (!sp.bufferMem) bl_fatal("no memory for GXM shader patcher");
     GXM(sceGxmShaderPatcherCreate(&sp, &patcher));
     if (!patcher) bl_fatal("no GXM shader patcher");
-    specialize = getenv("BL_GXM_SPECIALIZE") && atoi(getenv("BL_GXM_SPECIALIZE"));
+    // BL_GXM_SPECIALIZE: 0 one pixel program for every fog and alpha test, 1 another without either, 2 one for each.
+    specialize = getenv("BL_GXM_SPECIALIZE") ? atoi(getenv("BL_GXM_SPECIALIZE")) : 2;
+    // BL_GXM_LINK=0: vertex programs hand over everything, not only what the pixel program reads.
+    link_stages = !getenv("BL_GXM_LINK") || atoi(getenv("BL_GXM_LINK"));
+    load_depth = getenv("BL_GXM_DEPTH_LOAD") && atoi(getenv("BL_GXM_DEPTH_LOAD"));
+    plat_log("[gxm] pixel programs %d, linked %d, depth always loaded %d", specialize, link_stages, load_depth);
     direct_uniforms = getenv("BL_DIRECT_UNIFORMS") && atoi(getenv("BL_DIRECT_UNIFORMS"));
     reuse_constants = getenv("BL_VS_REUSE") && atoi(getenv("BL_VS_REUSE"));
     const char *layout = getenv("BL_RING_MB");
@@ -1475,7 +1505,7 @@ static int attribute_format(uint8_t type, uint8_t *fmt, uint8_t *n)
     return 1;
 }
 
-struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra, omit_alpha_fog; uint16_t pad[2]; const struct shader *v, *p; int nvc, npc, indexed; struct program *next; struct cg_registers vertex, pixel; };
+struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra, omit_alpha_fog; uint16_t points, pad; const struct shader *v, *p; int nvc, npc, indexed; struct program *next; struct cg_registers vertex, pixel; };
 #define KEY offsetof(struct program, v)
 static struct program *programs[1024];
 static struct { const struct program *p; const struct d3d_shader_info *info; uint32_t *vu, *pu; uint32_t ns; int code; } last_setup;
@@ -1527,7 +1557,12 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     if (!s->rs[28] && (!s->rs[15] || s->rs[25] == 8)) {
         k.omit_alpha_fog = specialize != 0;
         if (bench) eligible_draws++;
+    } else if (specialize > 1) {
+        uint32_t func = s->rs[15] ? s->rs[25] : 8, table = s->rs[35];
+        if (func >= 1 && func <= 8)
+            k.omit_alpha_fog = (uint16_t)(D3D_TAIL_OWN | (!s->rs[28] ? 0 : table == 3 ? 2 : table == 1 ? 3 : table == 2 ? 4 : 1) << 4 | func);
     }
+    k.points = (uint16_t)(link_stages && drawing_points);
     k.vs = vcode ? s->vs->serial : (1ull << 63) | (uint64_t)d3d_ff_vs_index(&fv);
     k.ps = pcode ? s->ps->serial : (1ull << 63) | (uint64_t)d3d_ff_ps_index(&fp);
     for (int i = 0; i < 16; i++) {
@@ -1556,7 +1591,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         p->next = programs[h], programs[h] = p;
         struct d3d_shader_variant vv, pv;
         memset(&vv, 0, sizeof vv), memset(&pv, 0, sizeof pv);
-        pv.omit_alpha_fog = k.omit_alpha_fog;
+        pv.omit_alpha_fog = (uint8_t)k.omit_alpha_fog;
         memcpy(pv.tex_kind, k.tex_kind, 16), memcpy(pv.projected, k.projected, 16), memcpy(pv.signed_tex, k.signed_tex, 16);
         vv.input_kind[0] = (uint8_t)(k.bgra & 0xff), vv.input_kind[1] = (uint8_t)(k.bgra >> 8);
         const struct shader_src *vt = d3d_shader_text(k.vs, &vv, vcode, NULL, &fv, 0), *pt = d3d_shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
@@ -1569,8 +1604,15 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
                 if (!vt->relative) d3d_cg_pack(vc, 0, &p->vertex);
                 if (!pt->relative) d3d_cg_pack(pc, 1, &p->pixel);
             }
-            p->v = shader_from_cg(vc, 0), p->p = shader_from_cg(pc, 1);
-            free(text), free(vc), free(pc);
+            struct cg_link link;
+            char *lv = NULL, *lp = NULL;
+            if (link_stages) d3d_cg_reads(pc, &link), lv = d3d_cg_link(vc, 0, &link, k.points), lp = d3d_cg_link(pc, 1, &link, 0);
+            if (lv && lp) {
+                p->v = shader_from_cg(lv, 0), p->p = shader_from_cg(lp, 1);
+                if (!p->v->prog || !p->p->prog) p->v = p->p = NULL;
+            }
+            if (!p->v) p->v = shader_from_cg(vc, 0), p->p = shader_from_cg(pc, 1);
+            free(text), free(vc), free(pc), free(lv), free(lp);
         }
         if (vt->relative && !p->indexed) p->indexed = 256;
         p->nvc = vt->relative ? p->indexed : d3d_highest_const(&vt->info, 256), p->npc = pt->relative ? 224 : d3d_highest_const(&pt->info, 224);
@@ -1808,6 +1850,27 @@ static int warp_main_view(float m[9], float eye[3])
     // The difference of large numbers: smoothed.
     warp.near = warp.near > 0 && fabsf(near - warp.near) < warp.near * 0.5f ? warp.near + (near - warp.near) * 0.05f : near;
     return 1;
+}
+
+static void dump_draw(const struct d3d_state *s, SceGxmPrimitiveType mode, int wide, const void *ix, uint32_t verts)
+{
+    const uint32_t *rs = s->rs;
+    const struct program *p = last_setup.p;
+    fprintf(dump.text, "%u draw mode %x verts %u at %ld wide %d vs %016llx ps %016llx blend %u test %u fog %u z %u%u%u mask %u bones %d verts-in", frame,
+            (unsigned)mode, verts, ftell(dump.bin), wide, (unsigned long long)p->v->hash, (unsigned long long)p->p->hash, rs[27],
+            rs[15] ? rs[25] : 8, rs[28], rs[7], rs[14], rs[23], rs[168], p->indexed);
+    for (uint32_t i = 0; i < last_setup.ns; i++) {
+        const uint8_t *d = bound_stream[i];
+        fprintf(dump.text, " %s:%p", d >= pool && d < pool + pool_size[0] ? "cdram" : d >= ring && d < ring + segments * SEG ? "ring" : "ram", (const void *)d);
+    }
+    fprintf(dump.text, " strides");
+    for (int i = 0; i < 16; i++) if (s->stream[i]) fprintf(dump.text, " %u", s->stream_stride[i]);
+    fputc('\n', dump.text);
+    static uint8_t part[4096];  // the emulator cannot write a file straight from memory it guards
+    for (uint32_t at = 0, n = verts * (wide ? 4 : 2); at < n; at += sizeof part) {
+        uint32_t k = n - at < sizeof part ? n - at : sizeof part;
+        memcpy(part, (const uint8_t *)ix + at, k), fwrite(part, 1, k, dump.bin);
+    }
 }
 
 static const uint8_t rec_rs[] = { 7, 14, 22, 23, 52, 53, 54, 55, 56, 57, 58, 59, 174, 175, 195 };
@@ -2196,6 +2259,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     int parallel = mesh && mesh->bytes && d3d_mesh_begin(mesh);
     if (!parallel && mesh && mesh->bytes) memcpy(mesh->dst, mesh->src, mesh->bytes);
     if (warp.hz && !replay.on && s->vs && scene_depth && scene_color == s->back_buffer) warp_view(s);
+    drawing_points = type == 1;
     int ok = setup(s, base, stride, wide);
     if (parallel) {
         uint64_t t = plat_us();
@@ -2232,6 +2296,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
     }
     GXM(sceGxmDraw(ctx, mode, wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, ix, verts));
     ndraws++;
+    if (dumping()) dump_draw(s, mode, wide, ix, verts);
     if (replay.on && scene_color == s->back_buffer) record_draw(s, mode, wide, ix, verts);
     if (bench && type >= 4 && type <= 6) triangles += count;
 }
@@ -2332,7 +2397,11 @@ void gxm_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint3
                       uint32_t stencil)
 {
     if (!ready || !s->render_target[0]) return;
+    const struct obj *rt = s->render_target[0], *ds = s->depth_stencil;
+    depth_cleared = !load_depth && ds && (flags & 6) == 6 && !(count && rects) && !s->viewport[0] && !s->viewport[1] && s->viewport[2] >= rt->width &&
+                    s->viewport[3] >= rt->height && rt->width >= ds->width && rt->height >= ds->height;
     begin(s->render_target[0], s->depth_stencil);
+    depth_cleared = 0;
     if (!in_scene) return;
     if (!s->depth_stencil) flags &= 1;
     if (!(flags & 7)) return;
@@ -2384,6 +2453,7 @@ void gxm_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uin
     viewport(0, 0, w, h, 0, 1);
     clip(0, 0, (int32_t)scene_w, (int32_t)scene_h);
     bind_texture(0, t, filter != 1 ? smooth : nearest);
+    if (dumping()) fprintf(dump.text, "%u copy %p %p\n", frame, (void *)o, (void *)dst);
     if (replay.on && is_screen(dst)) record_quad(REC_BLIT, NULL, 0, 0, 0, 0, q, uv);
     quad(blit_ps, opaque, 0, q, uv, 0, NULL);
 }
@@ -2865,6 +2935,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
         warp.usable = 1, warp.fresh++;
         warp.due = now;  // next thing gxm_render_idle does
     }
+    if (dumping()) fflush(dump.text), fflush(dump.bin);
     frame++;
     if (frame == 4 || frame == 60 || frame == 240 || frame == 600)
         plat_log("[startup] submitted frame %lu", (unsigned long)frame);

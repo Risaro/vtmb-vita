@@ -327,3 +327,131 @@ void d3d_cg_pack(char *cg, int pixel, struct cg_registers *map)
         p = end + 1;
     }
 }
+
+// --- what passes between the stages ---------------------------------------------------------------
+// Every vertex program of d3d9_glsl.c writes two colours, eight 4-component coordinates and the fog: 46 numbers a vertex in the
+// chip's parameter buffer, of which a draw reads six or so.
+
+static const char *const between[11] = { "v_d0", "v_d1", "v_t0", "v_t1", "v_t2", "v_t3", "v_t4", "v_t5", "v_t6", "v_t7", "v_fog" };
+
+static int word_char(char c) { return isalnum((unsigned char)c) || c == '_'; }
+
+static const char *next_word(const char *p, const char *w)
+{
+    size_t n = strlen(w);
+    for (const char *q = p; (q = strstr(q, w)); q += n)
+        if (!(q > p && word_char(q[-1])) && !word_char(q[n])) return q;
+    return NULL;
+}
+
+// Components read by the word at p: a swizzle straight after it, or after the brackets that hold nothing else; or all four.
+static int reads(const char *body, const char *p, size_t n)
+{
+    const char *q = p + n;
+    if (*q == ')' && p - body >= 2 && p[-1] == '(' && !word_char(p[-2])) q++;
+    if (*q != '.') return 4;
+    int most = 0;
+    for (q++; *q >= 'a' && *q <= 'z'; q++) {
+        int c = *q == 'x' ? 1 : *q == 'y' ? 2 : *q == 'z' ? 3 : 4;
+        if (c > most) most = c;
+    }
+    return most ? most : 4;
+}
+
+static int most_read(const char *body, const char *from, const char *w)
+{
+    int most = 0;
+    for (const char *p = from; (p = next_word(p, w)); p += strlen(w)) {
+        int c = reads(body, p, strlen(w));
+        if (c > most) most = c;
+    }
+    return most;
+}
+
+void d3d_cg_reads(const char *cg, struct cg_link *link)
+{
+    memset(link->n, 4, sizeof link->n);
+    const char *body = strstr(cg, "void main()");
+    if (!body) return;
+    // A D3D program starts by copying them all to its registers v<n> and t<n>.
+    const char *v = strstr(body, "vec4 v0 = v_d0, v1 = v_d1;"), *t = strstr(body, "vec4 t0 = v_t0, t1 = v_t1,");
+    const char *rest = body;
+    if (v && t) rest = strchr(t, '\n');
+    else if (v || t) return;
+    if (!rest) return;
+    for (int i = 0; i < 11; i++) {
+        int n = most_read(body, rest, between[i]);
+        if (v && i < 10) {
+            char reg[4] = { i < 2 ? 'v' : 't', (char)('0' + (i < 2 ? i : i - 2)), 0 }, set[8];
+            snprintf(set, sizeof set, "%s = ", reg);
+            const char *p = next_word(rest, reg);
+            // In ps_1_x a texture read replaces the whole register: what follows reads that, not the coordinates.
+            int replaced = 0;
+            if (p && !strncmp(p, set, strlen(set))) {
+                const char *s = p, *e = strchr(p, '\n'), *again = next_word(p + 1, reg);
+                while (s > body && s[-1] == ' ') s--;
+                replaced = s[-1] == '\n' && e && (!again || again > e);
+                int depth = 0;
+                for (const char *b = body; b < p; b++) depth += (*b == '{') - (*b == '}');
+                replaced &= depth == 1;
+            }
+            int m = replaced ? 0 : most_read(body, rest, reg);
+            if (m > n) n = m;
+        }
+        link->n[i] = (uint8_t)(!n ? 0 : i < 2 ? 4 : i == 10 ? 2 : n < 2 ? 2 : n);
+    }
+}
+
+char *d3d_cg_link(const char *cg, int pixel, const struct cg_link *link, int points)
+{
+    const char *end = strrchr(cg, '}');
+    if (!end) return NULL;
+    struct buf b = { 0 };
+    int found = 0;
+    for (const char *p = cg; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) + 1 : strlen(p);
+        char type[16], name[32], sem[16], ln[200];
+        if (!pixel && p <= end && end < p + n) {
+            // The values live in globals: hand over the components that are read.
+            add(&b, p, (size_t)(end - p));
+            for (int i = 0; i < 11; i++) {
+                static const char *const part[5] = { "", "", ".xy", ".xyz", "" };
+                if (!link->n[i]) continue;
+                snprintf(ln, sizeof ln, "    %s_o = %s%s;\n", between[i], between[i], i == 10 ? "" : part[link->n[i]]);
+                adds(&b, ln);
+            }
+            add(&b, end, (size_t)(p + n - end));
+            p += n;
+            continue;
+        }
+        if (!pixel && !points && !strncmp(p, "varying out float gl_PointSize", 30)) {
+            adds(&b, "static float gl_PointSize;\n");
+            p += n;
+            continue;
+        }
+        int k = -1;
+        if (n < sizeof ln && !strncmp(p, pixel ? "varying in " : "varying out ", pixel ? 11 : 12) &&
+            sscanf(p + (pixel ? 11 : 12), "%15s %31s : %15[A-Z0-9]", type, name, sem) == 3)
+            for (int i = 0; i < 11; i++) if (!strcmp(name, between[i])) k = i;
+        if (k < 0) { add(&b, p, n); p += n; continue; }
+        found++;
+        int c = link->n[k], all = k == 10 ? 2 : 4;
+        if (!pixel) {
+            snprintf(ln, sizeof ln, "static %s %s;\n", type, name);
+            adds(&b, ln);
+            if (c) snprintf(ln, sizeof ln, "varying out float%d %s_o : %s;\n", c, name, sem), adds(&b, ln);
+        } else if (c == all) {
+            add(&b, p, n);
+        } else if (!c) {
+            snprintf(ln, sizeof ln, "#define %s %s(0.0)\n", name, type);
+            adds(&b, ln);
+        } else {
+            snprintf(ln, sizeof ln, "varying in float%d %s_o : %s;\n#define %s vec4(%s_o, %s)\n", c, name, sem, name, name, c == 2 ? "0.0, 1.0" : "1.0");
+            adds(&b, ln);
+        }
+        p += n;
+    }
+    if (found != 11) { free(b.s); return NULL; }
+    return b.s;
+}

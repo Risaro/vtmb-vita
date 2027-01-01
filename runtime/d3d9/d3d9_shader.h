@@ -34,6 +34,9 @@ struct d3d_shader_info {
 };
 
 // What the generated code depends on beyond the bytecode.
+// omit_alpha_fog: 0 asks the uniforms, 1 neither; D3D_TAIL_OWN | fog << 4 | func: this fog mode (0-4, as bl_fog.w) and
+// alpha comparison (1-8, D3DCMPFUNC) only.
+enum { D3D_TAIL_OWN = 0x80 };
 struct d3d_shader_variant {
     uint8_t omit_alpha_fog;
     uint8_t input_kind[D3D_SHADER_MAX_INPUTS];   // vertex: enum d3d_input_kind per v<n>
