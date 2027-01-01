@@ -12,28 +12,29 @@ Use the current repository and existing artifacts first. These commands check co
 set -e
 export VITASDK=${VITASDK:-$HOME/vitasdk}
 export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
-for id in cpu46 phases46 attrib46 tree46; do
+for id in cpu46 phases46 attrib46 stack46; do
     (cd build/bench/$id && sha256sum -c artifacts.sha256)
     sha256sum --quiet -c build/bench/$id/modules.sha256
 done
 sh tools/vita_benchmark/breakdown.sh
-sh tools/vita_benchmark/isolate.sh tree46 tree46 tree
+sh tools/vita_benchmark/isolate.sh stack46 stack46 tree
+python3 tools/vita_benchmark/stack_report.py stack46 stack46_BEACH_call_tree stack46_CITY_call_tree
 sh tools/vita_benchmark/isolate.sh attrib46 attrib46 beach
 sh tools/vita_benchmark/phase_report.sh
 sh tools/vita_benchmark/test.sh
 ```
 
-The phase build overlays `8b5b773` from profile/laneA and `45cfa72` from profile/laneC on coordinator commit `465b45c`. The attribution build uses `7bb1b66` for C and the runtime at `9ae7f81`. The tree build uses the generator on profile/laneB with the runtime at `9ae7f81`. Use the saved source snapshots and manifests for exact comparisons. Keep any new builds in fresh directories. When recreating the setup with no profiling builds present, first prepare guest46 as described below, then run the following from the coordinator with the lane branches available.
+The phase build overlays `8b5b773` from profile/laneA and `45cfa72` from profile/laneC on coordinator commit `465b45c`. The attribution build uses `7bb1b66` for C and the runtime at `9ae7f81`. The current stack build uses the generator on profile/laneB with thread stack range checks. The first tree46 build used the previous runtime at `9ae7f81`. Its sample window ran nearly ten times slower. The partial result is deliberately excluded. Use the saved source snapshots and manifests for exact comparisons. Keep any new builds in fresh directories. When recreating the setup with no profiling builds present, first prepare guest46 as described below, then run the following from the coordinator with the lane branches available.
 
 ```sh
 git worktree add --detach build/bench/laneB deec7e7
 (cd build/bench/laneB && mkdir -p build/tools && sh tools/x87/build.sh && sh tests/x87_tree.sh)
 PROFILE_A=8b5b773 PROFILE_C=45cfa72 X87_OUT=guest46 sh tools/vita_benchmark/build.sh phases46
 PROFILE_A=8b5b773 PROFILE_C=7bb1b66 PROFILE_ELF_ONLY=1 X87_OUT=guest46 sh tools/vita_benchmark/build.sh attrib46
-sh tools/vita_benchmark/build_tree.sh
+sh tools/vita_benchmark/build_tree.sh stack46
 ```
 
-The tree sampler covers translated engine, StudioRender, MaterialSystem and shaderapidx9 functions and selected runtime and D3D9 sources. It samples both lanes over presents 360–540. Waits, callbacks, uninstrumented children and probe overhead affect the estimates. Treat tail transfers as replacements of the current stack entry. Validate the symbol slide, lost samples and stack errors before using the rankings. To collect ARM disassembly against uninstrumented CPU46 use a fresh output directory with `python3 tools/vita_benchmark/hot_arm.py build/bench/cpu46/vtmb.elf build/bench/arm-next build/bench/runs/tree46_{BEACH,CITY}_call_tree/tree.json` in Bash or Zsh. Keep raw disassembly local. For the isolated instruction-count fixture see [the BSP trace](tools/vita_benchmark/guest_trace.md).
+The tree sampler covers translated engine, StudioRender, MaterialSystem and shaderapidx9 functions and selected runtime and D3D9 sources. It samples both lanes over presents 360–540. Waits, callbacks, uninstrumented children and probe overhead affect the estimates. Treat tail transfers as replacements of the current stack entry. Validate the symbol slide, lost samples and stack errors before using the rankings. To collect ARM disassembly against uninstrumented CPU46 use a fresh output directory with `python3 tools/vita_benchmark/hot_arm.py build/bench/cpu46/vtmb.elf build/bench/arm-next build/bench/runs/stack46_{BEACH,CITY}_call_tree/tree.json` in Bash or Zsh. Keep raw disassembly local. For the isolated instruction-count fixture see [the BSP trace](tools/vita_benchmark/guest_trace.md).
 
 ## Earlier CPU35–46 series
 

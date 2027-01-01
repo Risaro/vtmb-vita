@@ -53,7 +53,8 @@ def profile(text, mode):
     if '[studio-draws]' in text:
         import attribution
         result['studio_draws'] = attribution.summarize(text)
-        if not result['studio_draws']:
+        if (not result['studio_draws'] or mode != 'no_draw_commands' and
+                abs(result['studio_draws']['producer']-result['encode']['calls']) > 0.0001):
             raise ValueError('invalid draw attribution')
     return result
 
@@ -154,6 +155,17 @@ def markdown(data):
         for label,part in parts.items():
             c = part['draw_classes']
             lines.append(f"| {label} | {part['model_delta']:.1f} | {part['draw_delta']:.2f} | {c['opaque']:.2f} | {c['tested']:.2f} | {c['blended']:.2f} | {part['delta_ms']:.2f} | {part['studio_delta_ms']:.2f} |")
+        lines.append('')
+    for name,r in data['runs'].items():
+        s = r.get('studio_draws')
+        if not s:
+            continue
+        lines += ['## '+name+' producer attribution', '',
+                  f"DrawModel issued {s['attributed']:.2f} of {s['producer']:.2f} producer draw entries per frame. The other {s['outside']:.2f} entries came from outside DrawModel. Replaying a captured HUD can add GXM draws without a new producer entry.",
+                  '', 'The three most frequently submitted models in each 60-frame window were logged. Counts below are lower bounds.', '',
+                  '| Model | Model calls/frame | Producer draws/frame |','|---|---:|---:|']
+        for leader in s['leaders']:
+            lines.append(f"| `{leader['name']}` | {leader['calls']:.2f} | {leader['draws']:.2f} |")
         lines.append('')
     return '\n'.join(lines)
 

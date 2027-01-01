@@ -20,6 +20,7 @@ The AC screen requires at least three mains samples and at least 2500 MHz at eve
 | break46_BEACH_no_entities | True | 45.48 | 55.93 | 177.6 | 2.32 | 0.06 |
 | break46_CITY_profile_scene | True | 69.14 | 85.45 | 459.8 | 7.08 | 0.06 |
 | break46_CITY_no_draw_commands | True | 60.65 | 77.39 | 0.0 | 0.00 | 0.04 |
+| attrib46_BEACH_profile_scene | True | 108.42 | 117.83 | 912.8 | 12.80 | 0.06 |
 
 | Diagnostic contrast | Frame difference (ms) | Difference (%) | Draws removed |
 |---|---:|---:|---:|
@@ -44,6 +45,7 @@ Engine phases use frames 360–599 because Present precedes the end of screen pr
 | break46_BEACH_no_entities | 13.199 | 1.204 | 30.475 | 0.598 | 0.000 | 0.843 | 0.196 | 0.158 | 0.181 | 0.000 | 0.000 |
 | break46_CITY_profile_scene | 23.884 | 1.339 | 42.937 | 0.933 | 14.937 | 2.292 | 0.740 | 0.333 | 0.549 | 0.090 | 0.000 |
 | break46_CITY_no_draw_commands | 21.109 | 1.222 | 37.393 | 0.995 | 12.057 | 0.000 | 0.007 | 0.000 | 0.000 | 0.035 | 0.000 |
+| attrib46_BEACH_profile_scene | 20.880 | 1.287 | 85.367 | 0.828 | 23.693 | 4.782 | 1.441 | 0.625 | 1.015 | 0.054 | 0.000 |
 
 The JSON includes nested compatibility counts. Each successive condition narrows the previous set. A matching pair still requires hazard and visibility checks. A model flag or sampler name alone cannot identify a Source pass.
 
@@ -55,3 +57,15 @@ The entity switch also suppresses static props. The second row therefore starts 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | static_toggle | 183.0 | 340.78 | 320.78 | 11.00 | 9.00 | 21.55 | 12.10 |
 | remaining_entity_effects | 52.0 | 393.46 | 272.55 | 9.00 | 111.91 | 42.91 | 11.81 |
+
+## attrib46_BEACH_profile_scene producer attribution
+
+DrawModel issued 589.03 of 904.89 producer draw entries per frame. The other 315.86 entries came from outside DrawModel. Replaying a captured HUD can add GXM draws without a new producer entry.
+
+The three most frequently submitted models in each 60-frame window were logged. Counts below are lower bounds.
+
+| Model | Model calls/frame | Producer draws/frame |
+|---|---:|---:|
+| `character/npc/common/Cop_Variant/Regular_Cop/Regular_Cop.mdl` | 5.00 | 105.00 |
+| `scenery/furniture/arcade/rampage.mdl` | 7.00 | 49.00 |
+| `scenery/furniture/lightc/lightc.mdl` | 6.00 | 42.00 |

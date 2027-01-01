@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef BL_VITA
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 #define DEPTH 256
 #define SLOTS 8192
@@ -21,6 +24,28 @@ struct lane {
 };
 static struct lane lanes[2];
 static _Thread_local struct stack *local;
+#if defined(BL_VITA) && defined(__arm__)
+static struct bounds { uintptr_t low, size; } bounds[2];
+static _Atomic unsigned ready;
+
+static inline uintptr_t stack_address(void)
+{
+    uintptr_t sp;
+    __asm__ volatile ("mov %0, sp" : "=r"(sp));
+    return sp;
+}
+
+static inline struct stack *current_stack(void)
+{
+    if (atomic_load_explicit(&ready, memory_order_acquire) != 3) return local;
+    uintptr_t sp = stack_address();
+    if (sp - bounds[0].low < bounds[0].size) return &lanes[0].stack;
+    if (sp - bounds[1].low < bounds[1].size) return &lanes[1].stack;
+    return local;
+}
+#else
+static inline struct stack *current_stack(void) { return local; }
+#endif
 static _Atomic unsigned active;
 static pthread_t sampler;
 static uint64_t start;
@@ -28,12 +53,21 @@ static uint64_t start;
 void bl_tree_register(int lane)
 {
     local = &lanes[lane].stack;
+#if defined(BL_VITA) && defined(__arm__)
+    SceKernelThreadInfo info = { .size = sizeof info };
+    if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &info) < 0 || !info.stack || info.stackSize <= 0) return;
+    uintptr_t sp = stack_address(), base = (uintptr_t)info.stack, size = (uintptr_t)info.stackSize;
+    if (sp - base >= size || base + size < base) return;
+    bounds[lane] = (struct bounds){base,size};
+    atomic_fetch_or_explicit(&ready, 1u << lane, memory_order_release);
+    plat_log("[tree-stack] lane %u size %u", lane, (unsigned)size);
+#endif
 }
 
 static inline void event(unsigned id, int entering)
 {
     if (!atomic_load_explicit(&active, memory_order_relaxed)) return;
-    struct stack *s = local;
+    struct stack *s = current_stack();
     if (!s) return;
     unsigned n = atomic_load_explicit(&s->n, memory_order_relaxed);
     unsigned seq = atomic_load_explicit(&s->seq, memory_order_relaxed);

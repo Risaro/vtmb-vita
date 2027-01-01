@@ -405,9 +405,20 @@
         "vtmb_ru.vpk": "d1b064feca09291a479c2aa0d758b3948a10ee555ff4b543bf37aa71b6442dee"
       },
       "diagnostic": true
+    },
+    "stack46": {
+      "path": "build/bench/stack46",
+      "sha256": {
+        "vtmb.elf": "aca9149155fa74eb7d2d0174c6eb245f1ecee0c72231cad6b83e86937824c5bb",
+        "vtmb.velf": "a4f5a30b18b36a7db93cfa7b67b7b5c71fedebc787a050028318a5c761f105c5",
+        "eboot.bin": "fb061ae2773add94bc0588e3063e660e7c4266d3381d7d162efb64eb3281d8c3"
+      },
+      "diagnostic": true,
+      "guest": "tree46",
+      "runtime": "runtime/bl_tree.c with checked stack bounds"
     }
   },
-  "last_successful_build": "tree46",
+  "last_successful_build": "stack46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -1372,7 +1383,8 @@
       }
     },
     "discarded": [
-      "break46_CITY_profile_scene_interrupted stopped at frame 150 before sampling. Replacement completed."
+      "break46_CITY_profile_scene_interrupted stopped at frame 150 before sampling. Replacement completed.",
+      "tree46_BEACH_call_tree manually terminated after frame 420. Mean frame time rose from 117.67 ms to 1127.88 ms with TLS lookups in callbacks. Replaced with stack46."
     ],
     "criteria": "At 109.94 ms, 10% requires 10.99 ms saved without changing production content. Halving 23.91 ms of serial studio work would save at most 11.96 ms if all other costs were fixed.",
     "accepted_changes": [],
@@ -1383,6 +1395,13 @@
       "Resolve studio pass and particle call scopes with independently sampled game and render stacks.",
       "Cross-check static caller loc_200E7C30 and both loc_2C01A690 material passes using producer serials. Keep material proxy callbacks, visibility, lighting and animation.",
       "Obtain on-device clocks, memory and synchronization histograms before choosing a renderer rewrite."
-    ]
+    ],
+    "model_attribution": {
+      "label": "attrib46_BEACH_profile_scene",
+      "producer_entries": 904.8917,
+      "inside_draw_model": 589.0333,
+      "outside_draw_model": 315.8583,
+      "gpu_draws": 912.775
+    }
   }
 }

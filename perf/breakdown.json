@@ -1669,6 +1669,198 @@
       "drop": {
         "calls": 465.66667
       }
+    },
+    "attrib46_BEACH_profile_scene": {
+      "scenario": "BEACH",
+      "mode": "profile_scene",
+      "eboot_sha256": "e1d00ff97d6984f37f9ac3509b19a0ddc7b9c1cae1cee7f147a0280b6e078945",
+      "frame_ms": 108.424325,
+      "fps_avg": 9.223022601247461,
+      "p95_ms": 117.833,
+      "p99_ms": 121.228,
+      "worst_ms": 156.097,
+      "triangles": 184916.23333333334,
+      "draws": 912.775,
+      "render_ms": 12.802529166666668,
+      "present_ms": 0.06374583333333333,
+      "memory": {
+        "initial_free_user_mib": 251,
+        "initial_free_cdram_mib": 112,
+        "initial_guest_heap_mib": 273,
+        "guest_cdram_mib": 40,
+        "cdram_pool_reserved_kib": 64512,
+        "main_pool_reserved_kib": 13312,
+        "spare_phycont_mapped_mib": null,
+        "newlib_peak_kib": 10187,
+        "compiler_peak_kib": null,
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2503,
+        "scratch_warning_lines": 0,
+        "pressure_logged": false,
+        "oom_logged": false,
+        "gpu_failures_lower_bound": null,
+        "min_free_user_kib": 3072,
+        "min_free_cdram_kib": 1024,
+        "min_free_phycont_kib": 4096,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "textures_peak_kib": 33738,
+        "buffers_peak_kib": 29410,
+        "targets_peak_kib": 4324,
+        "geometry_evictions": null,
+        "geometry_restores": null,
+        "geometry_backed_peak_kib": null,
+        "geometry_saved_steps": null,
+        "geometry_backed_slots": null
+      },
+      "subsystems": {
+        "scratch_flushes": 0,
+        "scratch_peak_kib": 2503,
+        "uniforms_kib_per_frame": 1700.5,
+        "longest_draw": {
+          "frame": 587,
+          "ms": 3.006,
+          "primitive": 4,
+          "count": 252,
+          "vertex_shader": 831,
+          "pixel_shader": 1433
+        },
+        "cache_slots": 64,
+        "cache_checks_per_frame": 2755.1625,
+        "cache_locked_checks_per_frame": 286.6791666666667,
+        "queue_bytes_per_frame": 1291597.6,
+        "queue_space_wait_ms": 0.0,
+        "queue_frame_wait_ms": 0.0,
+        "queue_drain_wait_ms": 0.0033791666666666666,
+        "queue_image_wait_ms": 0.0,
+        "queue_stream_wait_ms": 0.0,
+        "overflow_wait_ms": 0.0,
+        "segment_waits": 0,
+        "segment_wait_ms": 0.0,
+        "reused_vs_buffers_per_frame": 182.0,
+        "saved_vs_kib_per_frame": 730.8333333333334,
+        "staging_saved_bytes_per_frame": 1883202.2666666666,
+        "specialized_draws_per_frame": 0.0,
+        "eligible_draws_per_frame": 890.775,
+        "start": 360,
+        "end": 600
+      },
+      "host": {
+        "samples": 13,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2800,
+        "max_mhz": 2861
+      },
+      "power_screen": true,
+      "phase60": {
+        "server_ms": 20.88028,
+        "client_ms": 1.28657,
+        "screen_ms": 85.36715,
+        "rest_ms": 0.82795
+      },
+      "encode": {
+        "calls": 904.89167,
+        "draw_ms": 4.78236
+      },
+      "decode": {
+        "states": 858.52917,
+        "state_ms": 1.44129,
+        "draws": 912.775,
+        "draw_ms": 0.62546,
+        "textures": 4.0375,
+        "image_ms": 0.0538,
+        "meshes": 0.0,
+        "buffer_ms": 0.0
+      },
+      "gxm": {
+        "submit_ms": 1.0151,
+        "draws": 912.775,
+        "errors": 0.0,
+        "tiny": 169.225,
+        "dp": 0.0,
+        "dip": 912.775,
+        "up": 0.0,
+        "iup": 0.0,
+        "back": 912.775,
+        "offscreen": 0.0,
+        "no_color": 0.0,
+        "alpha_only": 0.0,
+        "opaque": 712.5292,
+        "tested": 22.0,
+        "blended": 178.2458,
+        "tex_none": 0.0,
+        "tex_default": 416.05,
+        "tex_model": 189.0,
+        "tex_ui": 12.4667,
+        "tex_beam": 0.0,
+        "tex_world": 295.2583,
+        "pairs": 898.775,
+        "program": 511.5125,
+        "fixed": 502.5125,
+        "texture": 195.7458,
+        "stream": 155.0,
+        "uniform": 52.0,
+        "contiguous": 1.0
+      },
+      "studio": {
+        "calls": 235.0,
+        "prop_flag": 222.0,
+        "other": 13.0,
+        "unknown": 0.0,
+        "character": 11.0,
+        "reduced": 230.0,
+        "preserved": 0.0,
+        "overflow_calls": 0.0,
+        "guest_ms": 23.6934,
+        "prop_ms": 14.0521,
+        "other_ms": 9.6412,
+        "unknown_ms": 0.0,
+        "names_per_window": 64.0,
+        "leaders": [
+          {
+            "name": "character/npc/common/Cop_Variant/Regular_Cop/Regular_Cop.mdl",
+            "calls": 5.0,
+            "guest_ms": 4.2317
+          },
+          {
+            "name": "character/npc/unique/Santa_Monica/Rosa/Rosa.mdl",
+            "calls": 1.0,
+            "guest_ms": 1.716
+          },
+          {
+            "name": "scenery/street/fencepost/fencepost.mdl",
+            "calls": 29.0,
+            "guest_ms": 1.235
+          }
+        ]
+      },
+      "studio_draws": {
+        "producer": 904.8917,
+        "attributed": 589.0333,
+        "prop": 391.0333,
+        "other": 198.0,
+        "unknown": 0.0,
+        "overflow": 0.0,
+        "outside": 315.8583,
+        "leaders": [
+          {
+            "name": "character/npc/common/Cop_Variant/Regular_Cop/Regular_Cop.mdl",
+            "draws": 105.0,
+            "calls": 5.0
+          },
+          {
+            "name": "scenery/furniture/arcade/rampage.mdl",
+            "draws": 49.0,
+            "calls": 7.0
+          },
+          {
+            "name": "scenery/furniture/lightc/lightc.mdl",
+            "draws": 42.0,
+            "calls": 6.0
+          }
+        ]
+      }
     }
   },
   "contrasts": {

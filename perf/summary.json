@@ -9026,6 +9026,17 @@
           "screen_ms": 37.39312,
           "rest_ms": 0.99518
         }
+      },
+      "attrib46_BEACH_profile_scene": {
+        "frame_ms": 108.424325,
+        "draws": 912.775,
+        "power_screen": true,
+        "phase60": {
+          "server_ms": 20.88028,
+          "client_ms": 1.28657,
+          "screen_ms": 85.36715,
+          "rest_ms": 0.82795
+        }
       }
     },
     "hardware": null

@@ -12,4 +12,4 @@ sh tools/x87/build_x87.sh vita StudioRender MaterialSystem
 for obj in build/guest46/vita/*.o; do
     test -e "build/$X87_OUT/vita/${obj##*/}" || ln -s "$PWD/$obj" "build/$X87_OUT/vita/"
 done
-PROFILE_ELF_ONLY=1 sh tools/vita_benchmark/build.sh tree46
+PROFILE_ELF_ONLY=1 sh tools/vita_benchmark/build.sh "${1:-stack46}"
