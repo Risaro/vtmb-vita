@@ -436,6 +436,40 @@ uint32_t bl_k32_CreateFileA_c(uint32_t name, uint32_t access, uint32_t share, ui
     return bl_handle_new(BL_H_FILE, f);
 }
 
+// BL_BENCH times individual synchronous bulk reads, including scheduling
+// delays but excluding retries, map callbacks and logging. Batch per thread
+// to bound write traffic on the same card. The last batch may be partial
+// and unreported, so logged totals are lower bounds.
+static ssize_t bulk_read(int fd, void *dst, size_t n)
+{
+    static _Thread_local int enabled = -1;
+    if (enabled < 0) {
+        const char *v = getenv("BL_BENCH");
+        enabled = v && atoi(v);
+    }
+    if (!enabled) return read(fd, dst, n);
+    uint64_t start = plat_us();
+    ssize_t r = read(fd, dst, n);
+    int err = errno;
+    uint64_t us = plat_us() - start;
+    if (r > 0) {
+        static _Thread_local unsigned calls, stalls;
+        static _Thread_local unsigned long long bytes, total, slow, peak;
+        bytes += (size_t)r;
+        total += us;
+        if (us >= 2000) stalls++, slow += us;
+        if (us > peak) peak = us;
+        if (++calls >= 256 || us >= 33333 || stalls >= 16) {
+            plat_log("[io] bulk %u calls %llu bytes %llu us %u stalls %llu stall_us %llu max_us",
+                     calls, bytes, total, stalls, slow, peak);
+            calls = stalls = 0;
+            bytes = total = slow = peak = 0;
+        }
+    }
+    errno = err;
+    return r;
+}
+
 uint32_t bl_k32_ReadFile_c(uint32_t h, uint32_t buf, uint32_t n, uint32_t nread, uint32_t ov)
 {
     (void)ov;
@@ -443,7 +477,9 @@ uint32_t bl_k32_ReadFile_c(uint32_t h, uint32_t buf, uint32_t n, uint32_t nread,
     if (fd < 0) { bl_set_last_error(BL_ERROR_INVALID_HANDLE); return 0; }
     uint32_t done = 0;
     while (done < n) {
-        ssize_t r = read(fd, (char *)G(buf) + done, n - done);
+        void *dst = (char *)G(buf) + done;
+        ssize_t r = n - done >= 16384 && h < STD_BASE
+                    ? bulk_read(fd, dst, n - done) : read(fd, dst, n - done);
         if (r < 0 && errno == EINTR) continue;
         if (r < 0) { bl_set_last_error(bl_errno_to_win32(errno)); if (nread) U32(nread) = done; return 0; }
         if (r == 0) break;
