@@ -47,6 +47,7 @@ def main():
             "Settings and workloads can differ. The fastest average alone does not qualify a build for release.", "",
             "| Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Queue KiB/frame | Staging saved KiB/frame | Regressions |",
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    visits = []
     for label in dict.fromkeys(args.labels):
         path, r = refresh(args.root / label)
         files.append(path)
@@ -65,12 +66,27 @@ def main():
         metrics = [r[k] for k in ("fps_avg", "fps_1pct_low", "frame_ms", "p95_ms", "p99_ms",
                                    "worst_ms", "render_ms")]
         sub = r["subsystems"] or {}
+        if sub.get("cache_slots") is not None:
+            slow = sub.get("longest_draw") or {}
+            worst = r["worst_frame"]
+            peak = f"{slow['ms']:.3f}" if slow else "–"
+            shaders = f"{slow['vertex_shader']}/{slow['pixel_shader']}" if slow else "–"
+            visits.append(f"| {label} | {sub['cache_slots']} | {sub['cache_checks_per_frame']:.1f} | "
+                          f"{sub['cache_locked_checks_per_frame']:.1f} | {worst['frame']} | "
+                          f"{worst['render_ms']:.3f} | {slow.get('frame', '–')} | {peak} | {shaders} |")
         metrics.extend(sub.get(k) for k in ("scratch_flushes", "uniforms_kib_per_frame"))
         for k in ("queue_bytes_per_frame", "staging_saved_bytes_per_frame"):
             metrics.append(sub[k]/1024 if sub.get(k) is not None else None)
         values = ["–" if v is None else f"{v:.2f}" for v in metrics]
         link = f"[{label}](../{path.parent}/screen.png)" if (path.parent / "screen.png").exists() else label
         rows.append("| " + " | ".join([scene, link, *values, problems]) + " |")
+    if visits:
+        rows.extend(["", "## Model cache and draw timing", "",
+                     "Checks and locks are per frame on the game thread. The longest draw can occur "
+                     "outside the worst frame. Shader IDs are local to each capture. "
+                     "Submission durations include waits. GPU execution time is unavailable.", "",
+                     "| Run | Slots | Checks | Locks | Worst frame | Draw total there (ms) | Longest draw frame | Draw ms | VS/PS |",
+                     "|---|---:|---:|---:|---:|---:|---:|---:|---|", *visits])
     dashboard.update(data, files)
     data["vita3k_series"] = comparisons
     summary.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
