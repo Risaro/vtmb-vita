@@ -1,0 +1,129 @@
+{
+  "targets_fps": {
+    "hardware_sustained": 30,
+    "uncapped": 180,
+    "vita3k_stretch": 300
+  },
+  "user_reported_approximate_fps": {
+    "CITY": 5,
+    "BEACH": 3
+  },
+  "historical": {
+    "hardware": {
+      "source": "build/gameos/hardware-before35.log",
+      "build": "pre-CPU35, exact revision unknown",
+      "fps_avg": null,
+      "cpu_available_mask": "0xf",
+      "startup_free_user_MB": 367,
+      "startup_free_cdram_MB": 128,
+      "guest_heap_MiB": 324,
+      "gxm_cdram_KiB": 121856,
+      "gxm_ram_KiB": 18432,
+      "scratch_full_events": 5,
+      "logged_shader_ms": [
+        503,
+        972,
+        516,
+        744,
+        620,
+        516,
+        1834,
+        1365,
+        2252,
+        1077
+      ],
+      "loads": [
+        {
+          "map": "sm_pawnshop_1.bsp",
+          "read_at_ms": 36409,
+          "read_to_camera_ms": 104265
+        },
+        {
+          "map": "sm_hub_1.bsp",
+          "read_at_ms": 248606,
+          "read_to_camera_ms": 127034
+        },
+        {
+          "map": "sm_apartment_1.bsp",
+          "read_at_ms": 478980,
+          "read_to_camera_ms": 243924
+        },
+        {
+          "map": "sm_hub_1.bsp",
+          "read_at_ms": 951064,
+          "read_to_camera_ms": null
+        },
+        {
+          "map": "sm_pier_1.bsp",
+          "read_at_ms": 1117974,
+          "read_to_camera_ms": 115031
+        },
+        {
+          "map": "sm_beachhouse_1.bsp",
+          "read_at_ms": 1281328,
+          "read_to_camera_ms": 101464
+        }
+      ]
+    },
+    "vita3k": {
+      "source": "../Vita-Ready/GameOS-CPU35/verification",
+      "map": "sm_pawnshop_1",
+      "frames_inclusive": [
+        601,
+        1140
+      ],
+      "sampling": "60-frame aggregates, warm shaders, same save",
+      "runs": [
+        {
+          "log": "bench353.log",
+          "build": "897d55f",
+          "fps_avg": 28.45,
+          "frame_ms": 35.14,
+          "draw_ms": 4.38,
+          "draws": 312.89,
+          "scratch_flushes": 0,
+          "scratch_peak_KiB": 767,
+          "read_to_camera_ms": 21584
+        },
+        {
+          "log": "bench354.log",
+          "build": "9fccf9d",
+          "fps_avg": 28.36,
+          "frame_ms": 35.26,
+          "draw_ms": 4.4,
+          "draws": 312.89,
+          "scratch_flushes": 0,
+          "scratch_peak_KiB": 767,
+          "read_to_camera_ms": 23109
+        },
+        {
+          "log": "bench355.log",
+          "build": "897d55f",
+          "fps_avg": 28.53,
+          "frame_ms": 35.06,
+          "draw_ms": 4.46,
+          "draws": 312.89,
+          "scratch_flushes": 0,
+          "scratch_peak_KiB": 767,
+          "read_to_camera_ms": 21376
+        }
+      ],
+      "last_phase_sample_bench355_ms": {
+        "screen": 24.7,
+        "server": 8.9,
+        "client": 1.0
+      }
+    }
+  },
+  "historical_investigation_priorities": [
+    "Separate game-thread screen work from waits. The last bench355 phase sample includes 24.7 ms in screen. GXM draw time overlaps it.",
+    "Profile server simulation. Its 8.9 ms sample alone exceeds the 5.56 ms budget at 180 FPS in bench355.",
+    "Measure cold loads separately. Pre-CPU35 hardware logged shader times up to 2252 ms and 5 scratch-full events. Neither identifies the steady-state city or beach limit."
+  ],
+  "ranking": "Highest reported average FPS among completed samples with crash=false, per environment and scenario. Check matching configuration, frame window, memory, pacing and visuals before acceptance. Null means unavailable.",
+  "runs": {},
+  "fastest_observed_run": {
+    "hardware": {},
+    "vita3k": {}
+  }
+}
