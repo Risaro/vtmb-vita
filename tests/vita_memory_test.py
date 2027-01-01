@@ -38,6 +38,13 @@ class MemoryTest(unittest.TestCase):
         self.assertTrue(r["pressure_logged"])
         self.assertFalse(r["oom_logged"])
 
+    def test_paging(self):
+        self.assertIsNone(summarize("")["geometry_saved_steps"])
+        r = summarize("[paging] frame 600 slots 700 saved_steps 91000\n"
+                      "[paging] frame 1200 slots 30 saved_steps 92000")
+        self.assertEqual(r["geometry_saved_steps"], 92000)
+        self.assertEqual(r["geometry_backed_slots"], 30)
+
     def test_failure_detection(self):
         r = summarize("[gxm] out of GPU memory: 1024 bytes wanted, 99 of 100 KiB used (500 times)")
         self.assertEqual(r["gpu_failures_lower_bound"], 500)

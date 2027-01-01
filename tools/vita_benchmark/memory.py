@@ -27,6 +27,7 @@ def summarize(text):
                     r"buffers (\d+) \(\d+\), targets (\d+), waiting (\d+)")
     scratch = records(r"\[scratch\] (\d+) flushes, (\d+) KiB peak")
     geom = records(r"\[geometry\] (\d+) evicted, (\d+) restored, (\d+) KiB backed")
+    paging = records(r"\[paging\] frame (\d+) slots (\d+) saved_steps (\d+)")
     oom = re.search(
         r"\[heap\] full asking|\[gxm\] (?:out of GPU memory|no room for a |.*no memory for)"
         r"|bloodlines runtime: (?:out of (?:guest )?memory|no memory|could not reserve the guest heap"
@@ -56,6 +57,8 @@ def summarize(text):
         result[f"{name}_peak_kib"] = max((row[i] for row in frame), default=None)
     for i, name in enumerate(("evictions", "restores", "backed_peak_kib")):
         result[f"geometry_{name}"] = max((row[i] for row in geom), default=None)
+    result["geometry_saved_steps"] = paging[-1][2] if paging else None
+    result["geometry_backed_slots"] = paging[-1][1] if paging else None
     return result
 
 
