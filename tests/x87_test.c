@@ -1,5 +1,6 @@
 // Unit test of SR's x87 helpers as the runtime builds them: fld, fmul, fcom, fst,
-// fnstsw (the MaterialSystem lightmap-table pattern) and the transcendental helpers.
+// fnstsw (the MaterialSystem lightmap-table pattern).
+#include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +33,10 @@ int main(void)
         int keep = (sw >> 8) & 0x41;
         printf("v=%g stored=%g sw=%04x keep=%s (expect %s)\n", vals[k], i2f(st), sw & 0xffff, keep ? "yes" : "no",
                vals[k] <= 1.0f ? "yes" : "no");
-        x87_fstp_float(&cpu);
+        assert(st == f2i(vals[k]));
+        assert(!!keep == (vals[k] <= 1.0f));
+        int32_t popped = x87_fstp_float(&cpu);
+        assert(popped == st && cpu._st_top == 0);
     }
     return 0;
 }
