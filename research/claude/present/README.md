@@ -51,3 +51,23 @@ X11 on the desktop: about 130 (Fifo). Wayland with `v-sync: false`: 7000-8900 (M
 
 `sh research/claude/present/play.sh` (own profile, Wayland desktop). `game.sh` measures; `KWIN=1` uses an invisible compositor.
 Integration: commits after 6f07a9e on research/claude-arch touch `runtime/d3d9/*`, `runtime/bl_hud.c`, `runtime/plat/input.c`.
+
+## The scene drawn again (BL_REPLAY, on by default with BL_WARP)
+
+Shifting the last picture stretched its edges and left people stepping at the game's rate. Now the render thread keeps a list of the last
+frame's draws and draws them again between frames: the camera, skinned models (bones c48..) and moving brushes stand between the frame before
+and the last one (`d3d9_pose.h`, `tests/pose.c`). Nothing is guessed, so nothing stretches; the price is one game frame of extra delay.
+`BL_REPLAY=0` (hold R at start in the console package) is the old shifted picture, `BL_WARP=0` (hold L) neither.
+
+Check: `BL_WARP_TEST=<frame>` with surface sync and `compare_replay.py`. At the end of the interval the scene drawn again is the game's frame bit
+for bit; at its start 0 to 0.4 % of the pixels differ in BEACH (rain), up to 1.1 % in CITY (glows, and a strip at the edge the camera turns
+away from: the game has already culled it). CITY 300..405 was measured before the last fixes. `BL_REPLAY_PIXEL=<frame>:<x>:<y>` names the draws behind a pixel.
+
+Vita3K, CITY, camera turning, BL_WARP=180, build before the last fixes: 143 to 162 pictures a second, 15 to 26 of them new game frames.
+Console, old shifted picture: about 60 a second, 11 to 12 new in the first dialogue but only 4 to 7 in the streets of sm_hub_1. The scene drawn
+again has not been measured on a console yet; its GPU time there is unknown.
+
+Still at the game's rate: faces that talk (vertices from the CPU), particles, sprites, shadow textures, the interface.
+
+Dialogue answers: the game never sets the time of the last answer (CHudDialog+0x5a80); with an unlucky heap it refused every answer. Fixed in
+`bl_dialog_Row()`; builds without this fix can have it too.
