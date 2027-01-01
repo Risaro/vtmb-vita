@@ -10,6 +10,9 @@
 #include <unistd.h>
 
 #include "bl_prof.h"
+#ifdef BL_CALL_TIME
+void bl_calltime_frame(void);
+#endif
 #include "bl_vm.h"
 #include "llasm_cpu.h"
 #include "plat.h"
@@ -75,6 +78,9 @@ uint32_t bl_prof_mark(uint32_t id)
 
 void bl_prof_frame(void)
 {
+#ifdef BL_CALL_TIME
+    bl_calltime_frame();
+#endif
     static int on = -1;
     static unsigned frames;
     if (on < 0) {

@@ -65,6 +65,10 @@ if [ "${ARCH_BENCH:-0}" = 1 ]; then
     CFLAGS="$CFLAGS -DBL_ARCH_BENCH"
     PLAT="$PLAT bl_arch_bench.c"
 fi
+if [ "${CALL_TIME:-0}" = 1 ]; then  # runtime/calltime.def: guest functions timed, link.sh puts the timers in
+    CFLAGS="$CFLAGS -DBL_CALL_TIME"
+    PLAT="$PLAT bl_calltime.c"
+fi
 if [ "${WARP_DEVICE:-0}" = 1 ]; then CFLAGS="$CFLAGS -DBL_WARP_DEVICE"; fi
 export CC CFLAGS HERE TREE_PROFILE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
