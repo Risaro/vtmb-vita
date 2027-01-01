@@ -27,6 +27,10 @@ void bl_arch_frame(unsigned present, const double *old, const double *now)
     static unsigned samples;
     bl_phase_add(&w,old,now);
     samples += bl_arch_sample;
+#ifdef BL_SCENE_BENCH
+    extern void bl_scene_frame(unsigned);
+    bl_scene_frame(present);
+#endif
     if (present % 60 == 0) {
         const double *v = w.elapsed;
         plat_log("[arch] last=%u n=%u invalid=%u input=%llu server=%llu client=%llu screen=%llu audio=%llu tail=%llu",

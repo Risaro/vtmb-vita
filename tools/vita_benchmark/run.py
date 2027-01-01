@@ -73,6 +73,9 @@ def configure(a, directory):
             data = fixture(source.read_bytes(), scene)
             dst.unlink(missing_ok=True)
             dst.write_bytes(data)
+            if getattr(a,'scene_path',None) in ('verify','reuse'):
+                from scene_cache import build_cache
+                (BOX/DATA/(m+'.vsc')).write_bytes(build_cache(data))
             shutil.copystat(source,dst)
             for ext in ('.ain','.loc'):
                 graph = source.parent/'graphs'/(m+ext)

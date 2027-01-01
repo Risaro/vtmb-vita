@@ -64,6 +64,10 @@ if [ "${ARCH_BENCH:-0}" = 1 ]; then
     test "$TARGET" = vita
     CFLAGS="$CFLAGS -DBL_ARCH_BENCH"
     PLAT="$PLAT bl_arch_bench.c"
+    if [ "${SCENE_BENCH:-0}" = 1 ]; then
+        CFLAGS="$CFLAGS -DBL_SCENE_BENCH"
+        PLAT="$PLAT bl_scene.c bl_scene_index.c"
+    fi
     if [ "${ARCH_ITERATOR:-0}" = 1 ]; then CFLAGS="$CFLAGS -DBL_ARCH_ITERATOR"; fi
 fi
 export CC CFLAGS HERE TREE_PROFILE

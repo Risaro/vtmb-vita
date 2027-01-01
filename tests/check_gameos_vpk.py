@@ -16,6 +16,8 @@ def check(out, release):
     titles = (b"VTMB00461",b"VTMB00462") if os.getenv("ARCH_BENCH")=="1" else (b"VTMB00001",b"VTMB00002")
     if os.getenv("ARCH_BENCH")=="1" and os.getenv("ARCH_ITERATOR")=="1":
         titles = (b"VTMB00463",b"VTMB00464")
+    if os.getenv("SCENE_BENCH")=="1" and os.getenv("ARCH_BENCH")=="1":
+        titles = (b"VTMB00465",b"VTMB00466")
     for suffix, title in zip(("","_ru"),titles):
         expected["sce_sys/param.sfo"] = (out / f"param{suffix}.sfo").read_bytes()
         assert title in expected["sce_sys/param.sfo"]

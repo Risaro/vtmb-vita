@@ -78,7 +78,10 @@ else
     if [ -n "$NO_VPK" ]; then ls -la "$OUT/eboot.bin"; exit 0; fi  # NO_VPK=1: only the eboot, for a console that has the bubbles
     # Two bubbles from one eboot: English (Unofficial_Patch) and Russian (Unofficial_Patch_RU,
     # chosen at start by the title id in plat_vita.c). They share ux0:vtmb.
-    if [ "${ARCH_BENCH:-0}" = 1 ] && [ "${ARCH_ITERATOR:-0}" = 1 ]; then
+    if [ "${SCENE_BENCH:-0}" = 1 ] && [ "${ARCH_BENCH:-0}" = 1 ]; then
+        vita-mksfoex -s TITLE_ID=VTMB00465 -d ATTRIBUTE2=12 "VTMB Scene Bench" "$OUT/param.sfo"
+        vita-mksfoex -s TITLE_ID=VTMB00466 -d ATTRIBUTE2=12 "VTMB Scene Bench (RU)" "$OUT/param_ru.sfo"
+    elif [ "${ARCH_BENCH:-0}" = 1 ] && [ "${ARCH_ITERATOR:-0}" = 1 ]; then
         vita-mksfoex -s TITLE_ID=VTMB00463 -d ATTRIBUTE2=12 "VTMB Iterator Bench" "$OUT/param.sfo"
         vita-mksfoex -s TITLE_ID=VTMB00464 -d ATTRIBUTE2=12 "VTMB Iterator Bench (RU)" "$OUT/param_ru.sfo"
     elif [ "${ARCH_BENCH:-0}" = 1 ]; then

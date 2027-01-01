@@ -59,7 +59,7 @@ def main():
     p.add_argument('--out',required=True,type=Path)
     a=p.parse_args()
     text=a.log.read_text(errors='replace')
-    variants=re.findall(r'^\[arch-build\] (cpu46|iterator) ',text,re.M)
+    variants=re.findall(r'^\[arch-build\] (cpu46|iterator|scene) ',text,re.M)
     if len(variants)!=1:
         p.error('architecture build not identified')
     if a.environment=='hardware' and ('[gameos] active' not in text or 'BL_VITA_USER_MB=' in text or

@@ -10,6 +10,7 @@
 #include "bl_vm.h"
 #include "bl_studio_detail.h"
 #include "bl_arch_bench.h"
+#include "bl_scene.h"
 
 extern void StudioRender_DrawModelOrig(void *cpu);
 
@@ -59,7 +60,11 @@ void bl_studio_DrawModel(void *vcpu)
 #ifdef BL_ARCH_BENCH
     uint64_t start = bl_arch_sample ? plat_us() : 0;
 #endif
+#ifdef BL_SCENE_BENCH
+    bl_scene_studio(cpu,bl_h2g((void *)StudioRender_DrawModelOrig),self,a);
+#else
     eax = bl_call_guest(cpu, bl_h2g((void *)StudioRender_DrawModelOrig), BL_THISCALL, self, 5, a);
+#endif
 #ifdef BL_ARCH_BENCH
     if (bl_arch_sample) {
         bl_arch_model_us += plat_us() - start;

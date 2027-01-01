@@ -79,7 +79,9 @@ unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
 #define UPLOAD_POOL_BYTES (4u << 20)  // vitaGL scratch, split over the 2 display buffers
 
 #define ROOT "ux0:data/vtmb"
-#ifdef BL_ARCH_BENCH
+#ifdef BL_SCENE_BENCH
+#define RUN_ROOT ROOT "/scene46"
+#elif defined(BL_ARCH_BENCH)
 #define RUN_ROOT ROOT "/arch46"
 #else
 #define RUN_ROOT ROOT
@@ -848,7 +850,7 @@ int main(int argc, char **argv)
     // and only the font draws Cyrillic for 0xC0-0xFF (BL_FONT_CODEPAGE, bl_gdi.c).
     char title[32] = "";
     sceAppMgrAppParamGetString(0, 12, title, sizeof title);
-    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462") || !strcmp(title, "VTMB00464")) {
+    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462") || !strcmp(title, "VTMB00464") || !strcmp(title, "VTMB00466")) {
         setenv("BL_GAME_MOD", "Unofficial_Patch_RU", 0);
         setenv("BL_FONT_CODEPAGE", "1251", 0);
     }
@@ -867,7 +869,11 @@ int main(int argc, char **argv)
     setenv("BL_BULK_WORKERS","1",0);
     setenv("BL_RENDER_STREAMS","0",0);
     setenv("BL_MESH_WORKERS","0",0);
-#ifdef BL_ARCH_ITERATOR
+#ifdef BL_SCENE_BENCH
+    extern void bl_scene_init(void);
+    bl_scene_init();
+    plat_log("[arch-build] scene instrumentation=windows profile=%s",RUN_ROOT "/data");
+#elif defined(BL_ARCH_ITERATOR)
     plat_log("[arch-build] iterator instrumentation=windows profile=%s",RUN_ROOT "/data");
 #else
     plat_log("[arch-build] cpu46 instrumentation=windows profile=%s",RUN_ROOT "/data");

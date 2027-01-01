@@ -14,6 +14,7 @@
 
 #include "bl_prof.h"
 #include "bl_arch_bench.h"
+#include "bl_scene.h"
 #ifdef BL_TREE
 #include "bl_tree.h"
 #endif
@@ -739,6 +740,9 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
                      uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
 {
     MARK(PROF_DRAW);
+#ifdef BL_SCENE_BENCH
+    __attribute__((cleanup(bl_scene_draw_end))) struct bl_draw_scope scope = bl_scene_draw_begin();
+#endif
     if (profile_queue) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
@@ -814,6 +818,9 @@ void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     MARK(PROF_DRAW_UP);
+#ifdef BL_SCENE_BENCH
+    __attribute__((cleanup(bl_scene_draw_end))) struct bl_draw_scope scope = bl_scene_draw_begin();
+#endif
     if (profile_queue) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
