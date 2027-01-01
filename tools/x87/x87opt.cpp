@@ -24,6 +24,7 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/Format.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -31,6 +32,7 @@
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/PostOrderIterator.h"
 #include <map>
 #include <set>
 using namespace llvm;
@@ -615,6 +617,8 @@ static bool specializeHot(Module &M) {
     return functions != 0;
 }
 
+#include "guest_state.h"
+
 int main(int argc, char **argv) {
     LLVMContext C; SMDiagnostic e; auto M = parseIRFile(argv[1], e, C);
     if (!M) { e.print(argv[0], errs()); return 1; }
@@ -630,6 +634,13 @@ int main(int argc, char **argv) {
             trap->addFnAttr(Attribute::Cold);
         }
     }
+    // llasm keeps registers in allocas in a block with a conditional call (rep movs, scas): promote them first, or calls()
+    // does not see that such a block pushes a return address, and the call stays a jump out of the function.
+    if (getenv("X87_REGS")) for (auto &F : *M) {
+        if (F.isDeclaration()) continue;
+        std::vector<AllocaInst *> al; for (auto &I : F.getEntryBlock()) if (auto *a = dyn_cast<AllocaInst>(&I); a && isAllocaPromotable(a)) al.push_back(a);
+        if (!al.empty()) { DominatorTree DT(F); PromoteMemToReg(al, DT); }
+    }
     if (on("X87_NOCALL")) calls(*M);
     if (on("X87_NOMERGE")) merge(*M);
     long lo = 0, hi = 1L << 40; if (auto *r = getenv("X87_RANGE")) sscanf(r, "%ld-%ld", &lo, &hi);
@@ -638,6 +649,7 @@ int main(int argc, char **argv) {
     FunctionAnalysisManager FA; LoopAnalysisManager LA; CGSCCAnalysisManager GA; ModuleAnalysisManager MA; PassBuilder pb;
     pb.registerModuleAnalyses(MA); pb.registerCGSCCAnalyses(GA); pb.registerFunctionAnalyses(FA); pb.registerLoopAnalyses(LA); pb.crossRegisterProxies(LA, FA, GA, MA);
     FunctionPassManager early; if (auto x = pb.parsePassPipeline(early, "sroa,early-cse<memssa>,instcombine<no-verify-fixpoint>,simplifycfg,gvn,instcombine<no-verify-fixpoint>")) { errs() << "passes\n"; return 1; }
+    FunctionPassManager light; if (auto x = pb.parsePassPipeline(light, "mem2reg,instsimplify,early-cse,instsimplify,dce")) { errs() << "passes\n"; return 1; }
     const char *rep = getenv("X87_REP_TAIL");
     bool tails = rep && StringRef(rep) == "1";
     long num = 0;
@@ -649,8 +661,20 @@ int main(int argc, char **argv) {
         else for (auto &I : instructions(F)) if (auto *c = dyn_cast<CallInst>(&I); c && c->getType() == I32) x.cpuptr.insert(c);
         if (getenv("X87_VERIFY") && verifyFunction(F, &errs())) { errs() << F.getName() << "\n"; return 1; }
         if (on("X87_NOALIAS")) alias(F, scopes, x.cpuptr);
+        if (getenv("X87_REGS")) {
+            std::vector<AllocaInst *> late; for (auto &I : instructions(F)) if (auto *a = dyn_cast<AllocaInst>(&I); a && a->getParent() != &F.getEntryBlock() && isa<Constant>(a->getArraySize())) late.push_back(a);
+            for (auto *a : late) a->moveBefore(F.getEntryBlock(), F.getEntryBlock().begin());  // blocks merged into F brought their own
+            light.run(F, FA); FA.clear(F, F.getName()); continue; }
         early.run(F, FA);
         tristate(F); FA.clear(F, F.getName());
+    }
+    // X87_REGS=1: guest registers in SSA values across calls (guest_state.h). check, poison: test builds of it.
+    if (auto *r = getenv("X87_REGS")) {
+        StringRef m(r); if (m != "1" && m != "check" && m != "poison") { errs() << "unknown X87_REGS mode\n"; return 1; }
+        if (auto *d = getenv("X87_REGS_IR")) if (auto *F = M->getFunction(d)) errs() << *F;
+        gs::run(*M, m == "check" ? 1 : m == "poison" ? 2 : 0, scopes);
+        { raw_string_ostream os(er); if (verifyModule(*M, &os)) { errs() << "regs: " << er.substr(0, 2000) << "\n"; return 1; } }
+        for (auto &F : *M) if (gs::is_guest(F)) { early.run(F, FA); tristate(F); FA.clear(F, F.getName()); }
     }
     // X87_PROF: every function writes its address to the cpu's spare field (byte 112) on entry and after each
     // call; runtime/bl_prof.c samples it from another core.
