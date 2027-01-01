@@ -1,0 +1,84 @@
+# Resume VTMB Vita performance work
+
+Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
+
+## Environment and builds
+
+Use the repository root, an existing local game checkout and the SDK setup in [Vita installation](docs/VITA_INSTALL.md). The reference SDK commit is b64566ac2ccc62e7fa6e801b0fbd1fea09a23b0e. The local PS Vita knowledge base is at `../.vita-kb`, revision 84a1ed8. Confirm API definitions in VitaSDK headers. Code generation used LLVM 23 and VitaSDK GCC 15.2.0 with the ARM hard-float ABI. The native backend is Direct GXM. The D3D9 compatibility layer runs the guest API on the producer thread and submits GXM commands on the render thread.
+
+```sh
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$PATH"
+sh tools/vita_benchmark/test.sh
+python3 tools/native/audit_replacements.py --source-only
+(cd build/bench/cpu37 && sha256sum -c artifacts.sha256)
+sha256sum -c build/bench/cpu37/modules.sha256
+```
+
+The following build examples require all 27 translated objects under `build/x87cpu35/vita`, base modules, exports, aliases and generated tools. Each command needs a fresh label. The build directory contains the copied runtime, hashes, compiler output, ELF, VELF, eboot and two validated GameOS packages. Use separate shells for builds and captures. Do heavy builds outside timing windows.
+
+```sh
+BASELINE=1 JOBS=2 sh tools/vita_benchmark/build.sh ref35_new
+JOBS=2 sh tools/vita_benchmark/build.sh candidate_new
+```
+
+The reference takes runtime 897d55f and only the two frame measurement files from b9c5ebb. The existing reference is `build/bench/base/build/vita-gameos/eboot.bin`. CPU36 and CPU37 both used x87cpu35. The new TOP metadata takes effect when the guest is regenerated. Keep the same native thunks, register layouts and strict helper fallbacks. For a single-module experiment, leave all other objects untouched.
+
+```sh
+sh tools/x87/build.sh
+sh tools/x87/test_top.sh
+LLC_JOBS=2 sh tools/x87/compare_module.sh shaderapidx9
+mkdir -p build/guest_test/vita
+for obj in build/x87cpu35/vita/*.o; do
+    case "$obj" in */shaderapidx9.o) continue;; esac
+    ln -s "$PWD/$obj" build/guest_test/vita/
+done
+X87_OUT=guest_test LLC_JOBS=2 X87_VERIFY=1 sh tools/x87/build_x87.sh vita shaderapidx9
+X87_OUT=guest_test sh tools/vita_benchmark/build.sh candidate_guest
+```
+
+Use a new guest directory each time. Never regenerate into a path with a symlink to a known good object. `X87_NOTOPRANGE=1` disables the new LLVM range metadata. [EFLAGS experiments](tools/flags/README.md) stay offline. [Build probes](tools/vita_benchmark/codegen.md) cover ARM and Thumb code sizes. The command `PYTHON=build/a02/env/bin/python sh tools/vita_benchmark/pack.sh` uses Unicorn 2.1.4 to compare unaligned DXT data against CPU35. Static code size and emulated instruction counts cannot predict hardware FPS.
+
+## Vita3K
+
+Start from an existing, configured `build/emulator/isolated/{home,profile}` with firmware, VTMB00001, fonts and staged `ux0/vtmb/Unofficial_Patch_RU`. The runner clones that seed on first use, replaces only the sandbox eboot, and saves each configuration, log and result under `build/bench/runs/<label>`. It uses a private X display, muted SDL output and the existing Vulkan configuration. Set `--xvfb` to an installed Xvfb or the path below. ImageMagick provides screenshots. With no Xvfb, use an existing display. The harness stops its emulator at frame 600. Normal exit, saving and long-term stability require additional tests.
+
+```sh
+bench=tools/vita_benchmark
+xvfb="$PWD/build/emulator/isolated/usr/bin/Xvfb"
+for scene in CITY BEACH; do
+    python3 "$bench/run.py" --xvfb "$xvfb" build/bench/cpu37/eboot.bin "$scene" "${scene}_repeat" --ring 3 --reuse
+done
+python3 "$bench/report.py" compare build/bench/runs/city35/result.json build/bench/runs/CITY_repeat/result.json --json build/bench/city-diff.json --markdown build/bench/city-diff.md
+python3 "$bench/dashboard.py" build/bench/runs/*_repeat/result.json
+```
+
+Use `series.py` with the full ordered label list in the checkpoint to update the running table. Comparisons exit 1 if average FPS, 1% lows, p95 or p99 worsen by over 5%. Alternate baseline and candidate at least three times with matching caches, frame windows, mod, cap and quality before attributing a speedup. Run cold loads separately. CPU35 used stock memory emulation, 251 MiB reported free user RAM, v-sync enabled and a 240 FPS guest cap. A 300 FPS experiment would require disabling the emulator limiter and verifying the guest cap separately in an isolated profile.
+
+| Run | Switches |
+|---|---|
+| CPU35 | No additional switches |
+| CPU36 | `--size 480x272 --ring 3 --reuse --stats` |
+| CPU37 reduced | `--preset PERFORMANCE --stats --specialize` |
+| CPU37 full | `--ring 3 --reuse` |
+
+No preset retains the original resolution. `BL_INTERNAL_RES` accepts 960x544, 720x408, 576x328 and 480x272. `BL_PRESET` accepts QUALITY, BALANCED and PERFORMANCE. Individual settings take precedence. PERFORMANCE lowers geometry detail, face distance, shadow and light settings and particle density. Inspect rain, translucent surfaces, shadows and HUD before accepting reduced quality. `BL_RING_MB=3` changes the existing six MiB allocation to two fenced segments. `BL_VS_REUSE=1` permits consecutive matching constant buffers. `BL_GXM_SPECIALIZE=1` builds variants without inactive alpha and fog operations. Remove the overrides to restore the baseline settings.
+
+CITY uses an isolated entity-lump spawn at -1800 140 -95 in sm_hub_1. BEACH uses the original sm_pier_1 spawn. Input stays idle. NPC activity and frame timing can vary. The other scenario commands are MENU, EMPTY_SCENE, HIGH_OBJECT_DENSITY, HIGH_OVERDRAW and STREAMING_TRANSITION. They use menu startup, cvars, alternate spawn points or a timed changelevel. Verify camera and scene contents before interpreting any diagnostic. Confirm that both maps loaded for a transition. The `--mode` options are production, no_render, paused, world, static, dynamic, unlit, no_shadows, no_water and reduced. They request Source settings. A guest build may ignore cvars, and suppressed presents can time out. Check counters, images and simulation advance. Only complete CITY and BEACH production runs enter the ranking.
+
+For native profiling, use a matching `X87_PROF=1` module set and `--profile`. Run `python3 tools/native/hotspots.py build/bench/runs/LABEL build/bench/PROFILE_BUILD --asm`. ELF and eboot must be from the same link. Marker counts include native callees and waits. The old `build/vita-gameos-prof35` supports markers without individual frame batches. Its timing result will be incomplete. Never count that score. The last logged GXM frame identifies the sample interval approximately. Check marker coverage before selecting a replacement. Preserve guest ABI, exception behavior and side effects. Keep PMU off on retail firmware.
+
+## Physical device gate
+
+1. Use a dedicated test profile on the intended GameOS Vita. Back up saves and configuration. Verify the package, its eboot hash and matching ELF. Use the existing GameOS installation procedure. Verify GameOS is active in the boot log. Omit the emulator's BL_GAMEOS=0 and BL_VITA_USER_MB overrides.
+2. In `ux0:data/vtmb/config.txt` set BL_GXM=1, BL_FRAME_STATS=1, BL_BENCH=1 and BL_BENCH_MODE=production on separate lines. Choose a separate writable BL_DATA_DIR. Match the mod and map. Use the same test save and camera across physical runs. Leave the retail BSP untouched. Archive the save identifier, configuration, resolution, battery, clock and thermal conditions.
+3. Check actual allowed and assigned CPU masks and kernel free memory before and after the guest heap. Keep thread, stack and driver headroom. The historical mask 0xf and 367 MiB free before a 324 MiB guest allocation apply to that launch only. Check GXM reservations, peak live allocations, scratch flushes, queue waits and pressure independently. Mappings overlap. Do not sum pools and their contents.
+4. Capture at least three warm runs of each scene and separate cold starts. Copy log.txt and stderr.txt before restarting. Inspect frame intervals, loading stalls, shader misses, audio, input, camera pans, fog, rain, water, shadows, missing geometry, combat, transitions, suspend, resume and save/load on a test slot.
+5. Process each log with a distinct build ID. Repeat with BEACH. Keep per-device comparisons separate from Vita3K.
+
+```sh
+python3 tools/vita_benchmark/report.py summarize build/device/city.log --environment hardware --scenario CITY --build device_city_a --json build/device/city.json --markdown build/device/city.md
+python3 tools/vita_benchmark/dashboard.py build/device/city.json
+```
+
+Require sustained 30 FPS or better in both scenes, consistent frame times near or below 33.33 ms, safe memory headroom and no functional regressions. Inspect the 1% tail, worst frames and long sessions. GPU execution, CPU-exclusive durations and exact object counts remain unavailable where the runtime has no source for them.

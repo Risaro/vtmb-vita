@@ -1,0 +1,140 @@
+{
+  "baseline": {
+    "commit": "897d55f0e360ee68029c56cf0e612d7c7bd07488",
+    "probe": "b9c5ebb048c8dacb3ce05578be197d4246dc7c09",
+    "vita3k": {
+      "city35": 13.829529156392958,
+      "beach35": 9.27453074738806
+    },
+    "hardware": null,
+    "user_fps_approx": {
+      "CITY": 5,
+      "BEACH": 3
+    }
+  },
+  "best_measured": {
+    "hardware": {},
+    "vita3k": {
+      "BEACH": {
+        "label": "beach37b",
+        "fps": 9.742242982581194,
+        "frame_ms": 102.64576666666666
+      },
+      "CITY": {
+        "label": "city37c",
+        "fps": 16.562562907546877,
+        "frame_ms": 60.37712916666666
+      }
+    }
+  },
+  "accepted_release": null,
+  "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
+  "current_bottleneck": "BEACH screen phase, 76.3 ms in one CPU36 sample. Draw submission overlaps and is only 11.63 ms. CPU35 forced one scratch flush per frame. Eliminating it alone did not improve FPS. Guest versus native wall-time split unresolved.",
+  "agent_assignments": {
+    "agent01": "Performance dashboard and benchmark ranking",
+    "agent02": "ARMv7 Morton uploads, NEON and compiler layout",
+    "agent03": "x87 TOP metadata, strict fallbacks and differential tests",
+    "agent04": "GXM state cache, D3D9 counters and dirty state",
+    "agent05": "Shader cache and compile stall attribution",
+    "agent06": "BSP and PVS fixtures, cinematic detail guard",
+    "agent07": "Separate guest, kernel and GPU memory accounting",
+    "agent08": "Queue waits, thread affinity evidence and buffer batching",
+    "agent09": "Bulk read stall measurements",
+    "agent10": "Host frame phase attribution and simulation timing",
+    "agent11": "Frame report, failure checks and regression gates",
+    "agent12": "Guest ABI registry, native markers, ARM disassembly and isolated builds"
+  },
+  "completed_optimizations": [
+    "ARM DXT upload packing. Eight unaligned differential tests. 128x128 ARM instructions fell from 333370 to 137147 and 382522 to 135995 for 8 and 16 byte blocks.",
+    "GXM disabled depth/stencil state deduplication, FVF dirty guard, per-window D3D9 counters, shader cache audit and optional inactive fog and alpha variants.",
+    "Opt-in two by three MiB fenced scratch segments and vertex constant reuse. BEACH CPU36 had 0 vs 240 flushes and 1700.5 vs 2431.5 KiB uniforms per frame.",
+    "Explicit scaled targets, four selectable internal sizes, three presets, model lookup fast path and distance detail guard.",
+    "x87 TOP range metadata with X87_NOTOPRANGE escape hatch. Synthetic SR differential tests and real shaderapidx9 before/after builds. Static ARM instructions 187376 to 186409 with matching exported symbols. CPU38 uses this one regenerated module.",
+    "Native ABI contract registry and profile markers, bulk I/O, queue waits, memory and game phase reports."
+  ],
+  "failed_experiments": [
+    "CPU36 reduced resolution missed tail regression gates on both maps. Keep overrides opt-in.",
+    "Early EFLAGS sinking regressed 17690 to 17841 trace instructions. Late sinking saved 4 bytes with unchanged count. Both are offline.",
+    "ARM -O3 grew sample text. Default PGO link lacks gcov helpers. No compiler flag change.",
+    "External SIGTERM during beach37 and city37b startup. Partial logs retained. Retried under new labels."
+  ],
+  "pending_experiments": [
+    "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
+    "Confirm each diagnostic cvar took effect using independent camera, draw and simulation counters. Check other resolutions on device before dynamic scaling.",
+    "Measure guest and native hotspots with a profile build. Validate any candidate replacement against the original guest, including carry and FP edge cases.",
+    "Check device CPU masks, memory, frame budget, rendering and save/load integrity before accepting any release."
+  ],
+  "builds": {
+    "cpu36": {
+      "info": {
+        "commit": "c8aa2a43afe7880c7e9fff8100e2404b4cc71d34",
+        "X87_OUT": "x87cpu35",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu36",
+      "sha256": {
+        "vtmb.elf": "b4868e6aa4fac6bffeef9ca221a9e3f716d46a0a8dc6b7bfb54fbbcca08cd0a6",
+        "vtmb.velf": "dfdbb21c80c1dbe7454bd8cdea5070dcd7fd78021237efa0b987687ce89e51a1",
+        "eboot.bin": "b9c397fdf28d6f219aafe6447728fe484f3be402f8f13c3f538e1e6310afabcd",
+        "vtmb.vpk": "c1cdc89f7e6ef1cbd2063e08d2d7d46d4fe4b178c320d9db60061c8eb8a2f43d",
+        "vtmb_ru.vpk": "b2b422dfa8573003d177520b6e55b5c724e672d158ef8e51cd5ebbd03bb494e6"
+      }
+    },
+    "cpu37": {
+      "info": {
+        "commit": "3349836d33878f62809194fbbf94602b518e064c",
+        "X87_OUT": "x87cpu35",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu37",
+      "sha256": {
+        "vtmb.elf": "b0a9a02ebeff3c07436705c6bfc55e398c0351b5cefd1aa1e3cfc2c5555b8029",
+        "vtmb.velf": "2ff2a35359a1370a90604e13c7160364d5f7e04220ee5fdb60a9db37cba7b73e",
+        "eboot.bin": "c0c81efe96b14404f0c6db4a89bb298538904ac4ec8cfa6acf065009742c4d93",
+        "vtmb.vpk": "07ef7a43f61f60f3de19bf0c86e20d3ac8ef5be67d4083288422ca22f2c0984f",
+        "vtmb_ru.vpk": "d3e26a4aef4c401090f13e61155fc36025aa7de6a8e8fbcadc9e03f9f8833eb6"
+      }
+    },
+    "cpu38": {
+      "info": {
+        "commit": "f5a10fe520e796fd92e9c57a90756f4ac85eb56e",
+        "X87_OUT": "guest38",
+        "JOBS": "2",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu38",
+      "sha256": {
+        "vtmb.elf": "bcfc7304e2fd575aef13c2306768c3e0c054cffb17800b06c7e67fd4c7daeb54",
+        "vtmb.velf": "01404e6b5fd408fbf30820cdcf39338e31a5e02533ccad3bc7ed7d5cc1ee1b19",
+        "eboot.bin": "ba39f2e7fa9174e1ea2d8c03875fa9dd6cf361310c3b56b37384395b56f5ced0",
+        "vtmb.vpk": "99272ff91a5f0137fbb63c65d5873ed1ad1ca54b5ca8b4dffe3b1cf6390ddd14",
+        "vtmb_ru.vpk": "170494990acd11d7432169465ee2a89361f698ff1554d08af7ecdf6eec92d454"
+      }
+    }
+  },
+  "last_successful_build": "cpu38",
+  "benchmark_configuration": {
+    "runs": [
+      "city35",
+      "city36",
+      "city37c",
+      "city37full",
+      "beach35",
+      "beach36",
+      "beach37b"
+    ],
+    "summary": "perf/summary.json",
+    "log_directory": "build/bench/runs",
+    "first_frame": 361,
+    "last_frame": 600,
+    "hardware": null,
+    "emulator": "Vita3K SDL Vulkan Xvfb, v-sync, +fps_max 240",
+    "mod": "Unofficial_Patch_RU",
+    "guest_objects": "x87cpu35, CPU38 substitutes shaderapidx9",
+    "threshold_pct": 5
+  },
+  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full beach35 beach36 beach37b",
+  "next_executable_action": "python3 tools/vita_benchmark/run.py --xvfb \"$PWD/build/emulator/isolated/usr/bin/Xvfb\" build/bench/cpu37/eboot.bin BEACH beach37_repeat --ring 3 --reuse"
+}
