@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import dashboard
+import host
 import report
 from run import configuration_errors, emulator_warnings
 
@@ -36,10 +37,15 @@ def main():
     parser.add_argument("labels", nargs="+")
     parser.add_argument("--root", type=Path, default=Path("build/bench/runs"))
     parser.add_argument("--output", type=Path, default=Path("perf"))
+    parser.add_argument("--host", type=Path, nargs="+", help="Linux host telemetry for the listed runs")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     summary = args.output / "summary.json"
     data = json.loads(summary.read_text()) if summary.exists() else {}
+    power = data.get("host_power", {})
+    if args.host:
+        power.update(host.summarize(args.host))
+        data["host_power"] = power
     first, comparisons, files = {}, [], []
     rows = ["# Vita3K captures", "",
             "Fixed spawn, idle camera, frames 361–600. Entries link to local captures. "
@@ -80,6 +86,19 @@ def main():
         values = ["–" if v is None else f"{v:.2f}" for v in metrics]
         link = f"[{label}](../{path.parent}/screen.png)" if (path.parent / "screen.png").exists() else label
         rows.append("| " + " | ".join([scene, link, *values, problems]) + " |")
+    monitored = [name for name in dict.fromkeys(args.labels) if name in power]
+    if monitored:
+        rows.extend(["", "## Linux host during capture", "",
+                     "Snapshots use the last logged frame batch. Changes in power or clock speed "
+                     "can invalidate a timing comparison. Missing entries have no samples.", "",
+                     "| Run | AC throughout samples | Samples | Min MHz | Median MHz | Max MHz |",
+                     "|---|---|---:|---:|---:|---:|"])
+        for name in monitored:
+            sample = power[name]
+            ac = {True:"yes",False:"no",None:"unknown"}[sample["ac_throughout_samples"]]
+            mhz = [str(sample[k]) if sample[k] is not None else "–"
+                   for k in ("min_mhz","median_mhz","max_mhz")]
+            rows.append(" | ".join(["",name,ac,str(sample["samples"]),*mhz,""]).strip())
     if visits:
         rows.extend(["", "## Model cache and draw timing", "",
                      "Checks and locks are per frame on the game thread. The longest draw can occur "

@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import host
 from report import compare
 from visual import samples, regions, inspect
 
@@ -43,18 +44,34 @@ def pair(root, spec):
     return out
 
 
+def power_check(row, power):
+    names = (row["before"], row["after"])
+    observations = [power.get(name,{}).get("ac_throughout_samples") for name in names]
+    if False in observations:
+        return "battery observed"
+    if None in observations:
+        return "unavailable"
+    return "AC sampled"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pairs", nargs="+", help="control/candidate")
     parser.add_argument("--root", type=Path, default=Path("build/bench/runs"))
     parser.add_argument("--output", type=Path, default=Path("perf/pairs.json"))
+    parser.add_argument("--host", type=Path, nargs="+", help="flag battery samples in paired captures")
     args = parser.parse_args()
     rows = [pair(args.root, spec) for spec in args.pairs]
+    if args.host:
+        power = host.summarize(args.host)
+        for row in rows:
+            row["host_power"] = power_check(row,power)
     args.output.write_text(json.dumps(rows, indent=2, allow_nan=False)+"\n")
     for row in rows:
         print(row["before"], row["after"], "%.2f%%" % row["change_pct"]["fps_avg"],
-              row["regressions"], row["visual"]["flags"])
-    return int(any(r["regressions"] or r["visual"]["flags"] or r["reference_flags"] for r in rows))
+              row["regressions"], row["visual"]["flags"], row.get("host_power",""))
+    return int(any(r["regressions"] or r["visual"]["flags"] or r["reference_flags"] or
+                   r.get("host_power")=="battery observed" for r in rows))
 
 
 if __name__ == "__main__":

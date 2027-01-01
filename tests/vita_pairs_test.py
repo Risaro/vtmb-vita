@@ -21,6 +21,15 @@ class PairTest(unittest.TestCase):
         self.assertEqual(diff["regressions"], ["fps_avg"])
         self.assertEqual(diff["subsystems"]["staging_saved_bytes_per_frame"], [None,10000])
 
+    def test_power_check(self):
+        pair = dict(before="a", after="b")
+        power = {"a":dict(ac_throughout_samples=True)}
+        self.assertEqual(pairs.power_check(pair,power), "unavailable")
+        power["b"] = dict(ac_throughout_samples=False)
+        self.assertEqual(pairs.power_check(pair,power), "battery observed")
+        power["b"]["ac_throughout_samples"] = True
+        self.assertEqual(pairs.power_check(pair,power), "AC sampled")
+
     def test_different(self):
         for args in [dict(config={"BL_INTERNAL_RES":"480x272"}), dict(mode="rain_half"),
                      dict(eligible=False), dict(scenario="BEACH"), dict(complete=False), dict(crash=True)]:
