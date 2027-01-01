@@ -45,8 +45,8 @@ def main():
             "Fixed spawn, idle camera, frames 361–600. Entries link to local captures. "
             "The 5% regression check compares each row with the first eligible run of the same scene. "
             "Settings and workloads can differ. The fastest average alone does not qualify a build for release.", "",
-            "| Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Regressions |",
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+            "| Map | Run | FPS | 1% low | Mean ms | p95 ms | p99 ms | Worst ms | Draw ms | Flushes | Uniform KiB/frame | Queue KiB/frame | Staging saved KiB/frame | Regressions |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for label in args.labels:
         path, r = refresh(args.root / label)
         files.append(path)
@@ -66,6 +66,8 @@ def main():
                                    "worst_ms", "render_ms")]
         sub = r["subsystems"] or {}
         metrics.extend(sub.get(k) for k in ("scratch_flushes", "uniforms_kib_per_frame"))
+        for k in ("queue_bytes_per_frame", "staging_saved_bytes_per_frame"):
+            metrics.append(sub[k]/1024 if sub.get(k) is not None else None)
         values = ["–" if v is None else f"{v:.2f}" for v in metrics]
         link = f"[{label}](../{path.parent}/screen.png)" if (path.parent / "screen.png").exists() else label
         rows.append("| " + " | ".join([scene, link, *values, problems]) + " |")

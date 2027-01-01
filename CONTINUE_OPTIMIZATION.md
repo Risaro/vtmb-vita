@@ -2,6 +2,52 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
+## Resume the interrupted series
+
+The host was discharging at 9% and reported about 800 MHz on all four cores. The CITY CPU40 run ended at frame 300 before sampling. Its log is in `build/bench/runs/city40/power-limit.txt`. Keep that directory. Use an AC-powered host with stable clocks for the remaining measurements. The earlier completed captures lack simultaneous host clock data.
+
+```sh
+sh tools/vita_benchmark/resume42.sh
+```
+
+This checks local package hashes and launches the remaining tests in sequence. It uses city40ac for the replacement run, skips valid completed results and stops on a conflicting label. Preserve any incomplete directory under a separate name before retrying. It also collects CITY markers on prof35, updates the dashboard and compares production pairs. A regression exits 1 after the comparisons are written. Inspect and update the checkpoint before another round. Recheck CPU40 and CPU41 on BEACH with a matched reference after the clock change.
+
+## Latest experiments
+
+Use `perf/pairs.json` for like-for-like checks. The table in `perf/RESULTS.md` compares with CPU35 across settings. Neither table establishes hardware performance. Every run in the current comparison uses 854×480, three MiB fenced segments and vertex constant reuse. The numbered packages are local under `build/bench`.
+
+| Build | Change | Launch options |
+|---|---|---|
+| trig01_control | Regenerated engine with TOP metadata | `--ring 3 --reuse` |
+| trig01_paired | Paired FSINCOS lowering | `--ring 3 --reuse` |
+| cpu40 | Control guest with compact stream offsets | `--ring 3 --reuse` |
+| cpu41 | CPU40 guest with direct GXM float constant uploads | `--ring 3 --reuse --direct-uniforms` |
+| cpu42 | CPU41 with shaderapidx9 zero-byte REP tail removal | `--ring 3 --reuse --direct-uniforms` |
+
+The trig01 launches used the same archived LLVM inputs as the offline measurement. Both runtime source manifests match. Paired FSINCOS exceeded the CITY average and p95 regression thresholds and the BEACH p99 threshold. Keep it disabled. Direct GXM constant uploads require `BL_DIRECT_UNIFORMS=1`. The logged staging bytes count the intermediate copy avoided. They do not measure GPU memory usage. CPU42 uses a separate guest build with `X87_REP_TAIL=1` for shaderapidx9. It leaves the full DWORD copy and skips a proven zero byte count. The other 26 modules match CPU41.
+
+For an independent rebuild of CPU42, use a fresh output directory and LLVM 23. The trace command needs Unicorn 2.1.4 in the indicated local environment. It models REP and COM calls and checks the actual ARM function, resulting guest registers, shadow data and device upload arguments.
+
+```sh
+set -e
+export PATH="$HOME/vitasdk/bin:$(dirname "$(ls "$HOME"/.local/opt/LLVM-*/bin/llvm-config | tail -1)"):$PATH"
+sh tools/x87/build.sh
+sh tools/x87/test_rep_tail.sh
+out=guest42_repeat
+test ! -e "build/$out"
+X87_OUT="$out" X87_VERIFY=1 X87_REP_TAIL=1 LLC_JOBS=2 sh tools/x87/build_x87.sh vita shaderapidx9
+for obj in build/trig01_control/vita/*.o; do
+    case "$obj" in */shaderapidx9.o) continue;; esac
+    ln -s "$PWD/$obj" "build/$out/vita/"
+done
+build/a02/env/bin/python tools/x87/trace_constant.py build/guest38/vita/shaderapidx9.o "build/$out/vita/shaderapidx9.o"
+X87_OUT="$out" JOBS=2 sh tools/vita_benchmark/build.sh cpu42_repeat
+```
+
+For new captures use unique labels, then run `python3 tools/vita_benchmark/pairs.py CONTROL/CANDIDATE --output build/bench/check.json`. The comparison checks the captured configurations, frame window, map, broad screenshot changes and the 5% timing gate. Review the PNGs for particles, HUD and fine texture errors as well. A timing regression returns 1. Use the full commands in the checkpoint to preserve historical comparisons.
+
+The marker at loc_200CC960 tracks recursive particle updates including bounds and children. The loc_200CE380 marker tracks interpolation. Run `python3 tools/native/beach_particles.py` for the asset audit. The emulator's case-sensitive staging differs from a typical case-insensitive installation. The loose patch emitter refers to an unresolved rainfog child. Keep all original game files unchanged. The optional modes `rain_full`, `rain_half` and `rain_quarter` stage a temporary mixed-case copy of the packed emitter inside the sandbox, with all three children. Compare those modes only against each other. Check the rates in rain.json and confirm lookup of the intended emitter. If interrupted with a .rain-fixture marker, compare its digest with the temporary Rain_Box_emitter.txt in the disposable profile before moving either file aside. Preserve the lowercase patch file.
+
 ## Environment and builds
 
 Use the repository root, an existing local game checkout and the SDK setup in [Vita installation](docs/VITA_INSTALL.md). The reference SDK commit is b64566ac2ccc62e7fa6e801b0fbd1fea09a23b0e. The local PS Vita knowledge base is at `../.vita-kb`, revision 84a1ed8. Confirm API definitions in VitaSDK headers. Code generation used LLVM 23 and VitaSDK GCC 15.2.0 with the ARM hard-float ABI. The native backend is Direct GXM. The D3D9 compatibility layer runs the guest API on the producer thread and submits GXM commands on the render thread.
@@ -70,7 +116,7 @@ For native profiling, use a matching `X87_PROF=1` module set and `--profile`. Ru
 
 ## Latest guest profile
 
-The separate BEACH marker run is at `build/bench/runs/beachprof`. The top marker loc_200CC960 received 3695 of 28212 samples. This includes nested work. Its ARM dump contains two calls to bl_x87_fsincos. The experimental generator keeps both outputs in LLVM values when the next two calls consume them as floats. It retains double-precision libm calls. Unset X87_SINCOS for the original helper. Existing VPKs do not include the experiment.
+The separate BEACH marker run is at `build/bench/runs/beachprof`. The top marker loc_200CC960 received 3695 of 28212 samples. This includes nested work. Its ARM dump contains two calls to bl_x87_fsincos. The experimental generator keeps both outputs in LLVM values when the next two calls consume them as floats. It retains double-precision libm calls. Unset X87_SINCOS for the original helper. Only trig01_paired includes this experiment.
 
 ```sh
 sh tools/x87/build.sh
@@ -78,10 +124,10 @@ sh tools/x87/test_sincos.sh
 sh tools/x87/measure_sincos.sh
 ```
 
-Use these commands only to reproduce or revalidate the offline measurements. For the next gameplay A/B, use fresh directories with identical objects except engine. Build both arms from the same generator to isolate the FSINCOS change. Keep aliases and source inputs identical. Confirm the new module is actually in the link by checking each modules.sha256.
+Use these commands only to reproduce or revalidate the offline measurements. For a fresh gameplay A/B, use fresh directories with identical objects except engine. Build both arms from the same generator to isolate the FSINCOS change. Keep aliases and source inputs identical. Confirm the new module is actually in the link by checking each modules.sha256.
 
 ```sh
-sh tools/vita_benchmark/engine_ab.sh trig01
+sh tools/vita_benchmark/engine_ab.sh trig02
 ```
 
 This command builds and tests both arms at CPU37 full settings. Use a new label for each fresh build. Repeat timing with the existing binaries in alternating order. Explicitly check particles, audio, HUD, NPCs and transitions. Separate emulator log warnings from guest crashes. CPU35 and subsequent runs report host SIGSEGV lines during execution and a dropped 32×32 texture relock warning. Investigate with the matching symbols and texture tracing. Runs that reached frame 600 establish only short-run behavior.
