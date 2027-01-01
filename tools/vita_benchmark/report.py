@@ -214,7 +214,8 @@ def markdown(result):
         if len(runs) == 2:
             values.append(result["change_pct"][key])
         add_metric(key, values)
-    for key in ("scratch_flushes", "scratch_peak_kib", "uniforms_kib_per_frame", "queue_frame_wait_ms",
+    for key in ("scratch_flushes", "scratch_peak_kib", "uniforms_kib_per_frame", "queue_bytes_per_frame",
+                "staging_saved_bytes_per_frame", "queue_frame_wait_ms",
                 "overflow_wait_ms", "segment_wait_ms", "saved_vs_kib_per_frame", "specialized_draws_per_frame"):
         values = [(r["subsystems"] or {}).get(key) for r in runs]
         if all(v is None for v in values):
