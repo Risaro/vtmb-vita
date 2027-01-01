@@ -6,17 +6,23 @@ Read `perf/optimization-state.json` for the latest experiment and executable com
 
 The interrupted CPU40 run ended at frame 300. Keep its power log and use the completed AC replacement city40ac. CPU46 passed both CPU45 comparisons with the 64-slot cache. It saved 5,376 bytes of linked text. The CITY average rose by 4.39% in one trial and BEACH by 0.09%. NPCs and HUD state differ across CITY captures. The 512-slot table cut locked checks in both maps but failed BEACH tail latency. Leave 64 slots selected.
 
-The host switched to battery during pack45_packed_half. Verify stable AC power and repeat CPU46 against CPU47 using the same engine module. Use a fresh series label for each order. Run from the repository root. The first call uses the archived binaries. Rebuild only if hashes fail or artifacts are absent.
+The current runtime is CPU46. CPU47 failed the first CITY 1% low check. Its geometry slot shortcut is isolated on `experiment/cpu47-paging`. It skipped 1,162,050 list visits during each CITY run. The first matched load took 42.012 s for CPU46 and 42.187 s for CPU47 from the first BSP read to camera activation. The host switched to battery during pack45_packed_half and returned to AC near the end of paging47_BEACH. The AC-only retry is recheck47_BEACH. Keep the interrupted retry log under recheck47_BEACH_interrupted. The reversed CITY pair is reverse47_CITY followed by reverse46_CITY.
+
+Start with these checks on the existing local artifacts. The next release test requires a physical GameOS Vita. Follow the device gate below using the same build and a separate save profile. Verify the memory log before interpreting FPS. With no device attached, isolate the guest and renderer using the diagnostic modes below and confirm each mode took effect before using timings.
 
 ```sh
 set -e
 export VITASDK=${VITASDK:-$HOME/vitasdk}
 export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+(cd build/bench/cpu46 && sha256sum -c artifacts.sha256)
+sha256sum --quiet -c build/bench/cpu46/source.sha256
+sha256sum --quiet -c build/bench/cpu46/modules.sha256
 sh tools/vita_benchmark/test.sh
-sh tools/vita_benchmark/paging_ab.sh repeat47 forward
 ```
 
-Check build/bench/repeat47.json, logs and screenshots. Run `sh tools/vita_benchmark/paging_ab.sh reverse47 reverse` for the other order. This script checks the manifests, samples host power and runs the unmodified production maps using the same spawn fixtures. The `[paging]` counter covers loading through frame 600. It counts list nodes skipped during slot searches. It does not time the filesystem. Check `[geometry]` for evictions and restores and `[mem]` for free kernel pools. Recheck the first-fit path under repeated map transitions on device. Do not rank timing changes across different power conditions.
+If revisiting geometry after new evidence, `sh tools/vita_benchmark/paging_ab.sh repeat47 forward` uses the archived binaries. Check build/bench/repeat47.json, logs and screenshots. Use a fresh series label and reverse order for replication. The `[paging]` counter covers loading through frame 600. It counts list nodes skipped during slot searches. Check `[geometry]` for evictions and restores and `[mem]` for free kernel pools.
+
+In the reverse CITY pair, CPU46 drew 125,935 triangles per frame and CPU47 drew 119,021. Server phase samples averaged 25.1 and 20.1 ms across their separate phase windows. Inspect `workload_flags` in perf/pairs.json when either draw count or triangle count changes by more than 5%. Differences suggest reviewing the workloads before attributing a speedup.
 
 The comparison command exits 1 on timing or visual regressions and on observed battery samples with `--host`. Add completed labels, pairs and host logs to the checkpoint. Place labels before `--host` in the refresh command. Keep incomplete directories under unique names. Use `sh tools/vita_benchmark/cache_ab.sh cpu45 repeat45 reverse` for the cache replication.
 
@@ -39,7 +45,7 @@ Use `perf/pairs.json` for like-for-like checks. The table in `perf/RESULTS.md` c
 
 The trig01 launches used the same archived LLVM inputs as the offline measurement. Both runtime source manifests match. Paired FSINCOS exceeded the CITY average and p95 regression thresholds and the BEACH p99 threshold. Keep it disabled. Direct GXM constant uploads require `BL_DIRECT_UNIFORMS=1`. The logged staging bytes count the intermediate copy avoided. They do not measure GPU memory usage. CPU42 uses a separate guest build with `X87_REP_TAIL=1` for shaderapidx9. It leaves the full DWORD copy and skips a proven zero byte count. The other 26 modules match CPU41.
 
-CPU45 and CPU46 use the native runtime at 823c5b4. For historical rebuilds use a separate worktree at that commit with the corresponding local guest artifacts. The current native source includes CPU47. To rebuild CPU47 with the existing guest objects use `X87_OUT=guest46 JOBS=2 sh tools/vita_benchmark/build.sh cpu47_repeat`. Compare its runtime manifest with build/bench/cpu47/source.sha256.
+CPU45 and CPU46 use the native runtime at 823c5b4, restored at b71449b. To rebuild with existing guest objects use `X87_OUT=guest46 JOBS=2 sh tools/vita_benchmark/build.sh cpu46_local`. Compare its runtime manifest with build/bench/cpu46/source.sha256. CPU47 needs the isolated branch with the same guest objects.
 
 For an independent rebuild of the CPU42 guest module, use a fresh output directory and LLVM 23. The trace command needs Unicorn 2.1.4 in the indicated local environment. It models REP and COM calls and checks the actual ARM function, resulting guest registers, shadow data and device upload arguments.
 

@@ -21,6 +21,12 @@ class PairTest(unittest.TestCase):
         self.assertEqual(diff["regressions"], ["fps_avg"])
         self.assertEqual(diff["subsystems"]["staging_saved_bytes_per_frame"], [None,10000])
 
+    def test_workload(self):
+        for changes, keys in [(dict(draws=10.5), []), (dict(draws=11, triangles=9), ["draws", "triangles"])]:
+            row = pairs.matching(self.base,dict(self.base,build="B",**changes))
+            self.assertEqual(row["workload_flags"], keys)
+            self.assertFalse(row["regressions"])
+
     def test_power_check(self):
         pair = dict(before="a", after="b")
         power = {"a":dict(ac_throughout_samples=True)}

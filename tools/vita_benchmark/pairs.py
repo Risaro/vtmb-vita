@@ -17,7 +17,9 @@ def matching(before, after):
     if common(before) != common(after):
         raise ValueError("different workload settings")
     diff = compare(before, after)
-    return dict(scene=before["scenario"], before=before["build"], after=after["build"],
+    workload = [key for key in ("draws", "triangles") if
+                abs(diff["change_pct"][key] or 0) > diff["threshold_pct"] + 1e-9]
+    return dict(workload_flags=workload, scene=before["scenario"], before=before["build"], after=after["build"],
                 regressions=diff["regressions"], change_pct=diff["change_pct"],
                 metrics={k:[r.get(k) for r in (before,after)] for k in
                          ("fps_avg", "frame_ms", "fps_1pct_low", "p95_ms", "p99_ms", "draws", "triangles", "render_ms")},
@@ -69,7 +71,7 @@ def main():
     args.output.write_text(json.dumps(rows, indent=2, allow_nan=False)+"\n")
     for row in rows:
         print(row["before"], row["after"], "%.2f%%" % row["change_pct"]["fps_avg"],
-              row["regressions"], row["visual"]["flags"], row.get("host_power",""))
+              row["regressions"], row["visual"]["flags"], row.get("host_power",""), row["workload_flags"])
     return int(any(r["regressions"] or r["visual"]["flags"] or r["reference_flags"] or
                    r.get("host_power")=="battery observed" for r in rows))
 
