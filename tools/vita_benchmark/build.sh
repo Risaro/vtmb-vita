@@ -1,0 +1,55 @@
+#!/bin/sh
+# Usage: [X87_OUT=x87cpu35] [JOBS=2] sh tools/vita_benchmark/build.sh [unique-label]
+# Rebuild only the native runtime, using pretranslated Vita modules from build/.
+# Fail if link.sh would silently fall back to an older or generic guest object.
+set -eu
+cd "$(dirname "$0")/../.."
+root=$PWD
+export TARGET=vita GAMEOS=1 X87=1 GAMEOS_BUNDLE=1 JOBS="${JOBS:-2}"
+export X87_OUT="${X87_OUT:-x87cpu35}" VITASDK="${VITASDK:-$HOME/vitasdk}"
+export PATH="$VITASDK/bin:$PATH"
+unset SKIP NATIVE NO_VPK EXTRA_LDFLAGS PYTHONOPTIMIZE
+commit=$(git rev-parse HEAD)
+label=${1:-$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)}
+for name in "$label" "$X87_OUT"; do
+    case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) echo "Invalid build name: $name" >&2; exit 2;; esac
+done
+mkdir -p build/bench
+export OUT_DIR="$root/build/bench/$label"
+mkdir "$OUT_DIR"
+echo "Building $OUT_DIR (see build.log)" >&2
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' EXIT
+(
+    printf 'commit=%s\nX87_OUT=%s\nJOBS=%s\nVITASDK=%s\n' "$commit" "$X87_OUT" "$JOBS" "$VITASDK" > "$OUT_DIR/build.info"
+    git status --porcelain -- runtime third_party tools >> "$OUT_DIR/build.info"
+    arm-vita-eabi-gcc --version
+    llc --version | head -n 3
+    work=$OUT_DIR/source
+    mkdir -p "$work/build" "$work/tools"
+    cp -R runtime third_party "$work/"
+    cp tools/build_runtime.sh tools/link.sh tools/pack_gameos.py "$work/tools/"
+    ln -s "$root/reference" "$work/reference"
+    ln -s "$root/build/tools" "$work/build/tools"
+    ln -s "$root/build/$X87_OUT" "$work/build/$X87_OUT"
+    # Share the pinned, hash-checked installer cache with normal builds.
+    mkdir -p build/gameos
+    ln -s "$root/build/gameos" "$work/build/gameos"
+    files=reference/Bloodlines-MacOS-Metal/modules/modules.txt
+    modules=$(grep -v '^#' "$files")
+    for m in $modules; do
+        ln -s "$root/build/$m" "$work/build/$m"
+        test -f "build/$m/$m.o" || { echo "Missing base module $m"; exit 1; }
+        sha256sum "build/$X87_OUT/vita/$m.o" "build/$m/${m}_exports.o"
+        aliases=build/$m/${m}_aliases.txt
+        if test -f "$aliases"; then sha256sum "$aliases"; fi
+    done > "$OUT_DIR/modules.sha256"
+    (cd "$work" && find runtime third_party tools -type f -print0 | sort -z | xargs -0 sha256sum) > "$OUT_DIR/source.sha256"
+    sh "$work/tools/build_runtime.sh"
+    sh "$work/tools/link.sh"
+    sha256sum -c "$OUT_DIR/modules.sha256"
+    release=$(python3 -c 'from tools.pack_gameos import installer; print(installer())')
+    python3 tests/check_gameos_vpk.py "$OUT_DIR" "$release"
+    cd "$OUT_DIR"
+    sha256sum vtmb.elf vtmb.velf eboot.bin vtmb.vpk vtmb_ru.vpk > artifacts.sha256
+) > "$OUT_DIR/build.log" 2>&1
+echo "$OUT_DIR"
