@@ -289,6 +289,14 @@ void bl_dialog_Row(_cpu *cpu)
     const uint32_t *stack = REG2PTR(esp);
     const uint8_t *panel = REG2PTR(ebx);
     if (!(stack[6] & 255) || !panel[0x1b1] || !panel[0x1b4] || panel[0x1b3]) return;
+    // CHudDialog::Pick (0x100549f0) drops an answer given within half a second of the one before, whose time is at +0x5a80. The
+    // constructor leaves that field as the heap had it: a large number there and no answer is taken until the game restarts.
+    static const uint8_t *known;
+    float *picked = (float *)(REG2PTR(ebx) + 0x5a80);
+    if (panel != known || *picked > plat_ms() / 1000.0f + 86400) {
+        plat_log("[dialog] time of the last answer was %g, now 0", *picked);
+        known = panel, *picked = 0;
+    }
     const int *fields = (const int *)panel;
     dialog_row(&vita_replies, pin_frame_number(), (int)esi, fields[0x1228/4],
                fields[0x1a0/4], fields[0x194/4], 480 - fields[0x19c/4], (int)stack[4]);
