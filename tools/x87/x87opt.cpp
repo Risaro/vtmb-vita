@@ -241,7 +241,29 @@ struct X87 {
     }
     static bool is_helper(CallInst *c, StringRef &n) {
         auto *f = c->getCalledFunction(); if (!f || !f->isDeclaration()) return false;
-        n = f->getName(); return n.consume_front("x87_");
+        n = f->getName();
+        if (n == "bl_x87_fsincos" && c->arg_size() == 1 && c->getType()->isVoidTy() &&
+            c->getArgOperand(0) == c->getFunction()->getArg(0) && getenv("X87_SINCOS")) {
+            unsigned pops = 0;
+            for (Instruction *i = c->getNextNode(); i && pops < 2; i = i->getNextNode()) {
+                auto *call = dyn_cast<CallBase>(i);
+                if (!call) continue;
+                auto *fn = call->getCalledFunction();
+                if (!isa<CallInst>(call) || !fn || !fn->isDeclaration() ||
+                    fn->getName() != "x87_fstp_float" || call->arg_size() != 1 ||
+                    call->getArgOperand(0) != c->getArgOperand(0) || call->isMustTailCall()) return false;
+                ++pops;
+            }
+            if (pops != 2) return false;
+            for (auto name : {"sin", "cos"}) {
+                auto *sym = f->getParent()->getNamedValue(name);
+                if (sym && (!isa<Function>(sym) || !cast<Function>(sym)->isDeclaration() ||
+                            cast<Function>(sym)->getFunctionType() != FunctionType::get(F64, {F64}, false) ||
+                            cast<Function>(sym)->getCallingConv() != CallingConv::C)) return false;
+            }
+            return true;
+        }
+        return n.consume_front("x87_");
     }
     std::vector<CallInst *> dead;
     void op(CallInst *c, StringRef n) {
@@ -262,6 +284,16 @@ struct X87 {
         bool done = true;
         bool stk = t == "st" || t == "to_st";
         if (stk && !isa<ConstantInt>(arg(0))) done = false;
+        else if (n == "bl_x87_fsincos") {
+            Value *angle = get(0);
+            auto trig = [&](StringRef name) -> Value * {
+                if (!emit) return nullptr;
+                auto math = F.getParent()->getOrInsertFunction(name, F64, F64);
+                return B.CreateCall(math, {angle});
+            };
+            set(0, trig("sin"));
+            push(trig("cos"));
+        }
         else if (n == "fld_float") push(f32());
         else if (n == "fld_double") push(f64());
         else if (n == "fld_st") { auto *v = get(num()); push(v); }
