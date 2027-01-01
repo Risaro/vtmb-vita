@@ -66,7 +66,7 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     if [ ! -f "$work/tools/build_runtime.sh" ]; then
         cp tools/build_runtime.sh "$work/tools/"
     fi
-    cp tools/link.sh tools/pack_gameos.py "$work/tools/"
+    cp tools/link.sh tools/hook_object.py tools/pack_gameos.py "$work/tools/"
     ln -s "$root/reference" "$work/reference"
     ln -s "$root/build/tools" "$work/build/tools"
     ln -s "$root/build/$X87_OUT" "$work/build/$X87_OUT"

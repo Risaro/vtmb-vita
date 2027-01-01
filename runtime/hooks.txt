@@ -1,0 +1,44 @@
+# Translated functions that the runtime replaces at the link: <module> <symbol>. link.sh makes each one weak in a copy
+# of the module's object and keeps the old body as orig_<symbol>; a strong definition in the runtime then takes every
+# call. The function gets the guest cpu, as a translated one does, and has to do the guest's return itself. A third word "see": a function or variable that the runtime only uses.
+engine loc_2006A5C0
+engine loc_20069730
+engine loc_20068B10
+engine loc_2006AE30
+engine loc_2006AFF0
+engine loc_2006B090
+engine loc_200312D0
+engine loc_20031940
+engine loc_20037EE0
+engine loc_20030AA0
+engine loc_200305E0
+engine loc_20041EB0
+engine loc_20042170
+engine loc_20042550
+engine loc_20042770
+engine loc_20042910
+engine loc_200F7E40
+engine loc_20A57200 see
+vphysics loc_2600AA80
+vphysics loc_2600AAB0
+vampire loc_1002EA40
+vampire vampire_fn_1002EA40
+engine loc_20030D70
+engine loc_20034780 see
+engine loc_203489E8 see
+engine loc_203489F4 see
+engine loc_203489F8 see
+engine loc_20348A08 see
+engine loc_20348AA4 see
+engine loc_209B0C90 see
+engine loc_209B0CA8 see
+engine loc_209B0D04 see
+engine loc_209B0D10 see
+engine loc_209B0D1C see
+engine loc_209B2D20 see
+engine loc_209B2D44 see
+engine loc_209B2D50 see
+engine loc_209B2DB0 see
+engine loc_2019BF54 see
+engine loc_2019BF58 see
+engine loc_2019BF5C see

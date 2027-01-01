@@ -38,6 +38,11 @@ for m in $(grep -v '^#' "$REF/modules/modules.txt"); do
         mo="$B/$m/$m$SUF.o"
         [ -n "$NATIVE" ] && [ -f "$B/native/$TARGET/$m$SUF.o" ] && mo="$B/native/$TARGET/$m$SUF.o" && echo "link: $m native" >&2
         [ -n "$X87" ] && [ -f "$B/${X87_OUT:-x87}/$TARGET/$m$SUF.o" ] && mo="$B/${X87_OUT:-x87}/$TARGET/$m$SUF.o" && echo "link: $m x87opt" >&2
+        # runtime/hooks.txt: functions of the module that the runtime replaces, the old bodies stay as orig_<name>.
+        if [ "$TARGET" = vita ] && grep -q "^$m " "$HERE/runtime/hooks.txt" 2>/dev/null; then
+            PATH="$VITASDK/bin:$PATH" python3 -I "$HERE/tools/hook_object.py" "$m" "$HERE/runtime/hooks.txt" "$mo" "$OUT/$m.hooked.o"
+            mo="$OUT/$m.hooked.o"
+        fi
         objs="$objs $mo $B/$m/${m}_exports$SUF.o"
         [ -f "$B/$m/${m}_aliases.txt" ] && sed 's/^_\([^ ]*\) _\(.*\)$/-Wl,--defsym=\2=\1/' "$B/$m/${m}_aliases.txt" >> "$OUT/defsyms.txt"
     else

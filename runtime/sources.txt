@@ -51,4 +51,6 @@ plat/stubs.c
 bl_heap_dl.c
 bl_cache.c
 bl_occlude.c
+bl_phys.c
+bl_trace.c
 ../third_party/opensk/occ_neon.c

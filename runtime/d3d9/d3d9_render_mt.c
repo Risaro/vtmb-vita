@@ -913,6 +913,7 @@ void d3d_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uin
 // The engine's own clock readings of its frame (_Host_RunFrame, 20B42E60): where the game thread's time goes.
 // Present happens inside "screen", so the last three phases are the frame before.
 extern double loc_20B42E60[] __attribute__((weak));
+void bl_phys_frame(void);
 static void phases(void)
 {
     static const char *name[] = { "wait+input", NULL, "server", "client", "screen", "sound1", "sound", "sound2", "tail" };
@@ -973,6 +974,7 @@ void d3d_render_present(struct d3d_state *s)
     if (nbuf) flush_buffers();
     if (pending_level) flush_levels();
     bl_prof_frame();
+    bl_phys_frame();
     if (!d3d_render_threaded) {
         be_present(s);
         return;
