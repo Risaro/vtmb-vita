@@ -13,6 +13,7 @@
 //      with esp far above the call's slot: such a return is passed on to the host frame it belongs to.
 // Env for debugging: X87_NOCALL, X87_NOMERGE, X87_NOFP, X87_NOALIAS =1; X87_RANGE=lo-hi (function numbers done by 2).
 // X87_PROF=1: marks for the console profiler (BL_PROF=1).
+// X87_TREE=1: guest shadow-stack callbacks, requires bl_tree_guest_enter/leave.
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/CFG.h"
@@ -607,6 +608,29 @@ int main(int argc, char **argv) {
         while (std::getline(f, l)) if (l.compare(0, mod.size() + 1, mod + ":") == 0) h.insert(l.substr(mod.size() + 1));
         for (auto &F : *M) if (!F.isDeclaration() && h.count(F.getName().str())) F.setSection(".text.hot"), n++;
         outs() << "hot " << n << ", ";
+    }
+    // Instrument the final translated functions only. Opaque pointers erase
+    // %_cpu*, so match the translator's fastcc void(ptr %cpu) convention.
+    // C ABI wrappers and helper declarations must not add shadow frames.
+    if (const char *tree = getenv("X87_TREE"); tree && StringRef(tree) == "1") {
+        auto *sig = FunctionType::get(Type::getVoidTy(C), {PointerType::get(C, 0)}, false);
+        auto enter = M->getOrInsertFunction("bl_tree_guest_enter", sig);
+        auto leave = M->getOrInsertFunction("bl_tree_guest_leave", sig);
+        for (auto &F : *M) {
+            if (F.isDeclaration() || F.getCallingConv() != CallingConv::Fast ||
+                F.getFunctionType() != sig || F.getArg(0)->getName() != "cpu") continue;
+            IRBuilder<> entry(&*F.getEntryBlock().getFirstInsertionPt());
+            entry.CreateCall(enter, {&F})->setDoesNotThrow();
+            for (auto &block : F) {
+                Instruction *exit = block.getTerminator();
+                if (!isa<ReturnInst>(exit)) continue;
+                // A musttail call and its ret are inseparable. Pop before
+                // the transfer so the next callee replaces this frame.
+                if (auto *tail = tail_call(block)) exit = tail;
+                IRBuilder<> before(exit);
+                before.CreateCall(leave, {&F})->setDoesNotThrow();
+            }
+        }
     }
     { raw_string_ostream os(er); if (verifyModule(*M, &os)) { errs() << er.substr(0, 2000) << "\n"; return 1; } }
     std::error_code ec; raw_fd_ostream o(argv[2], ec); WriteBitcodeToFile(*M, o);
