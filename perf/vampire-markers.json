@@ -1,0 +1,82 @@
+{
+  "elf_sha256": "47f390f171cf3f37452b53e2fc217550eabb5bd9a32cccbb1648d8f008c9eba8",
+  "object_sha256": "5ea29a377243f294e59c7236a7ac89ab2e57b5bf6c147c1d1f9ad8734e024406",
+  "markers": 22138,
+  "scenes": {
+    "CITY": {
+      "samples": 16883,
+      "reported_vampire": 1262,
+      "top": {
+        "loc_10006393": 135,
+        "loc_10006D07": 127,
+        "loc_1000C04F": 89,
+        "loc_1024A900": 73,
+        "loc_10006AEB": 58,
+        "loc_1009AB70": 53,
+        "loc_100952D0": 47,
+        "loc_10003012": 42,
+        "loc_1000A399": 40,
+        "loc_10011D8D": 39,
+        "loc_10427DF0": 36,
+        "loc_100109DD": 35,
+        "loc_10002D97": 34,
+        "loc_100AB020": 34,
+        "loc_100093A9": 34,
+        "loc_1000571D": 33,
+        "loc_10008B84": 33,
+        "loc_1000C3AB": 32,
+        "loc_10005DF3": 32,
+        "loc_10003F44": 29
+      }
+    },
+    "BEACH": {
+      "samples": 28212,
+      "reported_vampire": 742,
+      "top": {
+        "loc_10006AEB": 104,
+        "loc_1024A900": 104,
+        "loc_1000A399": 81,
+        "loc_1000C04F": 75,
+        "loc_10427DF0": 67,
+        "loc_10006393": 50,
+        "loc_1009AB70": 40,
+        "loc_10003F44": 34,
+        "loc_10003012": 33,
+        "loc_100093A9": 30,
+        "loc_10006D07": 24,
+        "loc_1000BDB1": 23,
+        "loc_1000F308": 17,
+        "loc_101AB260": 14,
+        "loc_1000E0A2": 8,
+        "loc_10007B21": 7,
+        "loc_100952D0": 7,
+        "loc_1000B1D1": 7,
+        "loc_10003553": 6,
+        "loc_101F8480": 6
+      }
+    }
+  },
+  "direct_native_transfers": {
+    "loc_10003012": "nat_thunk_vampire_102463C0",
+    "loc_10003553": "nat_thunk_vampire_100B1510",
+    "loc_10003F44": "nat_thunk_vampire_10246430",
+    "loc_1000571D": "nat_thunk_vampire_100B12E0",
+    "loc_10005DF3": "nat_thunk_vampire_10040390",
+    "loc_10006393": "nat_thunk_vampire_10027470",
+    "loc_10006AEB": "nat_thunk_vampire_10246300",
+    "loc_10006D07": "nat_thunk_vampire_10027650",
+    "loc_10007B21": "nat_thunk_vampire_100B17F0",
+    "loc_10008B84": "nat_thunk_vampire_100B3700",
+    "loc_100093A9": "nat_thunk_vampire_100B31B0",
+    "loc_1000A399": "nat_thunk_vampire_10246490",
+    "loc_1000B1D1": "nat_thunk_vampire_10245CB0",
+    "loc_1000BDB1": "nat_thunk_vampire_1004FC50",
+    "loc_1000C04F": "nat_thunk_vampire_100AAC30",
+    "loc_1000E0A2": "nat_thunk_vampire_103750E0",
+    "loc_1000F308": "nat_thunk_vampire_10246450",
+    "loc_100109DD": "nat_thunk_vampire_101CC9E0",
+    "loc_10011D8D": "nat_thunk_vampire_100AD780",
+    "loc_1009AB70": "nat_thunk_vampire_1009AB70",
+    "loc_101AB260": "nat_thunk_vampire_101AB260"
+  }
+}

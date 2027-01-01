@@ -1,0 +1,152 @@
+{
+  "elf_sha256": [
+    "d366ef93f8b0f1b1114309a7574875f7133660414bc15dde6716f0d92593db44",
+    "9facb87c0dc584a7f872cf0d1616b606c05d31a057b3066e567bb1a24073a354"
+  ],
+  "cases": {
+    "point_masked": {
+      "instructions": [
+        249,
+        255
+      ],
+      "memory": [
+        131,
+        137
+      ],
+      "registers": [
+        48,
+        52
+      ],
+      "flags": [
+        5,
+        5
+      ]
+    },
+    "point_miss": {
+      "instructions": [
+        473,
+        475
+      ],
+      "memory": [
+        231,
+        229
+      ],
+      "registers": [
+        76,
+        78
+      ],
+      "flags": [
+        9,
+        9
+      ]
+    },
+    "point_hit": {
+      "instructions": [
+        1187,
+        1169
+      ],
+      "memory": [
+        466,
+        456
+      ],
+      "registers": [
+        103,
+        104
+      ],
+      "flags": [
+        29,
+        29
+      ]
+    },
+    "point_inside": {
+      "instructions": [
+        1047,
+        1030
+      ],
+      "memory": [
+        410,
+        397
+      ],
+      "registers": [
+        92,
+        93
+      ],
+      "flags": [
+        25,
+        25
+      ]
+    },
+    "box_masked": {
+      "instructions": [
+        246,
+        252
+      ],
+      "memory": [
+        132,
+        138
+      ],
+      "registers": [
+        49,
+        53
+      ],
+      "flags": [
+        5,
+        5
+      ]
+    },
+    "box_miss": {
+      "instructions": [
+        520,
+        522
+      ],
+      "memory": [
+        247,
+        245
+      ],
+      "registers": [
+        77,
+        79
+      ],
+      "flags": [
+        9,
+        9
+      ]
+    },
+    "box_hit": {
+      "instructions": [
+        1463,
+        1445
+      ],
+      "memory": [
+        553,
+        543
+      ],
+      "registers": [
+        102,
+        104
+      ],
+      "flags": [
+        29,
+        29
+      ]
+    },
+    "box_inside": {
+      "instructions": [
+        1339,
+        1323
+      ],
+      "memory": [
+        500,
+        488
+      ],
+      "registers": [
+        92,
+        94
+      ],
+      "flags": [
+        25,
+        25
+      ]
+    }
+  }
+}

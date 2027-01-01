@@ -2,9 +2,32 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
+## Checkpoint after edges46
+
+The hot guest experiment failed BEACH pacing. Keep the shipping reference on CPU46. The next device command assumes the physical device gate below has produced `build/device/city.log`. No physical run is available here. Do not use Vita3K logs in that directory.
+
+For further engine experiments, start a clean branch from `baseline/cpu46`. Keep the reporting scripts from this branch in a separate checkout. The largest unresolved questions are the full particle simulation including callbacks at 200CC960, model material pass execution at 2C01A690 and the native callees of GameFrame at 1011ABC0. Check the existing [Vampire transfer map](perf/vampire-markers.json) before selecting any new replacement. Require a measured phase cost large enough to remove at least 6.43 ms in CITY or 10.67 ms on BEACH. Preserve the serial order of entity callbacks, RNG and particle retirement. Avoid repeating the three rejected trials unless the implementation or test conditions change.
+
+## Latest guest experiment
+
+Use `experiment/guest-hot46` for the latest evidence. Keep `baseline/cpu46` and the existing VPKs intact. The generator switch defaults to off. Read [the experiments](perf/ENGINE.md) before choosing new work. Run the following in the repository root to verify the existing binary pair. The report returns 1 for a timing gate failure. An exception means the comparison is incomplete.
+
+```sh
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+sh tests/x87_hot_edges.sh
+build/a02/env/bin/python tests/check_bsp_edges.py >build/bench/bsp-recheck.json
+cmp perf/bsp-edges.json build/bench/bsp-recheck.json
+python3 tools/native/vampire_markers.py >build/bench/server-recheck.json
+cmp perf/vampire-markers.json build/bench/server-recheck.json
+python3 tools/vita_benchmark/engine_report.py --build edges46
+```
+
+Only in a fresh checkout with the same archived CPU46 build and guest46 inputs, use `sh tools/vita_benchmark/build_edges_trial.sh`, then `sh tools/vita_benchmark/isolate.sh edges46 edges46 server`. The last argument selects both full scenes in CITY then BEACH order. The server bridge is absent from this binary. Never build through an existing shared object symlink.
+
 ## Native engine experiments
 
-Work on `experiment/native-engine46`. Keep CPU46 and its VPKs intact. Read [the engine measurements](perf/ENGINE.md), [the ARM audit](perf/arm-sites.json) and [the trial report](perf/native-engine.json). The combined track and constraint trial failed frame pacing. It remains isolated. The server trial changed the Vampire guest object and normalized a runtime assertion path. It failed both pacing gates. Keep both trials out of release builds.
+Earlier kernel and server results are on `experiment/native-engine46`. Keep CPU46 and its VPKs intact. Read [the engine measurements](perf/ENGINE.md), [the ARM audit](perf/arm-sites.json) and [the trial report](perf/native-engine.json). The combined track and constraint trial failed frame pacing. It remains isolated. The server trial changed the Vampire guest object and normalized a runtime assertion path. It failed both pacing gates. Keep both trials out of release builds.
 
 Use these checks for the existing captures. The engine report returns 1 for the recorded regression. A missing measurement or mismatched workload must be investigated before accepting any candidate.
 

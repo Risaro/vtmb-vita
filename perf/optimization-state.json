@@ -29,7 +29,7 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "BEACH render preparation and particle simulation. 23.69–23.91 ms in DrawModel across two scoped runs. The particle parent leads two stack samples and the earlier marker profile. The native track and constraint trial missed both scene gates. CITY server callback forwards into Vampire GameFrame. Busy frame and coverage details in perf/ENGINE.md. No precise GPU or isolated x87 and EFLAGS duration available.",
+  "current_bottleneck": "BEACH screen preparation 86.57 ms including DrawModel 23.91 ms in the scoped trial. Particle parent repeatedly leads sampled guest functions. CITY server 23.88 ms, screen 42.94 ms. The two measured server handlers, track and constraint kernels and direct call inlining failed to demonstrate a 10% frame reduction. Native server callees inherit markers. No reliable CPU46 exclusive ranking inside GameFrame yet.",
   "agent_assignments": {
     "agent01": "Dashboard and gating with per-capture Linux host power telemetry",
     "agent02": "Particle interpolation native gate and ARM differential tests",
@@ -85,9 +85,11 @@
     "A recheck47_BEACH attempt ended with process status 143 near frame 180. Preserved under build/bench/runs/recheck47_BEACH_interrupted. The completed retry uses the original label. No cause assigned.",
     "cpu46final source and module hashes matched CPU46, but an absolute path in bl_gdi.o changed the linked binary. No runtime timing assigned to cpu46final.",
     "native46 on e5e9d59 ran both native handlers in both scenes. BEACH 1% low fell from 8.28 to 7.23 FPS. CITY 1% low fell from 9.98 to 9.03 and p99 rose from 96.69 to 106.73 ms. Isolated, do not release.",
-    "server46, full production workload. No average saving, 1% low fell to 7.31 FPS on BEACH and 9.23 on CITY. No release merge."
+    "server46, full production workload. No average saving, 1% low fell to 7.31 FPS on BEACH and 9.23 on CITY. No release merge.",
+    "edges46 inlined 543 guest calls. BEACH averaged 105.02 ms but 1% low fell from 8.28 to 7.55 FPS. CITY saved 0.18 ms in one run. Below the engineering threshold, do not release."
   ],
   "pending_experiments": [
+    "Measure complete particle parent and static model pass costs on a matched build. Split GameFrame at the native body boundaries only. Avoid ranking 16-byte guest tail thunks as native self time. Keep callbacks serial unless dependencies and effect ordering are proven independent.",
     "Profile server and client work on CPU46 with repeatable NPC activity. Compare projected working sets and memory headroom during CITY and BEACH transitions on a physical GameOS Vita.",
     "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
     "Confirm each diagnostic cvar took effect using independent camera, draw and simulation counters. Check other resolutions on device before dynamic scaling.",
@@ -475,9 +477,29 @@
         "eboot.bin": "2bd373af6d7fbb92b2f8906878ad0e76553c91c6ca920ad008d24a8ff106b4d0"
       },
       "bridge": "a282a04"
+    },
+    "edges46": {
+      "info": {
+        "commit": "3557226c8b4d41b7a3d847de235bcce717e6ee30",
+        "X87_OUT": "guestEdges46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": "/home/liksa/Documents/vtmb/vtmb-vita/build/bench/cpu46/source",
+        "ENGINE_TRIAL": "0",
+        "TREE_PROFILE": "0",
+        "runtime": "830ae91cf245be72ccca4b1715b9c68e0dd73f46"
+      },
+      "path": "build/bench/edges46",
+      "runtime": "830ae91",
+      "isolated": true,
+      "sha256": {
+        "vtmb.elf": "9facb87c0dc584a7f872cf0d1616b606c05d31a057b3066e567bb1a24073a354",
+        "vtmb.velf": "518c401e2ae90cdeacc41d1754e362a0a035261db310890b29b7b1889208bfcc",
+        "eboot.bin": "915ca25e6fb491e0218517fb96009324ab36191132ba687b4418b5e59e56e35a"
+      }
     }
   },
-  "last_successful_build": "server46",
+  "last_successful_build": "edges46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -550,7 +572,7 @@
     }
   },
   "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64 traps46_CITY traps46_BEACH pack45_packed_full pack45_packed_half paging47_BEACH paging47_CITY scale47 recheck47_BEACH reverse47_CITY reverse46_CITY --host build/bench/clocks43.tsv build/bench/clocks45.tsv build/bench/clocks46.tsv build/bench/clocks47.tsv build/bench/pack45_packed_full.tsv build/bench/pack45_packed_half.tsv build/bench/scale47.tsv build/bench/recheck47.tsv build/bench/reverse47.tsv",
-  "next_executable_action": "sh tools/vita_benchmark/build_edges_trial.sh",
+  "next_executable_action": "python3 tools/vita_benchmark/report.py summarize build/device/city.log --environment hardware --scenario CITY --build device_city_a --json build/device/city.json --markdown build/device/city.md",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -1002,6 +1024,16 @@
       "model_cases_per_compiler": 2051,
       "gate": "sentinel, continuation, original fallback and invalid symbol checked",
       "server_preflight": "Two bridge tests passed. 11980 to 11982 hooks. No other hook additions or removals."
+    },
+    "edges46": {
+      "bsp_cases": 8,
+      "arm_replay": "tests/check_bsp_edges.py",
+      "test_log": "build/bench/edges46-tests.log",
+      "host_tests": 68,
+      "guest_functions": 1056,
+      "inlined_calls": 543,
+      "elf_text_bytes_delta": 85568,
+      "hardware": null
     }
   },
   "generator_experiment": {
@@ -1498,10 +1530,19 @@
       "server46": {
         "BEACH": -0.005074999999990837,
         "CITY": -0.5271083333333308
+      },
+      "edges46": {
+        "BEACH": 1.6679374999999936,
+        "CITY": 0.1824583333333294
       }
     },
     "accepted_production_savings_ms": null,
     "physical_vita": null,
-    "server46_report": "perf/server-engine.json"
+    "server46_report": "perf/server-engine.json",
+    "edges46_report": "perf/edges-engine.json",
+    "edges_status": "Both BSP and particle edges inlined. BEACH failed the 1% low gate. Neither scene cleared 10% mean time reduction. Isolated.",
+    "guest_branch": "experiment/guest-hot46@3557226",
+    "bsp_replay": "perf/bsp-edges.json",
+    "server_marker_origin": "perf/vampire-markers.json"
   }
 }

@@ -58,3 +58,24 @@ In the [server comparison](server-engine.json), only the Vampire guest object wa
 Both runs passed AC, clock, scene workload and screenshot checks. Both failed the 1% low gate. CITY failed p99 too. BEACH scratch peak increased 3 KiB. Other reported pool peaks were unchanged. ELF text decreased 22,920 bytes, with identical data and BSS sizes.
 
 The newer generator changed the sizes of 1,395 common translated functions in Vampire. The runtime sources match, though an assertion path in bl_gdi.o became 60 bytes shorter through macro prefix normalization. The numbers describe the entire binary. No causal estimate for the two handlers is available. The candidate stays isolated and CPU46 remains the device reference.
+
+## Server marker attribution
+
+The [archived Vampire counts](vampire-markers.json) use the earlier prof35 marker captures. The resolver matched 22,138 guest symbols against separate linked offsets for the module's normal and hot text. An exported function anchor resolves the module even when a different DLL uses the same guest address.
+
+Of the 20 most frequently reported Vampire markers, 14 on CITY and 16 on BEACH write the marker and branch directly to a native thunk in four instructions. These markers account for 779 of 1,035 top-20 samples on CITY and 553 of 737 on BEACH. The largest two CITY entries transfer to 10027470 and 10027650. The first BEACH entry transfers to 10246300. The other entry tied for first, 1024A900, is a tree link accessor. A subsequent unmarked callee can inherit the marker. Individual windows report only the most frequent symbols. This evidence does not establish self times, CPU46 rankings or server-only execution. Replacing the apparent leaders as if they were expensive translated bodies would duplicate existing native work.
+
+## Guest call specialization
+
+The opt-in X87_HOT_EDGES pass at 3557226 uses the existing gameplay hot list. It clears size optimization on 1,056 hot guest functions, then lets LLVM inline selected direct calls before partitioning. The two measured caller and callee pairs are particle simulation with track integration, and BSP leaf traversal with brush clipping. Small hot callees share a bounded expansion budget. The pass skips indirect, recursive self and tail call sites. It cannot run alongside entry profiling or the native kernel gates.
+
+The engine build inlined 543 calls. All other guest objects are shared with CPU46. The ordered runtime archive members and their payloads match CPU46. Archive timestamps differ. Text grew 85,568 bytes with identical ELF data and BSS sizes. Static size increased for 200CC960 from 9,540 to 13,640 bytes and for 20030AA0 from 1,420 to 4,444 bytes. Comparing the parent alone includes work formerly emitted in children.
+
+All eight [Cortex-A9 instruction replays](bsp-edges.json) matched the CPU46 collision result bytes, brush state, preserved registers, EFLAGS and x87 status fields. The point hit used 1,169 versus 1,187 executed instructions. A masked point used 255 versus 249. Stores and reads of guest registers increased in every case. The inline pass did not eliminate the cost of materializing guest state at the surrounding boundaries. These fixtures cannot estimate cycle costs on the Vita.
+
+| Scene | CPU46 ms | Trial ms | Saved ms | Time reduction | CPU46 → trial FPS | 1% low FPS | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| BEACH | 106.68 | 105.02 | 1.67 | 1.56% | 9.37 → 9.52 | 8.28 → 7.55 | 120.36 → 123.15 |
+| CITY | 64.28 | 64.10 | 0.18 | 0.28% | 15.56 → 15.60 | 9.98 → 10.44 | 96.69 → 94.27 |
+
+[The complete captures](edges-engine.json) passed the AC and clock screen, had comparable geometry counts and showed no flagged image regions. BEACH averaged 911.87 draws on both binaries. Its measured median host clock differed by 116 MHz. The small mean differences in these single pairs do not establish an improvement. BEACH failed the 1% low gate. BEACH newlib, CDRAM pool and scratch peaks increased by 4, 48 and 5 KiB respectively, while mapped pool usage was unchanged. CITY peaks were unchanged. Do not combine pools into a total. No physical memory or gameplay gate has passed. Keep the switch off.
