@@ -58,7 +58,15 @@ rva,base=struct.unpack_from("<I",d,pe+40)[0],struct.unpack_from("<I",d,pe+52)[0]
 rva and print(f"loc_{base+rva:X},{sys.argv[2]}_DllEntry")' "$NAME.pe" "$NAME" >> global_aliases.manual.sci
 
 echo "PROGRESS 5 CRT signatures $NAME"
-python3 -I "$REF/tools/crt_sigs.py" scan "$NAME.pe" . || true
+# Keep the reference checkout untouched. Scan once using both signature lists.
+cat "$REF/crt/signatures.txt" "$HERE/tools/crt_signatures.txt" > crt_signatures.txt
+python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import crt_sigs
+crt_sigs.SIGFILE = "crt_signatures.txt"
+crt_sigs.cmd_scan(sys.argv[2], ".")
+' "$REF/tools" "$NAME.pe"
 
 echo "PROGRESS 10 SRW $NAME"
 pass=1

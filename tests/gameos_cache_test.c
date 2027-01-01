@@ -1,6 +1,8 @@
 // A repeated check must see frees and must renew eviction protection after presentation.
 #include <assert.h>
 #include <stdlib.h>
+#include <stdarg.h>
+#include <string.h>
 #include "bl_vm.h"
 #include "plat.h"
 #include "llasm_cpu.h"
@@ -16,7 +18,16 @@ static _Alignas(16) uint8_t block[256];
 static uint32_t stack[4], handle;
 static int allocated;
 
-void plat_log(const char *fmt, ...) {}
+static unsigned skipped;
+void plat_log(const char *fmt, ...)
+{
+    if (strstr(fmt, "skipped %u repeated LRU")) {
+        va_list args;
+        va_start(args, fmt);
+        skipped = va_arg(args, unsigned);
+        va_end(args);
+    }
+}
 _Noreturn void bl_fatal(const char *fmt, ...) { abort(); }
 uint32_t bl_guest_malloc(uint32_t n)
 {
@@ -29,18 +40,23 @@ void bl_guest_free(uint32_t a)
     assert(allocated && a == bl_h2g(block));
     allocated = 0;
 }
-int main(void)
+int main(int argc, char **argv)
 {
     _cpu state = {0}, *cpu = &state;
     esp = bl_h2g(stack);
     stack[1] = bl_h2g(&handle);
     stack[2] = 128;
-    unsetenv("BL_CACHE_FRAME");
+    int enabled = argc < 2 || strcmp(argv[1], "off");
+    if (argc > 1) plat_gameos_active = plat_gameos_fast = 0;
+    setenv("BL_FRAME_STATS", "1", 1);
+    if (enabled) unsetenv("BL_CACHE_FRAME");
+    else setenv("BL_CACHE_FRAME", "0", 1);
     bl_engine_CacheAlloc(cpu);
-    for (unsigned i = 0; i < 10; i++) {
+    for (unsigned i = 0; i < 100000; i++) {
         bl_engine_CacheCheck(cpu);
         assert(eax && eax == handle);
     }
+    assert(skipped == (enabled ? 99998 : 0));
     bl_engine_CacheFree(cpu);
     bl_engine_CacheCheck(cpu);
     assert(!eax && !handle);

@@ -63,6 +63,13 @@
 
 Для сборки с поддержкой выбора ответов потребуется заново скомпилировать модуль `client` и обновить его оптимизированную версию, если включены native или x87. Старый объектный файл не передаёт координаты реплик.
 
+Для CPU35 обновите модуль `engine` из своих исходных игровых файлов. Сборщик распознаёт две дополнительные реализации `_stricmp` и `_strnicmp`. Если уже есть сборка x87, укажите её каталог в `X87_OUT` и используйте его же при линковке.
+
+```sh
+sh tools/recompile_module.sh game/Bin/engine.dll engine
+X87_OUT=x87d sh tools/x87/build_x87.sh vita engine
+```
+
 ## PSP2-GameOS
 
 [GameOS](https://github.com/shoui520/PSP2-GameOS) — экспериментальная среда для разработчиков под Enso 3.60/3.65 с SD2Vita в качестве `ux0:`. Обе сборки в `build/vita-gameos/` содержат установщик [GameOS v1.1.5](https://github.com/shoui520/PSP2-GameOS/releases/tag/v1.1.5). Отдельно ставить приложение GameOS не требуется. Установка использует [SDK](https://github.com/shoui520/PSP2-GameOS/tree/b64566ac2ccc62e7fa6e801b0fbd1fea09a23b0e/sdk) под GPL-3.0-or-later.

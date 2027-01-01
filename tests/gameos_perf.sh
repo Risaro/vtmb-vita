@@ -6,6 +6,7 @@ mkdir -p build/gameos
 compile_test() {
     extra=
     if [ "$1" = constants ]; then extra=build/gameos/glsl_test.o; fi
+    if [ "$1" = crt ]; then extra=-lm; fi
     if [ "$1" = queue ]; then extra=runtime/d3d9/d3d9_pack.c; fi
     "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -pthread -no-pie -ffunction-sections -fdata-sections \
         -Wl,--gc-sections -DBL_GAMEOS -Iruntime -Iruntime/plat -Iruntime/d3d9 \
@@ -48,6 +49,10 @@ BL_RENDER_STREAMS=0 timeout 20 build/gameos/queue_test 16
 build/gameos/state_test
 "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -pthread -Iruntime tests/gameos_asset_test.c -o build/gameos/asset_test
 build/gameos/asset_test
+compile_test crt bl_crt
+build/gameos/crt_test
 compile_test cache bl_cache
 timeout 20 build/gameos/cache_test
-echo 'GameOS memory, frame timing, texture, render queue, GXM state, asset lookup and cache tests passed'
+timeout 20 build/gameos/cache_test stock
+timeout 20 build/gameos/cache_test off
+echo 'GameOS memory, frame timing, texture, render queue, GXM state, asset lookup, CRT and cache tests passed'

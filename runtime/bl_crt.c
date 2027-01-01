@@ -80,7 +80,13 @@ void bl_crt_stricmp_c(_cpu *cpu)
     uint32_t *args = REG2PTR(esp + 4);
     const uint8_t *a = REG2PTR(args[0]), *b = REG2PTR(args[1]);
     int x, y;
-    do x = lower(*a++), y = lower(*b++);
-    while (x == y && x);
+    do {
+        x = *a++;
+        y = *b++;
+        if (x != y) {
+            x = lower((uint8_t)x);
+            y = lower((uint8_t)y);
+        }
+    } while (x == y && x);
     eax = (uint32_t)(x == y ? 0 : x < y ? -1 : 1);
 }

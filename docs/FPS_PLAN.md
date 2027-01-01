@@ -470,3 +470,52 @@ Run 345 started `+map sp_theatre` directly. The captured camera was outside
 the building. The same 540-frame window averaged 39.70 FPS (25.19 ms/frame),
 143.11 draws/frame, 2.03 ms of draw time and zero scratch flushes. Timing
 the court sequence requires starting it through the story.
+
+## Model checks and asset loading (CPU35)
+
+A separate instrumented Vita3K run used six-second sampling intervals on the
+game thread. The engine's case-insensitive comparison accounted for 11.5%,
+12.7% and 18.9% of three intervals during loading. The model cache check
+accounted for about 5% during play. The profiler attributes native calls to
+their last guest caller. The client module was built without function markers.
+These percentages describe samples and cannot be added to predict FPS.
+
+The module translator now recognizes two more MSVC string comparison variants
+by normalized signature. It routes them through the existing C-locale helpers
+in the runtime. Rebuild the engine module to use these replacements. Tests
+cover unsigned byte order, NUL termination, bounded reads and ASCII folding.
+
+The filesystem caches the existence of asset directories per thread, keyed by
+the game root, mod and category. A definite missing directory skips further
+card probes for nested assets. A present directory still requires checking the
+exact file. Guest mutations invalidate the entries, and transient I/O errors
+fall back to the normal path. Model cache visit tracking also runs outside
+GameOS in GameOS-enabled builds. Use `BL_CACHE_FRAME=0` to update the LRU
+on every check.
+
+To separate map loading from application startup, use the timestamps written
+by the guest. The first bulk read of a BSP starts the interval. The first
+camera activation ends it. Multiple streams opening the same BSP count once.
+A missing camera event produces `n/a`. Camera activation is a timing marker
+and does not verify that all input or story events work.
+
+```sh
+python3 tools/vita_frame_report.py --loads before.log after.log
+```
+
+Three sequential Vita3K runs with a warm shader cache, the same
+`sm_pawnshop_1` save and the CPU34 test profile finished 1200 frames each.
+No build was running concurrently. FPS covers frames 601 through 1140.
+
+| Run | Build | BSP read to camera (s) | FPS | Frame (ms) | Draws/frame |
+|---|---|---:|---:|---:|---:|
+| 353 | CPU35 | 21.584 | 28.45 | 35.14 | 312.89 |
+| 354 | CPU34 | 23.109 | 28.36 | 35.26 | 312.89 |
+| 355 | CPU35 | 21.376 | 28.53 | 35.06 | 312.89 |
+
+Vita3K reported 8 / 2574 / 9 missing entries under `Vampire/materials`.
+Both CPU35 runs avoided about 79% of LRU updates. GameOS already enabled
+the model visit table on hardware before this change. The two shorter
+loads are encouraging, but the differences in FPS are small. In the last
+CPU35 sample, the engine reported 8.9 ms server and 24.7 ms screen time.
+These phases run concurrently with the renderer and include waits.

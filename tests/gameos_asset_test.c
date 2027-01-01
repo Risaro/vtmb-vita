@@ -10,8 +10,10 @@ static int calls, created, transient;
 static int card_stat(const char *path, struct stat *st)
 {
     calls++;
-    if (created && !strcmp(path, "game/mod/models/a")) {
-        st->st_mode = S_IFREG;
+    if (created && (!strcmp(path, "game/mod/models/a") ||
+                    !strcmp(path, "game/mod/materials") ||
+                    !strcmp(path, "game/mod/materials/ui/art"))) {
+        st->st_mode = !strcmp(path, "game/mod/materials") ? S_IFDIR : S_IFREG;
         return 0;
     }
     if (!strcmp(path, "game/mod/sound")) {
@@ -98,10 +100,23 @@ int main(void)
     assert(!PROBE("game/mod/particles/fx") && !exists && calls == 7);
     transient = 0;
     assert(PROBE("game/mod/particles/fx") == BL_ERROR_PATH_NOT_FOUND && calls == 9);
+    // A missing root handles any depth, without hiding other mods or folders.
+    assert(PROBE("game/mod/materials/ui/art") == BL_ERROR_PATH_NOT_FOUND && calls == 10);
+    assert(PROBE("game/mod/materials/world/brick/wall") == BL_ERROR_PATH_NOT_FOUND && calls == 10);
+    assert(PROBE("game/base/materials/world/brick/wall") == BL_ERROR_PATH_NOT_FOUND && calls == 11);
+    assert(!PROBE("game/mod/materials2/ui/art") && calls == 11);
+    transient = 1;
+    assert(!PROBE("game/mod/vdata/a/b") && calls == 13);
+    transient = 0;
+    assert(PROBE("game/mod/vdata/a/b") == BL_ERROR_PATH_NOT_FOUND && calls == 14);
     pthread_t tid;
     assert(!pthread_create(&tid, NULL, writer, NULL));
     assert(!pthread_join(tid, NULL));
-    assert(!PROBE("game/mod/models/a") && exists && S_ISREG(st.st_mode) && calls == 10);
+    assert(!PROBE("game/mod/models/a") && exists && S_ISREG(st.st_mode) && calls == 15);
+    exists = 0;
+    assert(!PROBE("game/mod/materials/ui/art") && exists && S_ISREG(st.st_mode) && calls == 17);
+    exists = 0;
+    assert(!PROBE("game/mod/materials/ui/art") && exists && calls == 18);
     assert(bl_take_texture_hint() == BL_DETAIL_FACE);
     return 0;
 }

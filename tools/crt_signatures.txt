@@ -1,0 +1,3 @@
+# Additional MSVC variants of the C-locale helpers implemented in runtime/bl_crt.c
+stricmp 140 c7d5552b3056bcb9f15e582fcd7e90d6de5802754b389ec4dfa60265adbae759 0=bl_crt_stricmp
+strnicmp 173 8c7ef22fd524776fee49b7808155e8ce3b2c51c2b023df7c3cd0a89d20986e89 0=bl_crt_strnicmp

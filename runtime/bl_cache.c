@@ -113,7 +113,9 @@ static void init(void)
     pthread_mutexattr_destroy(&a);
 #ifdef BL_GAMEOS
     const char *opt = getenv("BL_CACHE_FRAME");
-    skip_repeats = plat_gameos_active && (opt ? atoi(opt) : plat_gameos_fast);
+    // The visit table only needs the guest pointer and the frame clock.
+    // It works on stock firmware and Vita3K as well as under GameOS.
+    skip_repeats = opt ? atoi(opt) : (!plat_gameos_active || plat_gameos_fast);
     stats = getenv("BL_FRAME_STATS") != NULL;
 #endif
     bl_heap_reclaim = reclaim;

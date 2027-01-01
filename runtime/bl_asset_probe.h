@@ -21,18 +21,48 @@ static unsigned asset_probe(const char *root, const char *path, struct stat *st,
 {
     struct miss { char key[192]; size_t len; unsigned error; };
     static _Thread_local struct miss recent[8];
+    // Base assets often exist only inside packs. Keep directory checks
+    // separate so misses on individual loose files cannot evict them.
+    struct directory { char key[96]; size_t len; int missing; };
+    static _Thread_local struct directory roots[12];
+    static _Thread_local unsigned next_root;
     static _Thread_local unsigned seen, cursor;
     size_t base = strlen(root);
     if (!base || strncmp(path, root, base) || path[base] != '/') return 0;
     const char *sub = strchr(path + base + 1, '/');
     if (!sub || (strncasecmp(sub, "/materials/", 11) && strncasecmp(sub, "/models/", 8) &&
-                 strncasecmp(sub, "/particles/", 11) && strncasecmp(sub, "/sound/", 7))) return 0;
+                 strncasecmp(sub, "/particles/", 11) && strncasecmp(sub, "/sound/", 7) &&
+                 strncasecmp(sub, "/vdata/", 7))) return 0;
     size_t n = strlen(path), parent = (size_t)(strrchr(path, '/') - path);
     if (n >= sizeof recent[0].key || parent + 1 == n) return 0;
     unsigned gen = atomic_load(&asset_generation);
     if (seen != gen) {
         memset(recent, 0, sizeof recent);
+        memset(roots, 0, sizeof roots);
         seen = gen;
+    }
+    size_t top = (size_t)(strchr(sub + 1, '/') - path);
+    if (top < parent && top < sizeof roots[0].key) {
+        unsigned i;
+        for (i = 0; i < 12; i++) {
+            if (roots[i].len == top && !memcmp(roots[i].key, path, top)) {
+                if (roots[i].missing) return BL_ERROR_PATH_NOT_FOUND;
+                break;
+            }
+        }
+        if (i == 12) {
+            char dir[sizeof roots[0].key];
+            memcpy(dir, path, top);
+            dir[top] = 0;
+            int missing = stat(dir, st) != 0;
+            if (missing ? errno == ENOENT : S_ISDIR(st->st_mode)) {
+                struct directory *r = &roots[next_root++ % 12];
+                memcpy(r->key, dir, top);
+                r->len = top;
+                r->missing = missing;
+                if (missing) return BL_ERROR_PATH_NOT_FOUND;
+            }
+        }
     }
     for (unsigned i = 0; i < 8; i++) {
         struct miss *m = &recent[i];
