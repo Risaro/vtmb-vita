@@ -27,6 +27,8 @@
 #include "bl_frame_times.h"
 #include "d3d9_cg.h"
 #include "d3d9_bench.h"
+#include "d3d9_scale.h"
+#include "d3d9_vconstants.h"
 #include "d3d9_display.h"
 #include "d3d9_objects.h"
 #include "d3d9_pack.h"
@@ -192,7 +194,17 @@ static struct blk *gpu_alloc_in(uint32_t size, int ram)
 static struct blk *gpu_alloc(uint32_t size) { return gpu_alloc_in(size, 0); }
 static void *at(struct blk *b) { return b->at; }
 
-#define SEG (2u << 20)
+// Same six MiB allocation in both configurations. The fence guarding
+// the next segment must follow the actual segment count.
+static uint32_t SEG = 2u << 20, segments = 3, segment;
+static uint64_t overflow_us, fence_us;
+static unsigned fence_waits;
+static struct bl_vertex_snapshot last_vertex;
+static unsigned saved_uniforms, saved_draws;
+static int reuse_constants;
+static struct bl_resolution internal;
+static float scene_sx = 1, scene_sy = 1;
+static unsigned physical_w, physical_h;
 static uint8_t *ring;
 static uint32_t ring_at;  // in the current frame's segment
 static void flush_all(void);
@@ -205,7 +217,7 @@ static void *scratch(uint32_t size)
         flush_all();
         if (size > SEG) return NULL;
     }
-    void *p = ring + (frame % 3) * SEG + ring_at;
+    void *p = ring + segment * SEG + ring_at;
     ring_at += size;
     if (frame_stats && ring_at > peak_ring) peak_ring = ring_at;
     return p;
@@ -911,7 +923,10 @@ static void flush_all(void)
     struct obj *c = scene_color, *d = scene_depth;
     int was = in_scene;
     end_scene();
+    uint64_t start = bench ? plat_us() : 0;
     sceGxmFinish(ctx);
+    if (bench) overflow_us += plat_us() - start;
+    last_vertex.variant = NULL;
     ring_at = 0;
     flushes++;
     static unsigned long n;
@@ -924,7 +939,13 @@ static struct gtex *target_of(struct obj *surf)
     struct obj *o = tex_owner(surf);
     if (o != surf) return texture_ready(o);
     struct gtex *t = gtex_of(surf);
-    if (!t->levels) t->rt = 1, t->levels = 1, t->w = surf->width, t->h = surf->height;
+    if (!t->levels) {
+        t->rt = 1, t->levels = 1, t->w = surf->width, t->h = surf->height;
+        if (surf->owner && surf->owner->type == OBJ_DEVICE && (surf->usage & 1)) {
+            if (internal.w && surf->width == 854 && surf->height == 480) t->w = internal.w, t->h = internal.h;
+            plat_log("[scale] guest %ux%u, internal %ux%u", surf->width, surf->height, t->w, t->h);
+        }
+    }
     if (t->mem) return t;
     t->stride = ALIGN(t->w, 64) * 4;
     t->mem = gpu_alloc(t->stride * ALIGN(t->h, 32));
@@ -946,9 +967,17 @@ static void begin(struct obj *color, struct obj *depth)
                                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, t->w, t->h, t->stride / 4, at(t->mem)));
     SceGxmDepthStencilSurface ds;
     int has = 0;
-    if (depth && depth->width >= t->w && depth->height >= t->h) {
+    if (depth && depth->width >= color->width && depth->height >= color->height) {
         struct gtex *d = gtex_of(depth);
-        uint32_t dw = ALIGN(depth->width, 32), dh = ALIGN(depth->height, 32);
+        // Shared depth can also be attached to a full-size off-screen RT.
+        // Reserve its largest legal stride on its first attachment.
+        uint32_t dw = depth->width, dh = depth->height;
+        if (internal.w && dw >= 854 && dh >= 480) {
+            if (dw < internal.w) dw = internal.w;
+            if (dh < internal.h) dh = internal.h;
+        }
+        dw = ALIGN(dw, 32), dh = ALIGN(dh, 32);
+        if (t->w > dw || t->h > dh) { plat_log("[scale] incompatible depth"); return; }
         if (!d->depth && (d->depth = gpu_alloc(dw * dh * 4))) memset(at(d->depth), 0xFF, dw * dh * 4), rt_bytes += d->depth->size;
         if (d->depth) {
             GXM(sceGxmDepthStencilSurfaceInit(&ds, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24, SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, dw, at(d->depth), NULL));
@@ -967,11 +996,14 @@ static void begin(struct obj *color, struct obj *depth)
     t->seen = frame;
     state_cache.valid = 0;
     bound_textures = bound_streams = 0;
-    in_scene = 1, scene_color = color, scene_depth = depth, scene_w = t->w, scene_h = t->h, nscenes++, frame_scenes++;
+    in_scene = 1, scene_color = color, scene_depth = depth, scene_w = color->width, scene_h = color->height, nscenes++, frame_scenes++;
+    physical_w = t->w, physical_h = t->h;
+    scene_sx = (float)physical_w / scene_w, scene_sy = (float)physical_h / scene_h;
 }
 
 static void viewport(float x, float y, float w, float h, float z0, float z1)
 {
+    x *= scene_sx, w *= scene_sx, y *= scene_sy, h *= scene_sy;
     sceGxmSetViewport(ctx, x + w / 2, w / 2, y + h / 2, h / 2, (z0 + z1) / 2, (z1 - z0) / 2);
 }
 
@@ -981,6 +1013,10 @@ static void clip(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
     if (y0 < 0) y0 = 0;
     if (x1 > (int32_t)scene_w) x1 = (int32_t)scene_w;
     if (y1 > (int32_t)scene_h) y1 = (int32_t)scene_h;
+    if (x1 > x0 && y1 > y0 && (physical_w != scene_w || physical_h != scene_h)) {
+        x0 = bl_edge(x0, scene_w, physical_w), x1 = bl_edge(x1, scene_w, physical_w);
+        y0 = bl_edge(y0, scene_h, physical_h), y1 = bl_edge(y1, scene_h, physical_h);
+    }
     if (x1 <= x0 || y1 <= y0) sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_ALL, 0, 0, 0, 0);
     else sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_OUTSIDE, (unsigned)x0, (unsigned)y0, (unsigned)x1 - 1, (unsigned)y1 - 1);
 }
@@ -1131,7 +1167,12 @@ void gxm_render_init(uint32_t window)
     if (!sp.bufferMem) bl_fatal("no memory for GXM shader patcher");
     GXM(sceGxmShaderPatcherCreate(&sp, &patcher));
     if (!patcher) bl_fatal("no GXM shader patcher");
-    ring = map_block("gxm_ring", 3 * SEG, ram);
+    reuse_constants = getenv("BL_VS_REUSE") && atoi(getenv("BL_VS_REUSE"));
+    const char *layout = getenv("BL_RING_MB");
+    if (layout && !strcmp(layout, "3")) SEG = 3u << 20, segments = 2;
+    ring = map_block("gxm_ring", segments * SEG, ram);
+    internal = bl_resolution(getenv("BL_INTERNAL_RES"));
+    plat_log("[gxm] scratch %u x %u KiB", segments, SEG >> 10);
 
     if (!ring) bl_fatal("no memory for GXM ring");
     // Query after GXM setup. A failed query must not wrap into a huge pool.
@@ -1405,40 +1446,50 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     SceGxmFragmentProgram *fpr = fragment_program(ps, vs, blending(s->rs), 0);
     if (!vp || !fpr) return 0;
 
-    uint32_t *vu = scratch(vs->ubuf ? vs->ubuf : 16), *pu = scratch(ps->ubuf ? ps->ubuf : 16);
+    int cacheable = reuse_constants && vcode && !vs->ci.p && !vs->cb.p && vs->ubuf >= 512;
+    uint32_t *vu = cacheable ? bl_vertex_hit(&last_vertex, p, s->viewport, s->vs_f, p->nvc) : NULL;
+    int hit = vu != NULL;
+    if (!hit) vu = scratch(vs->ubuf ? vs->ubuf : 16);
+    uint32_t *pu = scratch(ps->ubuf ? ps->ubuf : 16);
     if (!vu || !pu || !in_scene) return 0;
-    if (frame_stats) uniform_bytes += vs->ubuf + ps->ubuf;
+    if (frame_stats) {
+        uniform_bytes += (hit ? 0 : vs->ubuf) + ps->ubuf;
+        if (hit) saved_uniforms += vs->ubuf, saved_draws++;
+    }
     static float vc[256][4], pc[224][4];
-    memcpy(vc, s->vs_f, 16 * (size_t)p->nvc);
-    for (int i = 0; i < vsi->ndefs; i++)
-        if (vsi->defs[i].reg < 256) memcpy(vc[vsi->defs[i].reg], vsi->defs[i].value, 16);
-    float ix = s->viewport[2] ? 1.0f / s->viewport[2] : 0, iy = s->viewport[3] ? 1.0f / s->viewport[3] : 0;
-    if (!vcode) {
-        if (fv.positiont) {
-            vc[0][0] = (float)s->viewport[0], vc[0][1] = (float)s->viewport[1], vc[0][2] = ix, vc[0][3] = iy;
-        } else {
-            float m[16], t[16];
-            d3d_mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
-            d3d_mat_mul(t, (const float *)s->transform[3], m);
-            for (int j = 0; j < 4; j++)
-                for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
+    if (!hit) {
+        memcpy(vc, s->vs_f, 16 * (size_t)p->nvc);
+        for (int i = 0; i < vsi->ndefs; i++)
+            if (vsi->defs[i].reg < 256) memcpy(vc[vsi->defs[i].reg], vsi->defs[i].value, 16);
+        float ix = s->viewport[2] ? 1.0f / s->viewport[2] : 0, iy = s->viewport[3] ? 1.0f / s->viewport[3] : 0;
+        if (!vcode) {
+            if (fv.positiont) {
+                vc[0][0] = (float)s->viewport[0], vc[0][1] = (float)s->viewport[1], vc[0][2] = ix, vc[0][3] = iy;
+            } else {
+                float m[16], t[16];
+                d3d_mat_mul((const float *)s->transform[24], (const float *)s->transform[2], t);
+                d3d_mat_mul(t, (const float *)s->transform[3], m);
+                for (int j = 0; j < 4; j++)
+                    for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
+            }
         }
-    }
-    registers(vu, &vs->c, vc, &p->vertex, (uint32_t)p->nvc);
-    uniform(vu, &vs->vp, (const float[4]){ ix, iy, -1, 0 }, 4);
-    if (vs->ci.p) {
-        int32_t v[16][4];
-        memcpy(v, s->vs_i, sizeof v);
-        for (int i = 0; i < vsi->ndefis; i++)
-            if (vsi->defis[i].reg < 16) memcpy(v[vsi->defis[i].reg], vsi->defis[i].value, 16);
-        uniform_int(vu, &vs->ci, &v[0][0], 64);
-    }
-    if (vs->cb.p) {
-        float v[16];
-        for (int i = 0; i < 16; i++) v[i] = s->vs_b[i] != 0;
-        for (int i = 0; i < vsi->ndefbs; i++)
-            if (vsi->defbs[i].reg < 16) v[vsi->defbs[i].reg] = vsi->defbs[i].value != 0;
-        uniform(vu, &vs->cb, v, 16);
+        registers(vu, &vs->c, vc, &p->vertex, (uint32_t)p->nvc);
+        uniform(vu, &vs->vp, (const float[4]){ ix, iy, -1, 0 }, 4);
+        if (vs->ci.p) {
+            int32_t v[16][4];
+            memcpy(v, s->vs_i, sizeof v);
+            for (int i = 0; i < vsi->ndefis; i++)
+                if (vsi->defis[i].reg < 16) memcpy(v[vsi->defis[i].reg], vsi->defis[i].value, 16);
+            uniform_int(vu, &vs->ci, &v[0][0], 64);
+        }
+        if (vs->cb.p) {
+            float v[16];
+            for (int i = 0; i < 16; i++) v[i] = s->vs_b[i] != 0;
+            for (int i = 0; i < vsi->ndefbs; i++)
+                if (vsi->defbs[i].reg < 16) v[vsi->defbs[i].reg] = vsi->defbs[i].value != 0;
+            uniform(vu, &vs->cb, v, 16);
+        }
+        if (cacheable) bl_vertex_save(&last_vertex, p, s->viewport, s->vs_f, p->nvc, vu);
     }
     memcpy(pc, s->ps_f, 16 * (size_t)p->npc);
     for (int i = 0; i < psi->ndefs; i++)
@@ -1700,8 +1751,7 @@ void gxm_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uin
     struct obj *o = tex_owner(src);
     struct gtex *t = o->type == OBJ_TEXTURE ? texture_ready(o) : target_of(src);
     if (o == src && src->mem && src->dirty && t->mem && t != &white) {  // a plain surface: its pixels, as the target's rows
-        for (uint32_t y = 0; y < src->height; y++)
-            memcpy((uint8_t *)at(t->mem) + y * t->stride, (const uint8_t *)bl_g2h(src->mem) + y * src->pitch, src->width * 4);
+        bl_copy_scaled(at(t->mem), t->stride, t->w, t->h, bl_g2h(src->mem), src->pitch, src->width, src->height);
         src->dirty = 0;
     }
     int32_t sr[4] = { 0, 0, (int32_t)src->width, (int32_t)src->height }, dr[4] = { 0, 0, (int32_t)dst->width, (int32_t)dst->height };
@@ -1726,8 +1776,7 @@ void gxm_render_read_back(struct obj *rt)
     if (!t->mem || t == &white) return;
     end_scene();
     sceGxmFinish(ctx);
-    for (uint32_t y = 0; y < rt->height; y++)
-        memcpy((uint8_t *)bl_g2h(rt->mem) + y * rt->pitch, (const uint8_t *)at(t->mem) + y * t->stride, rt->width * 4);
+    bl_copy_scaled(bl_g2h(rt->mem), rt->pitch, rt->width, rt->height, at(t->mem), t->stride, t->w, t->h);
 }
 
 // --- frame --------------------------------------------------------------------------------------------------------
@@ -1798,7 +1847,8 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
     state_cache.valid = 0;
     bound_textures = bound_streams = 0;
-    in_scene = 1, scene_w = SCREEN_W, scene_h = SCREEN_H;
+    in_scene = 1, scene_w = physical_w = SCREEN_W, scene_h = physical_h = SCREEN_H;
+    scene_sx = scene_sy = 1;
     clear_rect(0, 0, SCREEN_W, SCREEN_H, 1, 0xFF000000u, 0, 0);
     if (t && t->mem) {
         float sx = (float)SCREEN_W / w, sy = (float)SCREEN_H / h, sc = sx < sy ? sx : sy, x = w * sc / SCREEN_W, y = h * sc / SCREEN_H;
@@ -1830,9 +1880,15 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
     frame++;
     if (frame == 4 || frame == 60 || frame == 240 || frame == 600)
         plat_log("[startup] submitted frame %lu", (unsigned long)frame);
-    // The next frame writes the ring segment frame - 3 used.
-    SceGxmNotification old = { fence, frame - 3 };
-    if ((int32_t)(*fence - old.value) < 0) sceGxmFinish(ctx);
+    if (++segment == segments) segment = 0;
+    // The first slots have no previous user. Frame numbering starts at 3.
+    static unsigned primed;
+    if (primed < segments) ++primed;
+    if (primed == segments && (int32_t)(*fence - (frame - segments)) < 0) {
+        uint64_t start = bench ? plat_us() : 0;
+        sceGxmFinish(ctx);
+        if (bench) fence_us += plat_us() - start, fence_waits++;
+    }
     if (mesh_jobs >= 120) {
         if (frame_stats) plat_log("[mesh] %u draws, %u KiB on helpers, %.2f ms total join, threshold %u KiB",
                                   mesh_jobs, mesh_bytes >> 10, mesh_wait / 1000.0, mesh_min >> 10);
@@ -1840,6 +1896,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
         if (mesh_wait > mesh_bytes / 537u && mesh_min < SEG) mesh_min *= 2;
         mesh_wait = mesh_bytes = mesh_jobs = 0;
     }
+    last_vertex.variant = NULL;
     ring_at = 0;
     take_out_trash();
 }
@@ -1881,6 +1938,13 @@ void gxm_render_present(struct d3d_state *s)
                  swap_us / 60000.0, pool_used[0] >> 10, (pool_used[1] + pool_used[2]) >> 10, (unsigned)(tex_bytes >> 10), buf_bytes >> 10, nbufs, rt_bytes >> 10, ntrash, uploads, nshaders, ncompiled);
         plat_log("[scratch] %u flushes, %u KiB peak, %u KiB uniforms/frame, %u bindings reused",
                  flushes, peak_ring >> 10, (unsigned)(uniform_bytes / (60 * 1024)), reused_bindings);
+        if (bench) {
+            plat_log("[uniform] reused %u buffers, saved %u KiB", saved_draws, saved_uniforms >> 10);
+            saved_uniforms = saved_draws = 0;
+            plat_log("[sync] overflow %llu us, segment %u waits %llu us",
+                     (unsigned long long)overflow_us, fence_waits, (unsigned long long)fence_us);
+            overflow_us = fence_us = fence_waits = 0;
+        }
         flushes = peak_ring = reused_bindings = 0;
         uniform_bytes = 0;
         plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);

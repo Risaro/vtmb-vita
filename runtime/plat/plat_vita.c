@@ -31,6 +31,7 @@
 #include <vitaGL.h>
 
 #include "plat.h"
+#include "vita_quality.h"
 #include "plat_input.h"
 #include "vita_sticks.h"
 #include "bl_input.h"
@@ -844,6 +845,7 @@ int main(int argc, char **argv)
     }
     plat_log("vtmb-vita starting (%s)", title[0] ? title : "?");
     read_config();
+    vita_quality();
 #ifdef BL_GAMEOS
     plat_gameos_start();
     if (plat_gameos_active) d3d_pack_init();

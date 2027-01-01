@@ -49,17 +49,20 @@ static void seed_video_mode(void)
     bl_reg_set_dword(key, "ScreenWindowed", 0);
 }
 
-// Performance defaults accept one digit only. An explicit console command
+// Performance defaults accept whitelisted values. An explicit console command
 // takes precedence, including when the player uses mixed case.
 static void video_option(char *cmd, size_t cap, const char *name, const char *env, char max)
 {
     const char *value = getenv(env);
-    if (!value || value[0] < '0' || value[0] > max || value[1]) return;
+    if (!value) return;
+    if (max == '.') {
+        if (strcmp(value, "0.5") && strcmp(value, "1")) return;
+    } else if (value[0] < '0' || value[0] > max || value[1]) return;
     size_t n = strlen(name);
     for (const char *p = cmd; (p = strchr(p, '+')); p++)
         if (!strncasecmp(p + 1, name, n) && (!p[n + 1] || p[n + 1] == ' ' || p[n + 1] == '\t')) return;
     size_t used = strlen(cmd);
-    if (cap - used >= n + 5) snprintf(cmd + used, cap - used, " +%s %s", name, value);
+    if (cap - used >= n + strlen(value) + 4) snprintf(cmd + used, cap - used, " +%s %s", name, value);
     else plat_log("[boot] command line too long to set %s", name);
 }
 
@@ -88,6 +91,8 @@ int bl_main(const char *cmdline_in)
         snprintf(cmdline, sizeof cmdline, "%s", defaults + 1);
     video_option(cmdline, sizeof cmdline, "r_dynamic", "BL_DYNAMIC_LIGHTS", '1');
     video_option(cmdline, sizeof cmdline, "cl_v_shadows", "BL_SHADOW_LEVEL", '3');
+    video_option(cmdline, sizeof cmdline, "cl_v_geometric_detail", "BL_GEOMETRY_DETAIL", '5');
+    video_option(cmdline, sizeof cmdline, "particle_scale", "BL_PARTICLE_SCALE", '.');
     plat_log("boot: game %s, user %s, command line \"%s\"", plat_game_dir(), plat_user_dir(), cmdline);
     // BL_TICK=1: a line each second from a thread of its own; BL_START_DELAY=<s>: nothing else until then.
     if (getenv("BL_TICK")) {

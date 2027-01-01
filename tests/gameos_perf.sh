@@ -18,6 +18,15 @@ support=reference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support
     -Iruntime -Iruntime/plat -I"$support" -Wl,--gc-sections,--wrap=write \
     tests/gameos_write_test.c runtime/bl_kernel32.c -o build/gameos/write_test
 timeout 5 build/gameos/write_test
+"${CC:-cc}" -std=gnu11 -O1 -no-pie -ffunction-sections -fdata-sections -include bl_compat.h \
+    -Iruntime -Iruntime/plat -I"$support" -Wl,--gc-sections,--wrap=read \
+    tests/gameos_read_test.c runtime/bl_kernel32.c -o build/gameos/read_test
+BL_BENCH=0 timeout 5 build/gameos/read_test
+BL_BENCH=1 timeout 5 build/gameos/read_test
+compile_test studio bl_studio
+build/gameos/studio_test
+"${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime/d3d9 -Iruntime/plat tests/gameos_scale_test.c -o build/gameos/scale_test
+build/gameos/scale_test
 for op in movs stos cmps; do
     "${CC:-cc}" -O2 -fno-strict-aliasing -Dx86_rep_movsd=bl_scalar_movsd -Dx86_rep_stosd=bl_scalar_stosd \
         -Dx86_repe_cmpsb=bl_scalar_cmpsb -c "$support/llasm_$op.c" -o "build/gameos/ref_$op.o"
