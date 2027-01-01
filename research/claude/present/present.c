@@ -29,7 +29,7 @@ static void *mem(unsigned size, unsigned type, unsigned attr)
 int main(void)
 {
     SceUID log = sceIoOpen("ux0:data/present.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); char s[200];
-    SceGxmInitializeParams ip = { 0, 3, show, sizeof(struct d), 8 << 20 };
+    SceGxmInitializeParams ip = { 0, 7, show, sizeof(struct d), 8 << 20 };
     sceGxmInitialize(&ip);
     unsigned ram = SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, rw = SCE_GXM_MEMORY_ATTRIB_RW, fo;
     SceUID fu = sceKernelAllocMemBlock("f", ram, 32 << 10, NULL); void *fp; sceKernelGetMemBlockBase(fu, &fp); sceGxmMapFragmentUsseMemory(fp, 32 << 10, &fo);

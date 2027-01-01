@@ -13,13 +13,17 @@ h=$out/home; rm -rf "$h"; cp -a --reflink=auto "$box/home" "$h"   # the run's ow
 sed -i "${6:-}" "$h/.config/Vita3K/config.yml"; grep -q "pref-path: $box/profile" "$h/.config/Vita3K/config.yml"
 rm -f "$log"
 exec 9>>/tmp/vtmb-vita-benchmark.lock; flock -w 60 9
+x=
+if [ -z "${REAL:-}" ]; then  # REAL=1: a window on the user's screen
 d=${DISP:-:97}; : > "$out/auth"; export XAUTHORITY=$out/auth; xauth add $d . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 "$seed/usr/bin/Xvfb" $d -auth "$out/auth" -screen 0 1024x600x24 -nolisten tcp 9>&- >/dev/null 2>&1 & x=$!
 sleep 1
 unset WAYLAND_DISPLAY
-export DISPLAY=$d HOME=$h XDG_CONFIG_HOME=$h/.config XDG_CACHE_HOME=$h/.cache XDG_DATA_HOME=$h/.local/share
+export DISPLAY=$d
+else [ -n "$DISPLAY" ]; fi
+export HOME=$h XDG_CONFIG_HOME=$h/.config XDG_CACHE_HOME=$h/.cache XDG_DATA_HOME=$h/.local/share
 export SDL_VIDEODRIVER=x11 SDL_VIDEO_DRIVER=x11 XDG_SESSION_TYPE=x11 SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy
-(cd "$box" && exec "$HOME_VITA3K" --frontend sdl -r "$title" -l 3) 9>&- > "$out/emulator.log" 2>&1 & p=$!
+(cd "$box" && exec "$HOME_VITA3K" --frontend sdl -r "$title" -l ${LVL:-3}) 9>&- > "$out/emulator.log" 2>&1 & p=$!
 trap 'kill $p $x 2>/dev/null || true' EXIT
 i=0; while [ $i -lt $((secs * 2)) ] && kill -0 $p 2>/dev/null; do sleep .5; i=$((i + 1)); grep -q "$mark" "$log" 2>/dev/null && break; done
 [ -z "${SHOT:-}" ] || magick import -window root "$out/screen.png" || true
