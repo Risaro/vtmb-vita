@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdatomic.h>
 #include <sched.h>
+#include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,13 +28,14 @@ uint32_t bl_guest_malloc(uint32_t n)
     return bl_h2g(arena + start);
 }
 _Noreturn void bl_fatal(const char *fmt, ...) { abort(); }
-static unsigned reports;
+static unsigned reports, queue_bytes;
 void plat_log(const char *fmt, ...)
 {
     if (strncmp(fmt, "[queue] ", 8)) return;
     va_list ap;
     va_start(ap, fmt);
     unsigned frame = va_arg(ap, unsigned), bytes = va_arg(ap, unsigned);
+    queue_bytes += bytes;
     assert(frame == 60 * ++reports && bytes > 0);
     for (unsigned i = 0; i < 5; i++) {
         unsigned count = va_arg(ap, unsigned);
@@ -85,6 +87,22 @@ void be_draw_up(struct d3d_state *s, uint32_t type, uint32_t min, uint32_t nv, u
 void be_draw(struct d3d_state *s, uint32_t type, int32_t base, uint32_t min, uint32_t nv,
              uint32_t start, uint32_t count, int indexed, uint32_t x, uint32_t y)
 {
+    if (nv == 5) {
+        assert(d3d_draw_data && !memcmp(d3d_draw_data->indices, indices, sizeof indices));
+        for (unsigned i = 0; i < 16; ++i) {
+            const uint8_t *p = d3d_draw_data->stream[i];
+            if (!(s->rs[6] & (1u << i))) assert(!p);
+            else {
+                assert(p);
+                for (unsigned j = 0; j < nv; ++j) {
+                    uint32_t v;
+                    memcpy(&v, p + (min+j)*4, 4);
+                    assert(v == 500 + i + j);
+                }
+            }
+        }
+        return;
+    }
     if (nv == 300) {
         const uint32_t *v = (const uint32_t *)d3d_draw_data->stream[0] + min;
         const uint16_t *idx = (const uint16_t *)d3d_draw_data->indices;
@@ -140,6 +158,22 @@ int main(int argc, char **argv)
     st.stream[0] = &vb;
     st.stream_stride[0] = 4;
     st.indices = &ib;
+    static const unsigned masks[] = {0, 1, 0x8000, 0x8080, 0x4211, 0xffff};
+    for (unsigned m = 0; m < sizeof masks / sizeof masks[0]; ++m) {
+        st.rs[6] = masks[m];
+        for (unsigned i = 0; i < 16; ++i) {
+            st.stream[i] = masks[m] & (1u << i) ? &vb : NULL;
+            st.stream_stride[i] = 4;
+            st.stream_offset[i] = 4*i;
+        }
+        for (unsigned i = 0; i < 64; ++i) vertices[i] = 500 + i;
+        d3d_tape_begin();
+        d3d_render_draw(&st, 4, -8192, 8192, 5, 0, 1, 1, 0, 0);
+        d3d_tape_end();
+        memset(vertices, 0x77, sizeof vertices);
+        assert(d3d_tape_play());
+    }
+    for (unsigned i = 1; i < 16; ++i) st.stream[i] = NULL;
     for (unsigned i = 0; i < 4096; i++) {
         st.rs[3] = vertices[0] = vertices[32] = rect[0] = i;
         d3d_tape_begin();
@@ -222,5 +256,6 @@ int main(int argc, char **argv)
     assert((borrowed > 0) == !!(getenv("BL_RENDER_STREAMS") && atoi(getenv("BL_RENDER_STREAMS"))));
     int benchmark = getenv("BL_BENCH") && atoi(getenv("BL_BENCH"));
     assert(reports == (benchmark ? (256 + 410) / 60 : 0));
+    if (getenv("BL_QUEUE_TEST_REPORT")) printf("%u bytes\n", queue_bytes);
     return 0;
 }

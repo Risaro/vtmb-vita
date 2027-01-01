@@ -44,7 +44,7 @@ struct cmd_draw {
     uint32_t data, indices;  // ring offsets, or a guest index pointer for direct bit 16
     uint32_t streams;        // streams supplied by the queue
     uint32_t direct;         // guest ranges protected until the consumer retires the draw
-    int64_t at[16];          // vertex 0, ring-relative or absolute for direct streams
+    uintptr_t at[];
 };
 struct cmd_misc {
     struct cmd h;
@@ -118,10 +118,12 @@ static void run(struct cmd *c, uintptr_t base)
         }
         break;
     case OP_DRAW: {
-        struct d3d_draw_data dd;
-        for (int i = 0; i < 16; i++) {
+        struct d3d_draw_data dd = {0};
+        const uintptr_t *address = d->at;
+        for (uint32_t mask = d->streams; mask; mask &= mask - 1) {
+            unsigned i = __builtin_ctz(mask);
             uintptr_t origin = d->direct & (1u << i) ? 0 : base;
-            dd.stream[i] = d->streams & (1u << i) ? (const uint8_t *)(origin + (uintptr_t)d->at[i]) : NULL;
+            dd.stream[i] = (const uint8_t *)(origin + *address++);
         }
         dd.indices = d->direct & (1u << 16) ? bl_g2h(d->indices) :
                      d->indices ? (const uint8_t *)(base + d->indices) : NULL;
@@ -451,8 +453,8 @@ int d3d_tape_play(void)
             if (op == OP_DRAW_UP) d->data += (uint32_t)moved;
             if (d->indices) d->indices += (uint32_t)moved;
             if (op == OP_DRAW)
-                for (int s = 0; s < 16; s++)
-                    if (d->streams >> s & 1) d->at[s] += moved;
+                for (unsigned j = 0, mask = d->streams; mask; ++j, mask &= mask - 1)
+                    d->at[j] += (uintptr_t)moved;
         } else if (op == OP_CLEAR || op == OP_STRETCH) {
             ((struct cmd_misc *)c)->rects += (uint32_t)moved;
         }
@@ -672,7 +674,7 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
     }
     if (!count) return;
     send_state();
-    uint32_t verts = prim_verts(type, count), n = ALIGN(sizeof(struct cmd_draw));
+    uint32_t verts = prim_verts(type, count), n = 0, header = sizeof(struct cmd_draw);
     uint32_t first = indexed ? min_index : 0, nv = indexed ? nverts : verts, copy[16][2], streams = 0, isize = 0, ioff = 0;
     uint32_t direct = 0;
     int now = textures_pending() || (indexed && !nverts) || (indexed && !s->indices);
@@ -688,8 +690,11 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         if (from + len <= b->size && can_lend(b, (uint32_t)len)) direct |= 1u << i;
         if (from + len > b->size) len = b->size - from;
         copy[i][0] = (uint32_t)from, copy[i][1] = (uint32_t)len, streams |= 1u << i;
+        header += sizeof(uintptr_t);
         if (!(direct & (1u << i))) n += ALIGN(len);
     }
+    header = ALIGN(header);
+    n += header;
     if (!now && indexed && s->indices->mem) {
         uint32_t w = s->indices->format == 102 ? 4 : 2;
         ioff = start * w, isize = verts * w;
@@ -704,18 +709,20 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
         return;
     }
     struct cmd_draw *c = room(n);
-    uint8_t *p = (uint8_t *)c + ALIGN(sizeof *c);
+    uint8_t *p = (uint8_t *)c + header;
+    uintptr_t *address = c->at;
     c->type = type, c->base_vertex = base_vertex, c->min_index = min_index, c->nverts = nverts, c->start = start;
     c->count = count, c->indexed = indexed, c->streams = streams, c->indices = 0, c->direct = direct;
-    for (int i = 0; i < 16; i++) {
-        if (!(streams >> i & 1)) continue;
+    for (uint32_t mask = streams; mask; mask &= mask - 1) {
+        unsigned i = __builtin_ctz(mask);
+        uintptr_t offset = (uintptr_t)first * s->stream_stride[i];
         if (direct & (1u << i)) {
             lend(s->stream[i], copy[i][0], copy[i][1], written + n);
-            c->at[i] = (int64_t)(uintptr_t)bl_g2h(s->stream[i]->mem) + copy[i][0] - (int64_t)first * s->stream_stride[i];
+            *address++ = (uintptr_t)bl_g2h(s->stream[i]->mem) + copy[i][0] - offset;
             continue;
         }
         bl_bulk_move(p, (const uint8_t *)bl_g2h(s->stream[i]->mem) + copy[i][0], copy[i][1]);
-        c->at[i] = (int64_t)(p - ring) - (int64_t)first * s->stream_stride[i];
+        *address++ = (uintptr_t)(p - ring) - offset;
         p += ALIGN(copy[i][1]);
     }
     if (direct & (1u << 16)) {
