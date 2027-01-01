@@ -31,11 +31,13 @@ def monitor(path, log, until):
             time.sleep(2)
 
 
-def summarize(files, start=360, end=600):
+def summarize(files, start=360, end=600, unlabeled=None):
     groups = defaultdict(list)
     for path in files:
         for line in path.read_text().splitlines():
             _, name, last, ac, pct, *khz = line.split('\t')
+            if name == "-" and unlabeled:
+                name = unlabeled
             if name != '-' and start <= int(last) < end:
                 groups[name].append((ac,pct,khz))
     summary = {}

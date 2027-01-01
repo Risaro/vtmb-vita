@@ -1,0 +1,71 @@
+{
+  "fixture": "StudioRender 2C002D90 and entry wrapper",
+  "kind": "static ARM sites",
+  "llvm": "23.1.7",
+  "runs": {
+    "size-greedy-placed": {
+      "arm_instructions": 632,
+      "load_store": 160,
+      "stack_relative": 0,
+      "direct_calls": 104,
+      "text_bytes": 2544,
+      "sha256": "ed733682d7af227699a541f4c114e51b6c10adccd888df22ae73dc270cbe5073"
+    },
+    "size-greedy-unplaced": {
+      "arm_instructions": 630,
+      "load_store": 160,
+      "stack_relative": 0,
+      "direct_calls": 104,
+      "text_bytes": 2536,
+      "sha256": "fbca771864dff3f7286498dc0f56e1dee3855ad3ff98d0b3ce91f757d431e1bb"
+    },
+    "size-basic-placed": {
+      "arm_instructions": 640,
+      "load_store": 170,
+      "stack_relative": 4,
+      "direct_calls": 104,
+      "text_bytes": 2576,
+      "sha256": "f11e17fe560c5e6a2b69627da36b63a9229c6d1b923556f88f43d66e07a91657"
+    },
+    "size-basic-unplaced": {
+      "arm_instructions": 640,
+      "load_store": 170,
+      "stack_relative": 4,
+      "direct_calls": 104,
+      "text_bytes": 2576,
+      "sha256": "dcc58f864df900e48c36909a6fd47f286cb58b48d71c52fd28044a3d382f241b"
+    },
+    "speed-greedy-placed": {
+      "arm_instructions": 632,
+      "load_store": 160,
+      "stack_relative": 0,
+      "direct_calls": 104,
+      "text_bytes": 2544,
+      "sha256": "ed733682d7af227699a541f4c114e51b6c10adccd888df22ae73dc270cbe5073"
+    },
+    "speed-greedy-unplaced": {
+      "arm_instructions": 630,
+      "load_store": 160,
+      "stack_relative": 0,
+      "direct_calls": 104,
+      "text_bytes": 2536,
+      "sha256": "fbca771864dff3f7286498dc0f56e1dee3855ad3ff98d0b3ce91f757d431e1bb"
+    },
+    "speed-basic-placed": {
+      "arm_instructions": 640,
+      "load_store": 170,
+      "stack_relative": 4,
+      "direct_calls": 104,
+      "text_bytes": 2576,
+      "sha256": "f11e17fe560c5e6a2b69627da36b63a9229c6d1b923556f88f43d66e07a91657"
+    },
+    "speed-basic-unplaced": {
+      "arm_instructions": 640,
+      "load_store": 170,
+      "stack_relative": 4,
+      "direct_calls": 104,
+      "text_bytes": 2576,
+      "sha256": "dcc58f864df900e48c36909a6fd47f286cb58b48d71c52fd28044a3d382f241b"
+    }
+  }
+}

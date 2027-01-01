@@ -29,7 +29,7 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "BEACH screen preparation 86.57 ms including DrawModel 23.91 ms in the scoped trial. Particle parent repeatedly leads sampled guest functions. CITY server 23.88 ms, screen 42.94 ms. The two measured server handlers, track and constraint kernels and direct call inlining failed to demonstrate a 10% frame reduction. Native server callees inherit markers. No reliable CPU46 exclusive ranking inside GameFrame yet.",
+  "current_bottleneck": "Main thread serialization between server, client notifications, screen preparation and sound. BEACH in Vita3K with CPU46 window instrumentation has about 86 ms screen, including ~23.5 ms of sampled DrawModel, and 21 ms server. GPU duration and uninstrumented server self times are unknown.",
   "agent_assignments": {
     "agent01": "Dashboard and gating with per-capture Linux host power telemetry",
     "agent02": "Particle interpolation native gate and ARM differential tests",
@@ -89,6 +89,7 @@
     "edges46 inlined 543 guest calls. BEACH averaged 105.02 ms but 1% low fell from 8.28 to 7.55 FPS. CITY saved 0.18 ms in one run. Below the engineering threshold, do not release."
   ],
   "pending_experiments": [
+    "Collect three physical CPU46 and iterator pairs per scene. Keep hardware eligibility separate from Vita3K conclusions. Require independent client snapshot and callback ordering evidence before overlapping simulation.",
     "Measure complete particle parent and static model pass costs on a matched build. Split GameFrame at the native body boundaries only. Avoid ranking 16-byte guest tail thunks as native self time. Keep callbacks serial unless dependencies and effect ordering are proven independent.",
     "Profile server and client work on CPU46 with repeatable NPC activity. Compare projected working sets and memory headroom during CITY and BEACH transitions on a physical GameOS Vita.",
     "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
@@ -497,9 +498,37 @@
         "vtmb.velf": "518c401e2ae90cdeacc41d1754e362a0a035261db310890b29b7b1889208bfcc",
         "eboot.bin": "915ca25e6fb491e0218517fb96009324ab36191132ba687b4418b5e59e56e35a"
       }
+    },
+    "device46": {
+      "path": "build/bench/device46",
+      "commit": "e31323693116b2765cc9b3c39070414c6a0dbe50",
+      "sha256": {
+        "vtmb.elf": "24740618667e4c585a5d4794dbb40756166f175c04512bf88740522dde1963d7",
+        "vtmb.velf": "bec463c2a22d19e67ff203b04de2beb030c69edb649fede917f675477867232b",
+        "eboot.bin": "95f24deb27e4aafbace9e01200d01494e2d9217487d8dfcff7001cfcf92f1436",
+        "vtmb.vpk": "e276da6d7992c7baadb92fb142ee0dfa19eda6061e3f8be411d67bfaf6a1843e",
+        "vtmb_ru.vpk": "9419552953e28e251ee980ef72c13477f8ada8a67bb54496e27cf65315ec7642"
+      },
+      "isolated": true,
+      "diagnostic": true,
+      "hardware_tested": false
+    },
+    "iterator46": {
+      "path": "build/bench/iterator46",
+      "commit": "7a5fc38a24763f60586fad902c70c87d5bdf5ef9",
+      "sha256": {
+        "vtmb.elf": "0371f617d8fad0ab1f5802b614af878c5a8b63c8fbeee31282d42399ccc13318",
+        "vtmb.velf": "d653da8d2ba2678f8348a7ec14e18764b40819c4a16d37b17d8c1c6cbc65134d",
+        "eboot.bin": "5279bb71073c09dd93316eeaeeb0fa5913ef3af96e453a9c6bc5cfbf46cbd4cc",
+        "vtmb.vpk": "eaa11b507fcaf757ce1daabb3a6c93f021f0d13d8e6c72efb71851bcaedaca98",
+        "vtmb_ru.vpk": "b558a0d6599df8f7dd2b0e96e29eb346f1f50192082ad4f8f93ce4cc08d9c118"
+      },
+      "isolated": true,
+      "diagnostic": true,
+      "hardware_tested": false
     }
   },
-  "last_successful_build": "edges46",
+  "last_successful_build": "iterator46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -572,7 +601,7 @@
     }
   },
   "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64 traps46_CITY traps46_BEACH pack45_packed_full pack45_packed_half paging47_BEACH paging47_CITY scale47 recheck47_BEACH reverse47_CITY reverse46_CITY --host build/bench/clocks43.tsv build/bench/clocks45.tsv build/bench/clocks46.tsv build/bench/clocks47.tsv build/bench/pack45_packed_full.tsv build/bench/pack45_packed_half.tsv build/bench/scale47.tsv build/bench/recheck47.tsv build/bench/reverse47.tsv",
-  "next_executable_action": "python3 tools/vita_benchmark/report.py summarize build/device/city.log --environment hardware --scenario CITY --build device_city_a --json build/device/city.json --markdown build/device/city.md",
+  "next_executable_action": "python3 tools/vita_benchmark/architecture.py build/device/CPU46-BEACH-1/log.txt BEACH --environment hardware --out build/device/CPU46-BEACH-1/report",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -1444,7 +1473,7 @@
     "config": "perf/cpu46-gameos.txt",
     "reason": "Matched 64-slot captures for CITY and BEACH passed the timing and broad visual comparisons on the first attempt versus CPU45. CPU47 failed the first CITY 1% low check. Device acceptance remains pending."
   },
-  "next_device_action": "Follow the physical device gate in CONTINUE_OPTIMIZATION.md using perf/cpu46-gameos.txt. Never copy Vita3K memory overrides to the device.",
+  "next_device_action": "Use the separate benchmark bubbles described in perf/DEVICE.md. Capture physical pairs with unchanged save, camera, mod, clock, and external power. Retain the original CPU46 release package.",
   "phase1": {
     "baseline": "baseline/cpu46@830ae91",
     "coordinator": "profile/coordinator",
@@ -1544,5 +1573,48 @@
     "guest_branch": "experiment/guest-hot46@3557226",
     "bsp_replay": "perf/bsp-edges.json",
     "server_marker_origin": "perf/vampire-markers.json"
+  },
+  "execution_architecture": {
+    "branch": "hardware/architecture46",
+    "engine": "CPU46",
+    "server_change": "adbb399",
+    "baseline_package": "device46",
+    "experiment_package": "iterator46",
+    "hardware": null,
+    "production_accepted": null,
+    "report": "perf/ARCHITECTURE.md",
+    "kits": {
+      "RU": {
+        "path": "build/bench/VTMB-Architecture-RU.zip",
+        "bytes": 76036387
+      },
+      "EN": {
+        "path": "build/bench/VTMB-Architecture-EN.zip",
+        "bytes": 76036369
+      }
+    },
+    "emulator": "Vita3K v0.2.1 4836-51b2c0be5, Dynarmic A32",
+    "backend_overhead_ms": null,
+    "linux_solver": "perf/linux-solver.json",
+    "iterator_arm_replay": "perf/iterator-metrics.json",
+    "device_instructions": "perf/DEVICE.md",
+    "smoke_tests": {
+      "device46": {
+        "scene": "BEACH",
+        "frame_ms": 109.4994,
+        "draws": 913.5875,
+        "phase_ms": {
+          "input": 0.4330375,
+          "server": 20.993670833333333,
+          "client": 1.4508083333333335,
+          "screen": 86.07973750000001,
+          "audio": 0.4829583333333333,
+          "tail": 0.0215125
+        },
+        "sampled_model_ms": 23.4771875,
+        "sampled_model_frames": 16,
+        "eligible": false
+      }
+    }
   }
 }

@@ -1,0 +1,104 @@
+{
+  "platform": "Linux-7.3.7-arch1-1-x86_64-with-glibc2.44",
+  "cpu": "Intel(R) Core(TM) i5-6300HQ CPU @ 2.30GHz",
+  "compilers": {
+    "clang": "clang version 23.1.7 (https://github.com/llvm/llvm-project 6532c21545b74e8dbc62183785d397da73e2442e)",
+    "gcc": "gcc (GCC) 16.2.1 20260810"
+  },
+  "solver": "StudioRender 0x2C002D90 scalar",
+  "pe_slice_sha256": "1c1b3eb3b49be97618ff423e1e190710b189d5ee21385b2fd2b07aafe849ad88",
+  "case_count": 32,
+  "constraints_per_case": 192,
+  "loops_per_trial": 64,
+  "trials": 7,
+  "clock": "process_cpu_ns",
+  "fixture_sha256": "b345f5336afe20e950726fdb92e2544a704de87ca64314da82d368e0caebdd65",
+  "reference": "x64_x87opt",
+  "output_floats": 8192,
+  "modes": {
+    "x64_sr": {
+      "median_ns_per_edge": 117.9347,
+      "ns_per_edge": [
+        115.6182,
+        114.7846,
+        115.5547,
+        125.8196,
+        117.9347,
+        117.9556,
+        118.5418
+      ],
+      "bit_different_floats": 0,
+      "max_abs_difference": 0.0
+    },
+    "x64_x87opt": {
+      "median_ns_per_edge": 30.9729,
+      "ns_per_edge": [
+        29.7268,
+        31.1476,
+        34.4633,
+        31.5398,
+        30.9729,
+        30.0595,
+        30.6589
+      ],
+      "bit_different_floats": 0,
+      "max_abs_difference": 0.0
+    },
+    "x64_native": {
+      "median_ns_per_edge": 23.1326,
+      "ns_per_edge": [
+        24.2616,
+        21.9671,
+        23.1326,
+        22.9273,
+        22.8119,
+        23.3524,
+        24.0652
+      ],
+      "bit_different_floats": 0,
+      "max_abs_difference": 0.0
+    },
+    "i386_x87_24": {
+      "median_ns_per_edge": 20.0748,
+      "ns_per_edge": [
+        19.9533,
+        20.4104,
+        20.0413,
+        20.8018,
+        20.4879,
+        20.0748,
+        19.9638
+      ],
+      "bit_different_floats": 3381,
+      "max_abs_difference": 1.52587890625e-05
+    },
+    "i386_x87_53": {
+      "median_ns_per_edge": 20.6448,
+      "ns_per_edge": [
+        20.0668,
+        20.3082,
+        21.6328,
+        20.6448,
+        21.346,
+        20.0055,
+        21.1411
+      ],
+      "bit_different_floats": 0,
+      "max_abs_difference": 0.0
+    },
+    "i386_x87_64": {
+      "median_ns_per_edge": 21.2661,
+      "ns_per_edge": [
+        21.6084,
+        21.4042,
+        21.2557,
+        21.1669,
+        21.4769,
+        21.2661,
+        20.8144
+      ],
+      "bit_different_floats": 0,
+      "max_abs_difference": 0.0
+    }
+  }
+}

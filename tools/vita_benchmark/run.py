@@ -130,6 +130,8 @@ def configure(a, directory):
     if extra:
         cmd += ' +sv_cheats 1 '+extra.strip()
     flags['BL_CMDLINE'] = cmd + f' +fps_max {a.cap}'
+    if getattr(a,'architecture',False):
+        flags.update(BL_DATA_DIR='ux0:data/vtmb/arch46/data', BL_BENCH_MODE='architecture')
     conf = ''.join(f'{k}={v}\n' for k,v in flags.items())
     (directory/'config.txt').write_text(conf)
     dst = BOX/DATA/'config.txt'
@@ -186,8 +188,9 @@ def launch(a, out):
     exe = shutil.which(a.vita3k)
     if not exe:
         raise ValueError('Vita3K executable missing')
-    env = dict(os.environ, HOME=str(BOX/'home'), XDG_CONFIG_HOME=str(BOX/'home/.config'),
-               XDG_CACHE_HOME=str(BOX/'home/.cache'), XDG_DATA_HOME=str(BOX/'home/.local/share'),
+    home = (out if a.cpu_opt else BOX)/'home'
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home/'.config'),
+               XDG_CACHE_HOME=str(home/'.cache'), XDG_DATA_HOME=str(home/'.local/share'),
                SDL_AUDIO_DRIVER='dummy', SDL_AUDIODRIVER='dummy')
     x = None
     log = BOX/DATA/'log.txt'
@@ -204,7 +207,7 @@ def launch(a, out):
             if x.poll() is not None:
                 raise RuntimeError('Xvfb failed')
         with (out/'emulator.log').open('wb') as stream:
-            p = sp.Popen([exe,'--frontend','sdl','-r',TITLE,'-l','3'],env=env,
+            p = sp.Popen([exe,'--frontend','sdl','-r',TITLE,'-l','2' if a.cpu_opt else '3'],env=env,
                          cwd=BOX,stdout=stream,stderr=sp.STDOUT)
             deadline = time.monotonic()+a.timeout
             try:
@@ -236,13 +239,15 @@ def launch(a, out):
 
 
 def main():
-    global BOX
+    global BOX, DATA
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('eboot',type=Path)
     parser.add_argument('scene',choices=SCENES)
     parser.add_argument('label')
     parser.add_argument('--seed',type=Path,default=ROOT/'build/emulator/isolated')
     parser.add_argument('--mode',choices=MODES,default='production')
+    parser.add_argument('--cpu-opt',choices=['true','false'])
+    parser.add_argument('--architecture', action='store_true')
     parser.add_argument('--preset',choices=['PERFORMANCE','BALANCED','QUALITY'])
     parser.add_argument('--size',choices=SIZES)
     parser.add_argument('--cache-slots',type=int,choices=[64,512])
@@ -270,6 +275,8 @@ def main():
         BOX=BENCH/('sandbox-'+a.mode)
         if BOX.is_symlink():
             parser.error('unexpected diagnostic sandbox link')
+    if a.architecture:
+        DATA += '/arch46'
     a.seed=a.seed.resolve()
     out=BENCH/'runs'/a.label
     out.mkdir(parents=True)
@@ -277,8 +284,21 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX)
         fresh=not BOX.exists()
         cfg=setup(a.seed)
+        if a.architecture:
+            root=BOX/DATA
+            if root.exists():
+                raise ValueError('archive the previous architecture sandbox first')
+            root.mkdir()
+
         if a.mode in rain.PACKED:
             rain.packed_fixture(a.seed,BOX,MOD,out,a.mode,fresh)
+        if a.cpu_opt:
+            shutil.copytree(BOX/'home',out/'home')
+            cfg=out/'home/.config/Vita3K/config.yml'
+            config,n=re.subn(r'^cpu-opt: (true|false)$','cpu-opt: '+a.cpu_opt,cfg.read_text(),flags=re.M)
+            if n!=1:
+                raise ValueError('CPU optimization key missing or duplicated')
+            cfg.write_text(config)
         shutil.copyfile(cfg,out/'config.yml')
         target=BOX/'profile/ux0/app'/TITLE/'eboot.bin'
         target.unlink(missing_ok=True)
@@ -287,6 +307,8 @@ def main():
         flags=configure(a,out)
         with rain.fixture(BOX, MOD, out, a.mode):
             rc=launch(a,out)
+        if a.architecture:
+            (BOX/DATA).rename(out/'arch46')
     text=(out/'log.txt').read_text(errors='replace') if (out/'log.txt').exists() else ''
     result=summarize(text,'vita3k',a.scene,a.label,a.start,a.end)
     result.update(mode=flags["BL_BENCH_MODE"],config=flags,eboot_sha256=digest,emulator_exit=rc,
@@ -299,6 +321,16 @@ def main():
     if a.scene=='STREAMING_TRANSITION' and 'sm_pier_1' not in result['maps']:
         result['issues'].append('transition absent')
     result['issues'].extend(configuration_errors(flags, text))
+    if a.architecture:
+        result['eligible']=False
+        if '[arch-build]' not in text or '[arch] last=' not in text:
+            result['issues'].append('missing architecture samples')
+    if a.cpu_opt:
+        result['eligible']=False
+        result['cpu_opt']=a.cpu_opt
+        if not any('CPU Optimisation state: '+a.cpu_opt in line for line in
+                   (out/'emulator.log').open(errors='replace')):
+            result['issues'].append('Dynarmic setting unconfirmed')
     result['emulator_sigsegv_lines'] = emulator_warnings(out)
     if result['issues']:
         result['valid']=False

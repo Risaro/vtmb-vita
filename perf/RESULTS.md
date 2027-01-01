@@ -1,5 +1,7 @@
 # Vita3K captures
 
+See [the execution architecture experiments](ARCHITECTURE.md) and [the GameOS benchmark instructions](DEVICE.md) for the current hardware testing branch.
+
 See [the CPU46 engine trials](ENGINE.md) for whole-frame comparisons, memory peaks and rejected experiments.
 
 Fixed spawn, idle camera, frames 361–600. Entries link to local captures. The 5% regression check compares each row with the first eligible run of the same scene. Settings and workloads can differ. The fastest average alone does not qualify a build for release.

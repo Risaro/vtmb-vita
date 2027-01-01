@@ -2,6 +2,46 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
+## Execution architecture and device builds
+
+The current branch is `hardware/architecture46`. Review [execution evidence](perf/ARCHITECTURE.md), [the device instructions](perf/DEVICE.md), [the scheduler and server audit](tools/native/server-architecture.md) and [the backend audit](tools/native/backend-audit.md). All earlier branches remain available. Treat their rejected results as emulator decisions. The hardware result remains open. Do not rank the instrumented VPKs as releases.
+
+The two local kits are `build/bench/VTMB-Architecture-RU.zip` and `build/bench/VTMB-Architecture-EN.zip`. Each holds both VPKs, camera scenario configs and the symbol hashes. The physical run is the next release check. Use the same language, test profile and config in each pair. The earlier CPU46 package remains unchanged. Keep proprietary code, assets, ELF, VPK and ZIP files local.
+
+```sh
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+for id in cpu46 device46 iterator46; do
+    (cd build/bench/$id && sha256sum -c artifacts.sha256)
+    sha256sum --quiet -c build/bench/$id/modules.sha256
+done
+python3 tools/native/server_audit.py build
+build/a02/env/bin/python tools/native/test_server_iterator.py build/guest46/vita/vampire.o
+build/a02/env/bin/python tools/native/iterator_metrics.py >build/bench/iterator-check.json
+cmp perf/iterator-metrics.json build/bench/iterator-check.json
+cc -std=c11 -Wall -Werror -Iruntime tests/arch_windows.c -o build/bench/arch_windows
+build/bench/arch_windows
+python3 -m unittest discover -s tests -p 'test_vita_*.py'
+```
+
+Only in a fresh workspace with the matching CPU46 inputs, use these commands to create a new kit. The second build creates an exclusive new guest object directory. Do not overwrite local results or point a compiler at shared symlinks.
+
+```sh
+sh tools/vita_benchmark/build_hardware.sh baseline
+sh tools/vita_benchmark/build_hardware.sh iterator
+python3 tools/vita_benchmark/hardware_kit.py
+```
+
+For host revalidation the solver needs clang, GCC multilib, original PE, translated IR and x87opt. The scene runner needs the 27 x87d Linux guest objects, local game files, fonts, libEGL and bwrap. The direct original x86 solver uses its own 32-bit process. Run one throughput test at a time. The combined emulator pair command requires a fresh label. It operates on a sandbox with its own Vita3K configuration, captures CPU optimization startup lines, and never updates user configuration.
+
+```sh
+python3 tools/vita_benchmark/model_host.py
+python3 tools/vita_benchmark/arm_layout.py
+OUT_DIR="$PWD/build/bench/linux-recheck" sh tools/vita_benchmark/linux_scenes.sh
+python3 tools/vita_benchmark/linux_report.py build/bench/linux-recheck
+sh tools/vita_benchmark/architecture_pair.sh arch_recheck
+```
+
 ## Checkpoint after edges46
 
 The hot guest experiment failed BEACH pacing. Keep the shipping reference on CPU46. The next device command assumes the physical device gate below has produced `build/device/city.log`. No physical run is available here. Do not use Vita3K logs in that directory.

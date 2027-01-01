@@ -9136,5 +9136,48 @@
         "regressions": []
       }
     }
+  },
+  "execution_architecture": {
+    "branch": "hardware/architecture46",
+    "engine": "CPU46",
+    "server_change": "adbb399",
+    "baseline_package": "device46",
+    "experiment_package": "iterator46",
+    "hardware": null,
+    "production_accepted": null,
+    "report": "perf/ARCHITECTURE.md",
+    "kits": {
+      "RU": {
+        "path": "build/bench/VTMB-Architecture-RU.zip",
+        "bytes": 76036387
+      },
+      "EN": {
+        "path": "build/bench/VTMB-Architecture-EN.zip",
+        "bytes": 76036369
+      }
+    },
+    "emulator": "Vita3K v0.2.1 4836-51b2c0be5, Dynarmic A32",
+    "backend_overhead_ms": null,
+    "linux_solver": "perf/linux-solver.json",
+    "iterator_arm_replay": "perf/iterator-metrics.json",
+    "device_instructions": "perf/DEVICE.md",
+    "smoke_tests": {
+      "device46": {
+        "scene": "BEACH",
+        "frame_ms": 109.4994,
+        "draws": 913.5875,
+        "phase_ms": {
+          "input": 0.4330375,
+          "server": 20.993670833333333,
+          "client": 1.4508083333333335,
+          "screen": 86.07973750000001,
+          "audio": 0.4829583333333333,
+          "tail": 0.0215125
+        },
+        "sampled_model_ms": 23.4771875,
+        "sampled_model_frames": 16,
+        "eligible": false
+      }
+    }
   }
 }

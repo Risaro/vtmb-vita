@@ -63,8 +63,8 @@ queue reporting boundaries (CITY 120.24 ms). Probes and differences between
 runs affect the deltas. In [draw suppression trials](../../perf/breakdown.md)
 over 240 frames, removing draw commands still left 60.65 ms CITY and 97.58 ms
 BEACH. Neither experiment separates ARM execution, JIT compilation, dispatch,
-memory translation or waiting. No paired CPU backend or physical device
-capture exists here. Absolute Dynarmic overhead remains unknown.
+memory translation or waiting. At the time of this initial audit no paired CPU backend or physical device
+capture existed. See [the later comparison](../../perf/ARCHITECTURE.md) for mode sensitivity. Absolute Dynarmic overhead remains unknown.
 
 ## Code generation and layout
 

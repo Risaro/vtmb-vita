@@ -1,0 +1,238 @@
+{
+  "columns": [
+    "cpu46",
+    "iterator46"
+  ],
+  "cases": {
+    "next": {
+      "arm_stack_read_bytes": [
+        56,
+        24
+      ],
+      "arm_stack_write_bytes": [
+        56,
+        24
+      ],
+      "blx_register": [
+        2,
+        0
+      ],
+      "cpu_state_read_bytes": [
+        32,
+        8
+      ],
+      "cpu_state_write_bytes": [
+        40,
+        16
+      ],
+      "guest_return_trampolines": [
+        2,
+        0
+      ],
+      "guest_round_trips": [
+        2,
+        0
+      ],
+      "guest_stack_read_bytes": [
+        8,
+        0
+      ],
+      "guest_stack_write_bytes": [
+        8,
+        8
+      ],
+      "instruction_hooks": [
+        98,
+        78
+      ],
+      "other_read_bytes": [
+        42,
+        42
+      ]
+    },
+    "head": {
+      "arm_stack_read_bytes": [
+        40,
+        40
+      ],
+      "arm_stack_write_bytes": [
+        40,
+        40
+      ],
+      "blx_register": [
+        1,
+        1
+      ],
+      "cpu_state_read_bytes": [
+        16,
+        16
+      ],
+      "cpu_state_write_bytes": [
+        20,
+        20
+      ],
+      "guest_return_trampolines": [
+        1,
+        1
+      ],
+      "guest_round_trips": [
+        1,
+        1
+      ],
+      "guest_stack_read_bytes": [
+        4,
+        4
+      ],
+      "guest_stack_write_bytes": [
+        4,
+        4
+      ],
+      "instruction_hooks": [
+        59,
+        59
+      ],
+      "other_read_bytes": [
+        28,
+        28
+      ]
+    },
+    "invalid": {
+      "arm_stack_read_bytes": [
+        40,
+        24
+      ],
+      "arm_stack_write_bytes": [
+        40,
+        24
+      ],
+      "blx_register": [
+        1,
+        0
+      ],
+      "cpu_state_read_bytes": [
+        16,
+        4
+      ],
+      "cpu_state_write_bytes": [
+        20,
+        8
+      ],
+      "guest_return_trampolines": [
+        1,
+        0
+      ],
+      "guest_round_trips": [
+        1,
+        0
+      ],
+      "guest_stack_read_bytes": [
+        4,
+        0
+      ],
+      "guest_stack_write_bytes": [
+        4,
+        4
+      ],
+      "instruction_hooks": [
+        41,
+        31
+      ],
+      "other_read_bytes": [
+        12,
+        12
+      ]
+    },
+    "end": {
+      "arm_stack_read_bytes": [
+        40,
+        24
+      ],
+      "arm_stack_write_bytes": [
+        40,
+        24
+      ],
+      "blx_register": [
+        1,
+        0
+      ],
+      "cpu_state_read_bytes": [
+        16,
+        4
+      ],
+      "cpu_state_write_bytes": [
+        20,
+        8
+      ],
+      "guest_return_trampolines": [
+        1,
+        0
+      ],
+      "guest_round_trips": [
+        1,
+        0
+      ],
+      "guest_stack_read_bytes": [
+        4,
+        0
+      ],
+      "guest_stack_write_bytes": [
+        4,
+        4
+      ],
+      "instruction_hooks": [
+        54,
+        44
+      ],
+      "other_read_bytes": [
+        20,
+        20
+      ]
+    },
+    "override": {
+      "arm_stack_read_bytes": [
+        56,
+        40
+      ],
+      "arm_stack_write_bytes": [
+        56,
+        40
+      ],
+      "blx_register": [
+        2,
+        1
+      ],
+      "cpu_state_read_bytes": [
+        32,
+        20
+      ],
+      "cpu_state_write_bytes": [
+        40,
+        28
+      ],
+      "guest_return_trampolines": [
+        2,
+        1
+      ],
+      "guest_round_trips": [
+        2,
+        1
+      ],
+      "guest_stack_read_bytes": [
+        8,
+        4
+      ],
+      "guest_stack_write_bytes": [
+        8,
+        8
+      ],
+      "instruction_hooks": [
+        100,
+        94
+      ],
+      "other_read_bytes": [
+        42,
+        42
+      ]
+    }
+  }
+}
