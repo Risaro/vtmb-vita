@@ -132,6 +132,8 @@ def configure(a, directory):
     flags['BL_CMDLINE'] = cmd + f' +fps_max {a.cap}'
     if getattr(a,'architecture',False):
         flags.update(BL_DATA_DIR='ux0:data/vtmb/arch46/data', BL_BENCH_MODE='architecture')
+    if getattr(a,'scene_path',None) and a.scene_path != 'control':
+        flags.update(BL_SCENE_PATH=a.scene_path,BL_DATA_DIR='ux0:data/vtmb/scene46/data')
     conf = ''.join(f'{k}={v}\n' for k,v in flags.items())
     (directory/'config.txt').write_text(conf)
     dst = BOX/DATA/'config.txt'
@@ -184,6 +186,11 @@ def emulator_warnings(directory):
         return sum(b'Unhandled SIGSEGV' in line for line in stream)
 
 
+def blocked():
+    guard=json.loads(Path(os.environ['VTMB_BENCH_GUARD']).read_text())
+    return guard['complete'] or guard['errors'] or guard['conflicts']
+
+
 def launch(a, out):
     exe = shutil.which(a.vita3k)
     if not exe:
@@ -213,6 +220,9 @@ def launch(a, out):
             try:
                 while p.poll() is None and time.monotonic() < deadline:
                     time.sleep(.25)
+                    if a.scene_path and blocked():
+                        print('Stopping scene capture after compiler contention',flush=True)
+                        break
                     if log.exists():
                         text = log.read_text(errors='replace')
                         if f'[gxm] frame {a.end}:' in text or '[crash]' in text:
@@ -248,6 +258,7 @@ def main():
     parser.add_argument('--mode',choices=MODES,default='production')
     parser.add_argument('--cpu-opt',choices=['true','false'])
     parser.add_argument('--architecture', action='store_true')
+    parser.add_argument('--scene-path',choices=['control','observe','verify','reuse'])
     parser.add_argument('--preset',choices=['PERFORMANCE','BALANCED','QUALITY'])
     parser.add_argument('--size',choices=SIZES)
     parser.add_argument('--cache-slots',type=int,choices=[64,512])
@@ -275,8 +286,16 @@ def main():
         BOX=BENCH/('sandbox-'+a.mode)
         if BOX.is_symlink():
             parser.error('unexpected diagnostic sandbox link')
+    if a.scene_path:
+        if not a.architecture or a.mode != 'production' or a.scene not in ('CITY','BEACH'):
+            parser.error('scene tests require architecture CITY or BEACH')
+        if not os.getenv('VTMB_BENCH_GUARD') or blocked():
+            parser.error('run via scene_run.sh under the shared lock')
+        BOX=BENCH/'sandbox-scene46'
+        if BOX.is_symlink():
+            parser.error('unexpected scene sandbox link')
     if a.architecture:
-        DATA += '/arch46'
+        DATA += '/scene46' if a.scene_path and a.scene_path!='control' else '/arch46'
     a.seed=a.seed.resolve()
     out=BENCH/'runs'/a.label
     out.mkdir(parents=True)
