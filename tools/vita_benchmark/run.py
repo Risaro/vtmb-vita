@@ -212,7 +212,7 @@ def main():
     text=(out/'log.txt').read_text(errors='replace') if (out/'log.txt').exists() else ''
     result=summarize(text,'vita3k',a.scene,a.label,a.start,a.end)
     result.update(mode=flags["BL_BENCH_MODE"],config=flags,eboot_sha256=digest,emulator_exit=rc,
-                  eligible=not a.profile and a.mode=='production' and a.scene in ('CITY','BEACH'))
+                  eligible=result['eligible'] and not a.profile and a.mode=='production')
     if rc is not None:
         result.update(valid=False,crash=rc!=0)
         result['issues'].append('Vita3K exited before stop')

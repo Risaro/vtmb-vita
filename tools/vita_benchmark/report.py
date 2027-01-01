@@ -41,6 +41,7 @@ def _measure(rows):
 def _subsystems(lines, start, end):
     blocks = range(((start + 59) // 60 + 1) * 60, end + 1, 60)
     gxm = None
+    specialization = []
     scratch, queue, sync, uniforms, methods = [], [], [], [], []
     for line in lines:
         if m := re.search(r"\[gxm\] frame (\d+):", line):
@@ -54,6 +55,9 @@ def _subsystems(lines, start, end):
         if m := re.search(r"\[uniform\] reused (\d+) buffers, saved (\d+) KiB", line):
             if gxm in blocks:
                 uniforms.append((gxm, *map(int, m.groups())))
+        if m := re.search(r"\[shader\] (\d+) specialized, (\d+) eligible", line):
+            if gxm in blocks:
+                specialization.append((gxm, *map(int, m.groups())))
         if "[d3d] frame=" in line:
             values = {k:int(v) for k,v in re.findall(r"(\w+)=(\d+)", line)}
             if values.pop("window", None) == 60 and values.get("frame") in blocks:
@@ -78,6 +82,9 @@ def _subsystems(lines, start, end):
     if uniforms and [r[0] for r in uniforms] == list(blocks):
         result.update(reused_vs_buffers_per_frame=fmean(r[1] for r in uniforms)/60,
                       saved_vs_kib_per_frame=fmean(r[2] for r in uniforms)/60)
+    if specialization and [r[0] for r in specialization] == list(blocks):
+        result.update(specialized_draws_per_frame=fmean(r[1] for r in specialization)/60,
+                      eligible_draws_per_frame=fmean(r[2] for r in specialization)/60)
     if methods and [r["frame"] for r in methods] == list(blocks):
         keys = set.intersection(*(set(r) for r in methods)) - {"frame"}
         result["d3d_calls_per_frame"] = {k: fmean(r[k] for r in methods)/60 for k in sorted(keys)}
@@ -156,7 +163,13 @@ def summarize(text, environment, scenario, build, start=360, end=600):
                   active_threads=None, ram_kib=None, vram_kib=None)
     config = dict(re.findall(r"^\[config\] (BL_\w+)=(.*)$", text, re.M))
     mode = config.get("BL_BENCH_MODE", "production")
-    result.update(mode=mode, eligible=mode=="production" and scenario in ("CITY","BEACH"))
+    expected = {"CITY": "sm_hub_1", "BEACH": "sm_pier_1"}.get(scenario)
+    active = expected and maps and maps[-1] == expected and camera == 1
+    result.update(mode=mode, eligible=bool(mode == "production" and active),
+                  native_cpu_ms=None, guest_cpu_ms=None, emulator_overhead_ms=None)
+    if expected and maps and maps[-1] != expected:
+        result["issues"].append("unexpected gameplay map")
+        result["valid"] = False
     result.update(_measure(rows) if complete else dict.fromkeys(METRICS))
     return result
 
@@ -196,7 +209,8 @@ def markdown(result):
         if len(runs) == 2:
             values.append(result["change_pct"][key])
         add_metric(key, values)
-    for key in ("scratch_flushes", "scratch_peak_kib", "uniforms_kib_per_frame", "queue_frame_wait_ms"):
+    for key in ("scratch_flushes", "scratch_peak_kib", "uniforms_kib_per_frame", "queue_frame_wait_ms",
+                "overflow_wait_ms", "segment_wait_ms", "saved_vs_kib_per_frame", "specialized_draws_per_frame"):
         values = [(r["subsystems"] or {}).get(key) for r in runs]
         if all(v is None for v in values):
             continue

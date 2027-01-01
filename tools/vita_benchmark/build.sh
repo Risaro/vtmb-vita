@@ -26,7 +26,19 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     llc --version | head -n 3
     work=$OUT_DIR/source
     mkdir -p "$work/build" "$work/tools"
-    cp -R runtime third_party "$work/"
+    if [ "${BASELINE:-0}" = 1 ]; then
+        base=$(git rev-parse --verify '897d55f^{commit}')
+        probe=$(git rev-parse --verify 'b9c5ebb^{commit}')
+        printf 'runtime=%s\nprobe=%s\n' "$base" "$probe" >> "$OUT_DIR/build.info"
+        git archive "$base" runtime third_party > "$work/runtime.tar"
+        tar -xf "$work/runtime.tar" -C "$work"
+        rm "$work/runtime.tar"
+        for file in runtime/d3d9/d3d9_bench.h runtime/d3d9/d3d9_render_gxm.c; do
+            git show "$probe:$file" > "$work/$file"
+        done
+    else
+        cp -R runtime third_party "$work/"
+    fi
     cp tools/build_runtime.sh tools/link.sh tools/pack_gameos.py "$work/tools/"
     ln -s "$root/reference" "$work/reference"
     ln -s "$root/build/tools" "$work/build/tools"
