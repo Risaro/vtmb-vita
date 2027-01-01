@@ -1,6 +1,6 @@
 #!/bin/sh
 # The game in this worktree's Vita3K profile with CPU46's benchmark settings:
-#   [TURN=right] game.sh <eboot.bin> CITY|BEACH <label> <last frame> [NAME=value ...]
+#   game.sh <eboot.bin> CITY|BEACH <label> <last frame> [NAME=value ...]
 set -eu
 cd "$(dirname "$0")/../../.."
 eboot=$1 scene=$2 label=$3 end=$4; shift 4
@@ -14,9 +14,7 @@ from spawn import fixture
 d = fixture(open(sys.argv[1], 'rb').read(), sys.argv[3]); os.unlink(sys.argv[2]); open(sys.argv[2], 'wb').write(d)
 shutil.copystat(sys.argv[1], sys.argv[2])  # a newer map makes the game rebuild its node graph
 P
-printf '%s\n' "cl_yawspeed ${SPEED:-60}" > "$mod/cfg/warp_turn.cfg"
-i=0; while [ $i -lt 250 ]; do echo wait; i=$((i + 1)); done >> "$mod/cfg/warp_turn.cfg"
-[ -z "${TURN:-}" ] || echo "+$TURN" >> "$mod/cfg/warp_turn.cfg"
+rm -f "$mod/cfg/warp_turn.cfg"
 { cat <<C
 BL_GAMEOS=0
 BL_GXM=1
@@ -39,7 +37,7 @@ BL_RING_MB=3
 BL_VS_REUSE=1
 BL_CACHE_SLOTS=64
 BL_DIRECT_UNIFORMS=1
-BL_CMDLINE=-game Unofficial_Patch_RU -heapsize 24576 +map $map +exec warp_turn.cfg +fps_max 240
+BL_CMDLINE=-game Unofficial_Patch_RU -heapsize 24576 +map $map +fps_max 240
 C
 for v; do echo "$v"; done; } > "$out/config.txt"
 cp --remove-destination "$out/config.txt" "$data/config.txt"
