@@ -81,6 +81,9 @@ else
     if [ "${ARCH_BENCH:-0}" = 1 ]; then
         vita-mksfoex -s TITLE_ID=VTMB00461 -d ATTRIBUTE2=12 "VTMB CPU46 Bench" "$OUT/param.sfo"
         vita-mksfoex -s TITLE_ID=VTMB00462 -d ATTRIBUTE2=12 "VTMB CPU46 Bench (RU)" "$OUT/param_ru.sfo"
+    elif [ "${WARP_DEVICE:-0}" = 1 ]; then
+        vita-mksfoex -s TITLE_ID=VTMB00471 -d ATTRIBUTE2=12 "VTMB Smooth 60" "$OUT/param.sfo"
+        vita-mksfoex -s TITLE_ID=VTMB00472 -d ATTRIBUTE2=12 "VTMB Smooth 60 (RU)" "$OUT/param_ru.sfo"
     else
         vita-mksfoex -s TITLE_ID=VTMB00001 -d ATTRIBUTE2=12 "Vampire: Bloodlines" "$OUT/param.sfo"
         vita-mksfoex -s TITLE_ID=VTMB00002 -d ATTRIBUTE2=12 "Vampire: Bloodlines (RU)" "$OUT/param_ru.sfo"

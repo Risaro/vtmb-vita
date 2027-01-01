@@ -65,6 +65,7 @@ if [ "${ARCH_BENCH:-0}" = 1 ]; then
     CFLAGS="$CFLAGS -DBL_ARCH_BENCH"
     PLAT="$PLAT bl_arch_bench.c"
 fi
+if [ "${WARP_DEVICE:-0}" = 1 ]; then CFLAGS="$CFLAGS -DBL_WARP_DEVICE"; fi
 export CC CFLAGS HERE TREE_PROFILE
 for f in $(cat "$HERE/runtime/sources.txt") $PLAT com_gen.c; do
     case "$f" in /*|com_gen.c) echo "$f" ;; *) echo "$HERE/runtime/$f" ;; esac

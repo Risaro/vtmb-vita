@@ -20,6 +20,18 @@ waits for the game, shows it again `n` times a second, turned as the camera turn
 Showing one picture takes the render thread 0.06-0.08 ms.
 Guest modules are those of CPU46; the register pass (`X87_REGS`) is not in this build.
 
+## Walking
+
+The depth of the world is copied before the interface (`depth_copy`, half size) and the picture is shifted by it; `BL_WARP_DEPTH=0` leaves
+turning only. `BL_WARP_TEST=<frame>` and `compare.py` measure against the game's next frame, in the part without the interface (CITY, walking and
+turning, eight frames, rms of 255): the old frame 16.3, predicted 10.0, with the movement that really happened 7.0.
+
+## On a console
+
+`WARP_DEVICE=1 X87_OUT=guest46 sh tools/vita_benchmark/build.sh <label>` makes a bubble of its own (VTMB00471, Russian VTMB00472): data in
+`ux0:data/vtmb/warp`, BL_WARP=60, waits for the vertical blank. Held while it starts: L turns BL_WARP off, R turns depth off.
+In Vita3K this package shows 60.0 pictures a second on CITY. Not run on a console yet.
+
 ## Presentation decides
 
 `present.c` shows empty scenes. X11 on Xvfb: about 170 a second (the emulator sends each picture with xcb_put_image).
@@ -27,12 +39,13 @@ X11 on the desktop: about 130 (Fifo). Wayland with `v-sync: false`: 7000-8900 (M
 
 ## Limits
 
-* Only turning is continued. Walking, animation and physics move at the game's rate; with a still camera the extra
-  pictures are repeats.
-* The weapon in first person moves with the world. At the edge that turns into view the last column is stretched until the next frame.
+* Turning and walking are continued; animation and physics move at the game's rate; with a still camera the extra pictures are repeats.
+* What a near object uncovers is not in the picture: its surroundings are doubled there until the next frame.
+  At the edge that turns into view the last column is stretched.
+* The weapon is told from the world by its depth range and should stay in place; not looked at with a weapon in hand yet.
 * The turn is predicted: when it stops, the picture can overshoot for one game frame.
 * 10 MB more CDRAM. The game already ran out for one 4 MB texture on CITY; with BL_WARP it does so more often.
-* Not tried on a console. Breaking a scene in the middle costs a tile store and load there, so it is off by default.
+* Breaking a scene in the middle costs a tile store and load there, so it is off by default.
 
 ## Run
 

@@ -81,6 +81,8 @@ unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
 #define ROOT "ux0:data/vtmb"
 #ifdef BL_ARCH_BENCH
 #define RUN_ROOT ROOT "/arch46"
+#elif defined(BL_WARP_DEVICE)
+#define RUN_ROOT ROOT "/warp"
 #else
 #define RUN_ROOT ROOT
 #endif
@@ -834,7 +836,7 @@ int main(int argc, char **argv)
 {
     (void)argc, (void)argv;
     sceIoMkdir(ROOT, 0777);
-#ifdef BL_ARCH_BENCH
+#if defined(BL_ARCH_BENCH) || defined(BL_WARP_DEVICE)
     sceIoMkdir(RUN_ROOT, 0777);
     sceIoMkdir(RUN_ROOT "/data", 0777);
 #endif
@@ -848,7 +850,7 @@ int main(int argc, char **argv)
     // and only the font draws Cyrillic for 0xC0-0xFF (BL_FONT_CODEPAGE, bl_gdi.c).
     char title[32] = "";
     sceAppMgrAppParamGetString(0, 12, title, sizeof title);
-    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462")) {
+    if (!strcmp(title, "VTMB00002") || !strcmp(title, "VTMB00462") || !strcmp(title, "VTMB00472")) {
         setenv("BL_GAME_MOD", "Unofficial_Patch_RU", 0);
         setenv("BL_FONT_CODEPAGE", "1251", 0);
     }
@@ -868,6 +870,21 @@ int main(int argc, char **argv)
     setenv("BL_RENDER_STREAMS","0",0);
     setenv("BL_MESH_WORKERS","0",0);
     plat_log("[arch-build] cpu46 instrumentation=windows profile=%s",RUN_ROOT "/data");
+#endif
+#ifdef BL_WARP_DEVICE
+    {  // A bubble of its own for trying BL_WARP on a console; config.txt in RUN_ROOT still wins.
+        static const char *const set[][2] = { { "BL_DATA_DIR", RUN_ROOT "/data" }, { "BL_GXM", "1" }, { "BL_FRAME_STATS", "1" }, { "BL_WARP", "60" },
+            { "BL_DYNAMIC_LIGHTS", "0" }, { "BL_SHADOW_LEVEL", "1" }, { "BL_BULK_WORKERS", "1" }, { "BL_ASYNC_IMAGES", "1" }, { "BL_RENDER_STREAMS", "0" },
+            { "BL_MESH_WORKERS", "0" }, { "BL_RENDER_BATCH", "16" }, { "BL_RING_MB", "3" }, { "BL_VS_REUSE", "1" }, { "BL_DIRECT_UNIFORMS", "1" },
+            { "BL_CACHE_FRAME", "1" }, { "BL_CACHE_SLOTS", "64" } };
+        for (unsigned i = 0; i < sizeof set / sizeof *set; i++) setenv(set[i][0], set[i][1], 0);
+        SceCtrlData pad;
+        memset(&pad, 0, sizeof pad);
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+        if (pad.buttons & SCE_CTRL_LTRIGGER) setenv("BL_WARP", "0", 1);
+        if (pad.buttons & SCE_CTRL_RTRIGGER) setenv("BL_WARP_DEPTH", "0", 1);
+        plat_log("[warp-build] BL_WARP=%s BL_WARP_DEPTH=%s", getenv("BL_WARP"), getenv("BL_WARP_DEPTH") ? getenv("BL_WARP_DEPTH") : "1");
+    }
 #endif
     vita_quality();
 #ifdef BL_GAMEOS

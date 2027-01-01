@@ -895,7 +895,7 @@ static struct {
     float m[2][9], eye[2][3]; int seen[2];  // views of the last two frames, [0] newest; seen: a world was drawn
     struct { float c[4][4]; unsigned draws; } view[6]; int views;  // of the frame being drawn: sky, world, weapon ...
     struct gtex depth[2];             // 1 - depth of the world, packed into three bytes, half size
-    int has_depth; float move[3], near, fit;  // eye movement of the last frame; 1 - depth = near / w; part of the height used
+    int flat, has_depth; float move[3], near, fit;  // eye movement of the last frame; 1 - depth = near / w; part of the height used
     float axis[3], angle;
     uint64_t at, span, due, last;     // time of the newest picture, of a game frame, of the next and the last showing
     unsigned sent, held, shown, fresh, turned, walked; uint64_t worst, cost, since, queue;
@@ -1123,6 +1123,8 @@ static void show(const void *data)
     fb.size = sizeof fb, fb.base = d->base, fb.pitch = SCREEN_W, fb.width = SCREEN_W, fb.height = SCREEN_H;
     fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    // The buffer before this one is free only once the console shows this one. Above 60 only an emulator can follow.
+    if (warp.hz && warp.hz <= 60) sceDisplayWaitSetFrameBuf();
     atomic_fetch_add_explicit(&warp_flips, 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&warp_done, 1, memory_order_release);
 }
@@ -1164,6 +1166,7 @@ void gxm_render_init(uint32_t window)
     memset(&ip, 0, sizeof ip);
     warp.hz = getenv("BL_WARP") ? (unsigned)atoi(getenv("BL_WARP")) : 0;
     if (warp.hz > 1000) warp.hz = 1000;
+    warp.flat = getenv("BL_WARP_DEPTH") && !atoi(getenv("BL_WARP_DEPTH"));
     if (warp.hz) ndisp = DISPS;
     ip.displayQueueMaxPendingCount = (unsigned)ndisp - 1, ip.displayQueueCallback = show, ip.displayQueueCallbackDataSize = sizeof(struct disp);
     ip.parameterBufferSize = 8u << 20;
@@ -2119,7 +2122,7 @@ void gxm_render_world_done(struct d3d_state *s)
     need(0);
     paint(target_of(bb), bb->width, bb->height, s->gamma, tone_enabled && frame_scenes > 1, 0, at(warp.world[warp.cur ^ 1].mem), NULL, NULL);
     warp.has_world = 2;  // of the frame being drawn
-    warp.has_depth = depth_copy(s, bb) ? 2 : 0;
+    warp.has_depth = !warp.flat && depth_copy(s, bb) ? 2 : 0;
     last_vertex.variant = NULL;
     if (was) begin(c, d);
 }

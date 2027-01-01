@@ -14,6 +14,7 @@ def check(out, release):
         assert expected[f"gameos_data/{fw}/gameos.skprx"]
     expected["eboot.bin"] = (out / "eboot.bin").read_bytes()
     titles = (b"VTMB00461",b"VTMB00462") if os.getenv("ARCH_BENCH")=="1" else (b"VTMB00001",b"VTMB00002")
+    if os.getenv("WARP_DEVICE") == "1": titles = (b"VTMB00471", b"VTMB00472")
     for suffix, title in zip(("","_ru"),titles):
         expected["sce_sys/param.sfo"] = (out / f"param{suffix}.sfo").read_bytes()
         assert title in expected["sce_sys/param.sfo"]
