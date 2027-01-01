@@ -7,7 +7,7 @@ version, source hashes, disassembly, ABI attributes, section sizes and link
 probe logs. The script compiles one source file at a time. Run it outside
 timed game sessions.
 
-VitaSDK GCC 15.2.0, runtime at 624c5f1, bytes in object .text sections
+VitaSDK GCC 15.2.0, runtime at ab3a2f3, bytes in object .text sections
 including inline literal pools, before final linking
 
 | File | ARM -O2 | ARM -O3 | Thumb-2 -O2 | Thumb-2 -O3 |

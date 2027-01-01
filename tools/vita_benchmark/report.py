@@ -41,13 +41,23 @@ def _measure(rows):
 def _subsystems(lines, start, end):
     blocks = range(((start + 59) // 60 + 1) * 60, end + 1, 60)
     gxm = None
-    scratch, queue = [], []
+    scratch, queue, sync, uniforms, methods = [], [], [], [], []
     for line in lines:
         if m := re.search(r"\[gxm\] frame (\d+):", line):
             gxm = int(m[1])
         if m := re.search(r"\[scratch\] (\d+) flushes, (\d+) KiB peak, (\d+) KiB uniforms", line):
             if gxm in blocks:
                 scratch.append((gxm, *map(int, m.groups())))
+        if m := re.search(r"\[sync\] overflow (\d+) us, segment (\d+) waits (\d+) us", line):
+            if gxm in blocks:
+                sync.append((gxm, *map(int, m.groups())))
+        if m := re.search(r"\[uniform\] reused (\d+) buffers, saved (\d+) KiB", line):
+            if gxm in blocks:
+                uniforms.append((gxm, *map(int, m.groups())))
+        if "[d3d] frame=" in line:
+            values = {k:int(v) for k,v in re.findall(r"(\w+)=(\d+)", line)}
+            if values.pop("window", None) == 60 and values.get("frame") in blocks:
+                methods.append(values)
         if m := re.search(r"\[queue\] (\d+) bytes (\d+) count/us space \d+/(\d+) frame \d+/(\d+) "
                           r"drain \d+/(\d+) image \d+/(\d+) stream \d+/(\d+)", line):
             if int(m[1]) in blocks:
@@ -61,6 +71,16 @@ def _subsystems(lines, start, end):
         result["queue_bytes_per_frame"] = fmean(r[1] for r in queue) / 60
         for i, why in enumerate(("space", "frame", "drain", "image", "stream"), 2):
             result["queue_" + why + "_wait_ms"] = fmean(r[i] for r in queue) / 60000
+    if sync and [r[0] for r in sync] == list(blocks):
+        result.update(overflow_wait_ms=fmean(r[1] for r in sync)/60000,
+                      segment_waits=sum(r[2] for r in sync),
+                      segment_wait_ms=fmean(r[3] for r in sync)/60000)
+    if uniforms and [r[0] for r in uniforms] == list(blocks):
+        result.update(reused_vs_buffers_per_frame=fmean(r[1] for r in uniforms)/60,
+                      saved_vs_kib_per_frame=fmean(r[2] for r in uniforms)/60)
+    if methods and [r["frame"] for r in methods] == list(blocks):
+        keys = set.intersection(*(set(r) for r in methods)) - {"frame"}
+        result["d3d_calls_per_frame"] = {k: fmean(r[k] for r in methods)/60 for k in sorted(keys)}
     if result:
         result.update(start=blocks[0]-60, end=blocks[-1])
     return result or None
@@ -134,6 +154,9 @@ def summarize(text, environment, scenario, build, start=360, end=600):
                   shader["compile_attempts_at_last_frame"] == 0 else None,
                   gpu_ms=None, cpu_ms=None, visible_objects=None, culled_objects=None,
                   active_threads=None, ram_kib=None, vram_kib=None)
+    config = dict(re.findall(r"^\[config\] (BL_\w+)=(.*)$", text, re.M))
+    mode = config.get("BL_BENCH_MODE", "production")
+    result.update(mode=mode, eligible=mode=="production" and scenario in ("CITY","BEACH"))
     result.update(_measure(rows) if complete else dict.fromkeys(METRICS))
     return result
 
@@ -142,6 +165,8 @@ def compare(before, after, threshold=5):
     """Gate on average FPS, low FPS and tail latency. Threshold is a percent."""
     if not math.isfinite(threshold) or threshold < 0:
         raise ValueError("threshold must be finite and nonnegative")
+    if before.get("mode", "production") != after.get("mode", "production"):
+        raise ValueError("mismatched diagnostic mode")
     for key in ("environment", "scenario", "start", "end", "maps"):
         if before[key] != after[key]:
             raise ValueError(f"mismatched {key}")

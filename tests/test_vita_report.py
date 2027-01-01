@@ -66,6 +66,19 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(r["shader_stall_ms"], 60)
         self.assertEqual((r["asset_stalls"], r["asset_stall_ms"]), (2, 9))
 
+    def test_specialized(self):
+        text = ("[config] BL_BENCH_MODE=no_render\n" + batch(90) + batch(120) +
+                "[d3d] frame=120 window=60 SetTexture=180 SetRenderState=120\n"
+                "[gxm] frame 120: ...\n[uniform] reused 600 buffers, saved 1200 KiB\n"
+                "[sync] overflow 1200 us, segment 1 waits 6000 us\n")
+        r = report.summarize(text, "vita3k", "BEACH", "test", 60, 120)
+        self.assertFalse(r["eligible"])
+        self.assertEqual(r["subsystems"]["d3d_calls_per_frame"]["SetTexture"], 3)
+        self.assertEqual(r["subsystems"]["segment_wait_ms"], .1)
+        self.assertEqual(r["subsystems"]["saved_vs_kib_per_frame"], 20)
+        with self.assertRaises(ValueError):
+            report.compare(r, dict(r,mode="production"))
+
     def test_runtime_format(self):
         # Exercise the actual C emitter across two resets of the 60-frame sum.
         with tempfile.TemporaryDirectory() as d:

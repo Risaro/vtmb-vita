@@ -28,7 +28,8 @@ def update(data, files, reset=False):
     best = {env: {} for env in ENVIRONMENTS}
     for key, run in sorted(runs.items()):
         fps = run.get("fps_avg")
-        if (run.get("crash") is not False or not run.get("frames")
+        if (run.get("eligible") is False or run.get("mode", "production") != "production"
+                or run.get("crash") is not False or not run.get("frames")
                 or not isinstance(fps, (int, float)) or not math.isfinite(fps)
                 or fps <= 0 or run.get("valid") is False
                 or run.get("complete") is False):

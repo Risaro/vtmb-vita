@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Launch a VTMB00001 eboot under a disposable copy of a configured Vita3K home."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import time
+
+from report import summarize, markdown
+from spawn import fixture
+
+ROOT = Path(__file__).resolve().parents[2]
+BENCH = ROOT / 'build/bench'
+BOX = BENCH / 'sandbox'
+SCENES = dict(CITY='sm_hub_1', BEACH='sm_pier_1', MENU='', EMPTY_SCENE='sm_pier_1',
+              HIGH_OBJECT_DENSITY='sm_hub_1', HIGH_OVERDRAW='sm_pier_1',
+              STREAMING_TRANSITION='sm_hub_1')
+MODES = {
+    'production': '', 'no_render': '+r_norefresh 1', 'paused': '+setpause',
+    'world': '+r_drawentities 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
+    'static': '+r_drawworld 0 +r_drawentities 0 +r_drawstaticprops 1',
+    'dynamic': '+r_drawworld 0 +r_drawstaticprops 0 +r_DrawDetailProps 0',
+    'unlit': '+mat_fullbright 1', 'no_shadows': '+r_shadows 0 +cl_v_shadows 0',
+    'no_water': '+mat_drawwater 0 +r_drawwatersurface 0', 'reduced': ''
+}
+SIZES = ('960x544','720x408','576x328','480x272')
+TITLE = 'VTMB00001'
+DATA = 'profile/ux0/data/vtmb'
+MOD = 'profile/ux0/vtmb/Unofficial_Patch_RU'
+
+
+def setup(seed):
+    if not BOX.exists():
+        if not (seed/MOD/'maps/sm_hub_1.bsp').is_file():
+            raise ValueError('seed requires a staged VTMB game and Unofficial_Patch_RU')
+        BOX.mkdir(parents=True)
+        for folder in ('home', 'profile'):
+            sp.run(['cp','-a','--reflink=auto', seed/folder, BOX], check=True)
+        cfg = BOX/'home/.config/Vita3K/config.yml'
+        cfg.write_text(re.sub(r'^pref-path: .*$', 'pref-path: '+str(BOX/'profile'),
+                              cfg.read_text(), flags=re.M))
+        (BOX/'.seed').write_text(str(seed))
+    if (BOX/'.seed').read_text() != str(seed):
+        raise ValueError('wrong sandbox seed')
+    cfg = BOX/'home/.config/Vita3K/config.yml'
+    if 'pref-path: '+str(BOX/'profile') not in cfg.read_text().splitlines():
+        raise ValueError('unexpected pref-path')
+    for target in (BOX/DATA, BOX/MOD, BOX/'profile/ux0/app'/TITLE):
+        if not target.resolve().is_relative_to(BOX):
+            raise ValueError('sandbox link escapes profile')
+    return cfg
+
+
+def configure(a, directory):
+    scene, mode = a.scene, a.mode
+    name = SCENES[scene]
+    if name:
+        for m in ([name,'sm_pier_1'] if scene == 'STREAMING_TRANSITION' else [name]):
+            source = a.seed/MOD/'maps'/(m+'.bsp')
+            dst = BOX/MOD/'maps'/source.name
+            data = fixture(source.read_bytes(), scene)
+            dst.unlink(missing_ok=True)
+            dst.write_bytes(data)
+            shutil.copystat(source,dst)
+            for ext in ('.ain','.loc'):
+                graph = source.parent/'graphs'/(m+ext)
+                dest = dst.parent/'graphs'/graph.name
+                dest.unlink(missing_ok=True)
+                if graph.exists():
+                    shutil.copy2(graph,dest)
+    flags = dict(BL_GAMEOS=0, BL_GXM=1, BL_SKIP_INTRO=1, BL_FRAME_STATS=1, BL_BENCH=1, BL_BENCH_MODE=mode,
+                 BL_GAME_MOD='Unofficial_Patch_RU', BL_FONT_CODEPAGE=1251,
+                 BL_BULK_WORKERS=1, BL_ASYNC_IMAGES=1, BL_RENDER_STREAMS=0,
+                 BL_MESH_WORKERS=0, BL_RENDER_BATCH=16, BL_VITA_USER_MB=251,
+                 BL_DATA_DIR='ux0:data/vtmb/test_'+directory.name)
+    if a.preset:
+        flags.update(BL_PRESET=a.preset)
+    else:
+        flags.update(BL_DYNAMIC_LIGHTS=0, BL_SHADOW_LEVEL=1)
+    if a.size or mode == 'reduced':
+        flags.update(BL_INTERNAL_RES=a.size or '480x272')
+    if a.ring:
+        flags.update(BL_RING_MB=a.ring)
+    if a.reuse:
+        flags.update(BL_VS_REUSE=1)
+    if a.batch:
+        flags.update(BL_BUFFER_BATCH=1)
+    if a.specialize:
+        flags.update(BL_GXM_SPECIALIZE=1)
+    if a.profile:
+        flags.update(BL_PROF=1, BL_PROF_SECS=6, BL_BENCH_MODE='profile')
+    if a.stats:
+        flags.update(BL_D3D_STATS=1)
+    extra = MODES[mode]
+    if scene == 'EMPTY_SCENE':
+        extra += ' +r_drawworld 0 +r_drawentities 0 +r_drawstaticprops 0 +cl_drawhud 0 +r_DrawDisp 0'
+    if scene == 'HIGH_OVERDRAW':
+        extra += ' +r_drawtranslucentworld 1 +r_drawtranslucentrenderables 1 +r_drawwatersurface 1'
+        flags.update(BL_SHADOW_LEVEL=3, BL_DYNAMIC_LIGHTS=1)
+    if scene == 'STREAMING_TRANSITION':
+        cfg = BOX/MOD/'cfg/vtmb_bench.cfg'
+        cfg.unlink(missing_ok=True)
+        cfg.write_text('wait\n'*120 + 'changelevel sm_pier_1\n')
+        extra += ' +exec vtmb_bench.cfg'
+    cmd = '-game Unofficial_Patch_RU -heapsize 24576'
+    if name:
+        cmd += ' +map '+name
+    if extra:
+        cmd += ' +sv_cheats 1 '+extra.strip()
+    flags['BL_CMDLINE'] = cmd + f' +fps_max {a.cap}'
+    conf = ''.join(f'{k}={v}\n' for k,v in flags.items())
+    (directory/'config.txt').write_text(conf)
+    dst = BOX/DATA/'config.txt'
+    dst.unlink(missing_ok=True)
+    dst.write_text(conf)
+    return flags
+
+
+def launch(a, out):
+    exe = shutil.which(a.vita3k)
+    if not exe:
+        raise ValueError('Vita3K executable missing')
+    env = dict(os.environ, HOME=str(BOX/'home'), XDG_CONFIG_HOME=str(BOX/'home/.config'),
+               XDG_CACHE_HOME=str(BOX/'home/.cache'), XDG_DATA_HOME=str(BOX/'home/.local/share'),
+               SDL_AUDIO_DRIVER='dummy', SDL_AUDIODRIVER='dummy')
+    x = None
+    log = BOX/DATA/'log.txt'
+    log.unlink(missing_ok=True)
+    try:
+        if a.xvfb:
+            env.pop('WAYLAND_DISPLAY',None)
+            env.update(DISPLAY=a.display, XAUTHORITY=str(out/'auth'), SDL_VIDEODRIVER='x11',
+                       SDL_VIDEO_DRIVER='x11', XDG_SESSION_TYPE='x11')
+            (out/'auth').touch(mode=0o600)
+            sp.run(['xauth','add',a.display,'.',os.urandom(16).hex()],env=env,check=True)
+            x = sp.Popen([a.xvfb,a.display,'-auth',out/'auth','-screen','0','1024x600x24','-nolisten','tcp'],env=env)
+            time.sleep(1)
+            if x.poll() is not None:
+                raise RuntimeError('Xvfb failed')
+        with (out/'emulator.log').open('wb') as stream:
+            p = sp.Popen([exe,'--frontend','sdl','-r',TITLE,'-l','3'],env=env,
+                         cwd=BOX,stdout=stream,stderr=sp.STDOUT)
+            deadline = time.monotonic()+a.timeout
+            try:
+                while p.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.25)
+                    if log.exists():
+                        text = log.read_text(errors='replace')
+                        if f'[gxm] frame {a.end}:' in text or '[crash]' in text:
+                            if x and shutil.which('magick'):
+                                sp.run(['magick','import','-window','root',out/'screen.png'],env=env,timeout=10)
+                            break
+            finally:
+                rc = p.poll()
+                if rc is None:
+                    p.terminate()
+                    try:
+                        p.wait(timeout=3)
+                    except sp.TimeoutExpired:
+                        p.kill()
+                        p.wait()
+    finally:
+        if x:
+            x.terminate()
+            x.wait()
+        for filename in ('log.txt','stderr.txt'):
+            if (BOX/DATA/filename).is_file():
+                shutil.copyfile(BOX/DATA/filename,out/filename)
+    return rc
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('eboot',type=Path)
+    parser.add_argument('scene',choices=SCENES)
+    parser.add_argument('label')
+    parser.add_argument('--seed',type=Path,default=ROOT/'build/emulator/isolated')
+    parser.add_argument('--mode',choices=MODES,default='production')
+    parser.add_argument('--preset',choices=['PERFORMANCE','BALANCED','QUALITY'])
+    parser.add_argument('--size',choices=SIZES)
+    parser.add_argument('--ring',choices=[2,3],type=int)
+    for option in ('reuse','batch','stats','specialize','profile'):
+        parser.add_argument('--'+option,action='store_true')
+    parser.add_argument('--cap',type=int,default=240)
+    parser.add_argument('--vita3k',default='vita3k')
+    parser.add_argument('--xvfb',default=shutil.which('Xvfb'))
+    parser.add_argument('--display',default=':96')
+    parser.add_argument('--start',type=int,default=360)
+    parser.add_argument('--end',type=int,default=600)
+    parser.add_argument('--timeout',type=int,default=360)
+    a = parser.parse_args()
+    if not re.fullmatch('[a-zA-Z0-9_-]{1,48}',a.label) or not 1<=a.start<a.end or a.end%60:
+        parser.error('use a short alphanumeric label and end on a 60-frame boundary')
+    a.seed=a.seed.resolve()
+    out=BENCH/'runs'/a.label
+    out.mkdir(parents=True)
+    with (BENCH/'.lock').open('w') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        cfg=setup(a.seed)
+        shutil.copyfile(cfg,out/'config.yml')
+        target=BOX/'profile/ux0/app'/TITLE/'eboot.bin'
+        target.unlink(missing_ok=True)
+        shutil.copyfile(a.eboot,target)
+        digest=hashlib.sha256(target.read_bytes()).hexdigest()
+        flags=configure(a,out)
+        rc=launch(a,out)
+    text=(out/'log.txt').read_text(errors='replace') if (out/'log.txt').exists() else ''
+    result=summarize(text,'vita3k',a.scene,a.label,a.start,a.end)
+    result.update(mode=flags["BL_BENCH_MODE"],config=flags,eboot_sha256=digest,emulator_exit=rc,
+                  eligible=not a.profile and a.mode=='production' and a.scene in ('CITY','BEACH'))
+    if rc is not None:
+        result.update(valid=False,crash=rc!=0)
+        result['issues'].append('Vita3K exited before stop')
+    if SCENES[a.scene] and SCENES[a.scene] not in result['maps']:
+        result['issues'].append('requested map absent')
+    if a.scene=='STREAMING_TRANSITION' and 'sm_pier_1' not in result['maps']:
+        result['issues'].append('transition absent')
+    if 'BL_INTERNAL_RES' in flags and 'internal '+flags['BL_INTERNAL_RES'] not in text:
+        result['issues'].append('resolution unconfirmed')
+    if result['issues']:
+        result['valid']=False
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n')
+    (out/'result.md').write_text(markdown(result))
+    print(out, result['fps_avg'],result['issues'],flush=True)
+    return int(not result['valid'])
+
+
+if __name__=='__main__':
+    raise SystemExit(main())
