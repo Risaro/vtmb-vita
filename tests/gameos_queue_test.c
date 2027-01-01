@@ -48,6 +48,7 @@ uint64_t plat_us(void) { static uint64_t now; return now += 5; }
 void bl_crash_thread_init(void) {}
 uint32_t bl_prof_mark(uint32_t id) { return 0; }
 void bl_prof_frame(void) {}
+void bl_cache_window(unsigned frame) { assert(frame && !(frame % 60)); }
 void pin_frame(uint32_t w) {}
 void d3d_image_drop(struct obj *o) { abort(); }
 

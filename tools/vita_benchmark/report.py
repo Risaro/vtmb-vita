@@ -41,7 +41,7 @@ def _measure(rows):
 def _subsystems(lines, start, end):
     blocks = range(((start + 59) // 60 + 1) * 60, end + 1, 60)
     gxm = None
-    specialization, staging = [], []
+    specialization, staging, visits = [], [], []
     scratch, queue, sync, uniforms, methods = [], [], [], [], []
     for line in lines:
         if m := re.search(r"\[gxm\] frame (\d+):", line):
@@ -65,6 +65,9 @@ def _subsystems(lines, start, end):
             values = {k:int(v) for k,v in re.findall(r"(\w+)=(\d+)", line)}
             if values.pop("window", None) == 60 and values.get("frame") in blocks:
                 methods.append(values)
+        if m := re.search(r"\[visits\] frame (\d+) slots (\d+) checks (\d+) hits (\d+)", line):
+            if int(m[1]) in blocks:
+                visits.append(tuple(map(int, m.groups())))
         if m := re.search(r"\[queue\] (\d+) bytes (\d+) count/us space \d+/(\d+) frame \d+/(\d+) "
                           r"drain \d+/(\d+) image \d+/(\d+) stream \d+/(\d+)", line):
             if int(m[1]) in blocks:
@@ -74,6 +77,10 @@ def _subsystems(lines, start, end):
         result.update(scratch_flushes=sum(r[1] for r in scratch),
                       scratch_peak_kib=max(r[2] for r in scratch),
                       uniforms_kib_per_frame=fmean(r[3] for r in scratch))
+    if visits and [r[0] for r in visits] == list(blocks) and all(
+            r[1] == visits[0][1] and r[2] >= r[3] for r in visits):
+        result.update(cache_slots=visits[0][1], cache_checks_per_frame=fmean(r[2] for r in visits)/60,
+                      cache_locked_checks_per_frame=fmean(r[2]-r[3] for r in visits)/60)
     if queue and [r[0] for r in queue] == list(blocks):
         result["queue_bytes_per_frame"] = fmean(r[1] for r in queue) / 60
         for i, why in enumerate(("space", "frame", "drain", "image", "stream"), 2):

@@ -16,6 +16,7 @@ void bl_vm_init(void);
 int bl_heap_compact(void);  // set during VM initialization
 #ifdef BL_GAMEOS
 void bl_cache_main_cpu(void *cpu);
+void bl_cache_window(unsigned frame);
 #endif
 uint32_t bl_cache_map_epoch(void);
 void bl_cache_map_read(const char *map);

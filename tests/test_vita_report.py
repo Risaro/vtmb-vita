@@ -20,6 +20,15 @@ def result(text):
 
 
 class ReportTest(unittest.TestCase):
+    def test_cache_visits(self):
+        rows = ['[visits] frame 60 slots 512 checks 6000 hits 4800',
+                '[visits] frame 120 slots 512 checks 3000 hits 2400']
+        summary = report._subsystems(rows, 0, 120)
+        self.assertEqual(summary['cache_slots'], 512)
+        self.assertEqual(summary['cache_locked_checks_per_frame'], 15)
+        self.assertIsNone(report._subsystems(rows[:1], 0, 120))
+        self.assertIsNone(report._subsystems([rows[0],rows[1].replace('512','64')],0,120))
+
     def test_uniform_staging(self):
         lines = ['[gxm] frame 60:', '[uniform] avoided 120 staging bytes',
                  '[gxm] frame 120:', '[uniform] avoided 360 staging bytes']

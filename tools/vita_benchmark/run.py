@@ -93,6 +93,8 @@ def configure(a, directory):
         flags.update(BL_VS_REUSE=1)
     if a.batch:
         flags.update(BL_BUFFER_BATCH=1)
+    if a.cache_slots:
+        flags.update(BL_CACHE_SLOTS=a.cache_slots)
     if a.direct_uniforms:
         flags.update(BL_DIRECT_UNIFORMS=1)
     if a.specialize:
@@ -133,6 +135,11 @@ def configuration_errors(flags, text):
         'PERFORMANCE':'480x272', 'BALANCED':'720x408', 'QUALITY':'960x544'
     }.get(preset)
     ring = flags.get('BL_RING_MB') or (3 if preset == 'PERFORMANCE' else None)
+    slots = flags.get('BL_CACHE_SLOTS')
+    if slots and f' slots {slots} checks ' not in text:
+        errors.append('model cache configuration unconfirmed')
+    if flags.get('BL_DIRECT_UNIFORMS') and '[uniform] avoided ' not in text:
+        errors.append('direct constant upload diagnostics absent')
     if size and 'internal '+size not in text:
         errors.append('resolution unconfirmed')
     if ring and f'[gxm] scratch {6//int(ring)} x {int(ring)*1024} KiB' not in text:
@@ -210,6 +217,7 @@ def main():
     parser.add_argument('--mode',choices=MODES,default='production')
     parser.add_argument('--preset',choices=['PERFORMANCE','BALANCED','QUALITY'])
     parser.add_argument('--size',choices=SIZES)
+    parser.add_argument('--cache-slots',type=int,choices=[64,512])
     parser.add_argument('--ring',choices=[2,3],type=int)
     for option in ('reuse','batch','stats','specialize','profile','direct-uniforms'):
         parser.add_argument('--'+option,action='store_true')

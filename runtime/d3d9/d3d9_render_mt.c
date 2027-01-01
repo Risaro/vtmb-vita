@@ -856,7 +856,12 @@ void d3d_render_present(struct d3d_state *s)
     if (stats) waited(W_FRAME, from);
     pin_frame(window_);
     if (stats) phases();
-    if (benchmark && presents % 60 == 0) queue_report();
+    if (benchmark && presents % 60 == 0) {
+        queue_report();
+#ifdef BL_GAMEOS
+        bl_cache_window(presents);
+#endif
+    }
     if (stats && direct_streams && presents % 120 == 0) {
         plat_log("[streams] %u ranges, %u KiB off game thread, %u conflicts, %.2f ms blocked in 120 frames",
                  direct_reads, direct_bytes >> 10, direct_waits, direct_us / 1000.0);

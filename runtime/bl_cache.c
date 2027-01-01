@@ -50,11 +50,26 @@ static uint32_t frame_now(void)
 // remember which handles we already moved to the LRU head this frame.
 // Always read the current guest pointer, never dereference a saved entry.
 struct visit { uint32_t user, data, frame; };
-struct visits { struct visit recent[64]; unsigned hits, checks; };
+struct visits { unsigned hits, checks, past_hits, past_checks; };
+static _Thread_local struct visit worker_slots[64];
+static struct visit main_slots[512];
+static int wide_visits;
 static _Thread_local struct visits worker_visits;
 static struct visits game_visits;
 static void *game_cpu;
 static int skip_repeats, stats;
+
+void bl_cache_window(unsigned frame)
+{
+    static unsigned old_hits, old_checks;
+    if (!stats || !skip_repeats || !game_cpu || bl_thread_cpu != game_cpu) return;
+    unsigned hits = game_visits.past_hits + game_visits.hits;
+    unsigned checks = game_visits.past_checks + game_visits.checks;
+    plat_log("[visits] frame %u slots %u checks %u hits %u", frame, wide_visits ? 512u : 64u,
+             checks - old_checks, hits - old_hits);
+    old_hits = hits;
+    old_checks = checks;
+}
 
 void bl_cache_main_cpu(void *cpu)
 {
@@ -125,6 +140,8 @@ static void init(void)
     // It works on stock firmware and Vita3K as well as under GameOS.
     skip_repeats = opt ? atoi(opt) : (!plat_gameos_active || plat_gameos_fast);
     stats = getenv("BL_FRAME_STATS") != NULL;
+    const char *entries = getenv("BL_CACHE_SLOTS");
+    wide_visits = entries && !strcmp(entries, "512");
 #endif
     bl_heap_reclaim = reclaim;
 }
@@ -221,9 +238,14 @@ void bl_engine_CacheCheck(_cpu *cpu)
         struct visit *v = NULL;
         if (skip_repeats) {
             struct visits *table = cpu == game_cpu ? &game_visits : &worker_visits;
-            v = &table->recent[((user >> 4) ^ (user >> 10)) & 63];
+            unsigned slot = ((user >> 4) ^ (user >> 10)) & 63;
+            if (cpu != game_cpu) v = &worker_slots[slot];
+            else if (wide_visits) v = &main_slots[((user >> 2) ^ (user >> 11)) & 511];
+            else v = &main_slots[slot];
             if (stats && ++table->checks == 100000) {
                 plat_log("[cache] skipped %u repeated LRU updates in %u checks", table->hits, table->checks - 1);
+                table->past_checks += table->checks - 1;
+                table->past_hits += table->hits;
                 table->hits = 0;
                 table->checks = 1;
             }

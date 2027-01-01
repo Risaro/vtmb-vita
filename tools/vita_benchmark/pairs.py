@@ -12,7 +12,7 @@ def matching(before, after):
         if not run.get("eligible") or run["mode"] != "production":
             raise ValueError("production CITY or BEACH frames required")
     def common(run):
-        return {k:v for k,v in run["config"].items() if k not in ("BL_DATA_DIR", "BL_DIRECT_UNIFORMS")}
+        return {k:v for k,v in run["config"].items() if k not in ("BL_DATA_DIR", "BL_DIRECT_UNIFORMS", "BL_CACHE_SLOTS")}
     if common(before) != common(after):
         raise ValueError("different workload settings")
     diff = compare(before, after)
@@ -22,7 +22,8 @@ def matching(before, after):
                          ("fps_avg", "frame_ms", "fps_1pct_low", "p95_ms", "p99_ms", "draws", "triangles", "render_ms")},
                 subsystems={k:[(r.get("subsystems") or {}).get(k) for r in (before,after)] for k in
                             ("queue_bytes_per_frame", "staging_saved_bytes_per_frame", "scratch_flushes",
-                             "uniforms_kib_per_frame", "segment_wait_ms")})
+                             "uniforms_kib_per_frame", "segment_wait_ms", "cache_slots",
+                             "cache_checks_per_frame", "cache_locked_checks_per_frame")})
 
 
 def pair(root, spec):
