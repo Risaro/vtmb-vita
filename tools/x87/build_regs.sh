@@ -11,5 +11,6 @@ for m; do
     unset X87_COLD_TRAPS X87_REP_TAIL
     [ "$m" != engine ] || export X87_COLD_TRAPS=1
     [ "$m" != shaderapidx9 ] || export X87_REP_TAIL=1
-    sh tools/x87/build_x87.sh "$T" "$m" | cut -c1-${WIDTH:-330}
+    # <m>.facts: what the pass found out about each function (read by diff_arm.py)
+    X87_REGS_DUMP=1 sh tools/x87/build_x87.sh "$T" "$m" 2>"build/$X87_OUT/$m.facts" | cut -c1-${WIDTH:-330}
 done

@@ -201,12 +201,18 @@ static bool forward(Function &F, std::map<BasicBlock *, Flow> *keep) {
     return out;
 }
 
+// What a callee overwrites for sure, as far as the caller may rely on it. A saved register that some path leaves as it
+// was, or pops, is not among them: that path skips the store (see restore), so cpu->f stays what the caller left there.
+static unsigned overwrites(const Info &G) {
+    unsigned m = G.must; for (int f = 0; f < NF; f++) if ((CSV >> f & 1) && (G.exit[f] & (Ev(f) | R))) m &= ~(1u << f);
+    return m;
+}
 // Fields that have to be right in the cpu struct when control leaves through this call.
 static unsigned need(const Site &s, unsigned after, unsigned live) {
     if (s.g) {
         Info &G = info[s.g]; if (G.opaque) return ALL;
-        unsigned pass = s.tail ? live & ~G.must & ~CSV : 0;
-        if (!s.tail) for (int f = 0; f < NF; f++) if ((after >> f & 1) && !kept(s, f) && !(G.must >> f & 1)) pass |= 1u << f;
+        unsigned pass = s.tail ? live & ~overwrites(G) & ~CSV : 0;
+        if (!s.tail) for (int f = 0; f < NF; f++) if ((after >> f & 1) && !kept(s, f) && !(overwrites(G) >> f & 1)) pass |= 1u << f;
         return (s.tail ? G.useTail : G.useCall) | pass | SPB;
     }
     if (s.ret) return (live & ~CSV) | SPB;  // a raw return address also gets ABI_OUT, see rewrite
@@ -238,7 +244,7 @@ static unsigned backward(Function &F, bool strict, unsigned live, std::map<Instr
                 if (auto it = sites.find(&I); it != sites.end()) {
                     Site &s = it->second; if (calls) (*calls)[&I] = l;
                     unsigned may, must; must_may(s, may, must); unsigned n = need(s, l, live);
-                    if (s.g) for (int f = 0; f < NF; f++) if ((CSV >> f & 1) && kept(s, f)) must &= ~(1u << f);
+                    if (s.g && !info[s.g].opaque) must &= overwrites(info[s.g]);
                     if (s.tail) l = n; else l = (l & ~must) | n;
                     continue;
                 }
@@ -291,7 +297,7 @@ static void rewrite(Function &F, int mode, MDNode *scopes, std::map<BasicBlock *
             if (it != sites.end()) {
                 Site s = it->second; unsigned want = mode == 1 ? ALL : need(s, after[&I], N.live);
                 if (s.tail) {
-                    if (s.g && !info[s.g].opaque) { unsigned pass = 0; for (int f = 0; f < NF; f++) if ((CSV >> f & 1) && (info[s.g].exit[f] & Ev(f))) pass |= 1u << f; want |= restore(m, pass); }
+                    if (s.g && !info[s.g].opaque) { unsigned pass = 0; for (int f = 0; f < NF; f++) if ((CSV >> f & 1) && (info[s.g].exit[f] & (Ev(f) | R))) pass |= 1u << f; want |= restore(m, pass); }
                     else if (s.known || s.ret) want |= s.ret ? CSV | ABI_OUT : restore(m, CSV);  // a raw return address: nobody kept the registers
                     flush(m, want, &I); return m;
                 }
