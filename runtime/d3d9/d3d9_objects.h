@@ -60,6 +60,7 @@ struct obj {
     int clean;                 // textures: every level was found sent, and none changed since (d3d9_render_mt.c)
     uint32_t stuck;            // textures: the frame a draw left levels of it unsent (no GPU memory, or left out); 0 none
     int rewrites;              // static vertex buffers: times rewritten after first use
+    uint8_t kept;              // named by the draws kept in d3d9_props.c
     int used;                  // textures: bound for a draw since the last upload
     int prefetched;            // textures: their upscale and maps asked for ahead (d3d_image_changed)
     uint32_t fills;            // textures: times the game changed the top level (d3d_image_changed)

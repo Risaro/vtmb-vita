@@ -19,6 +19,7 @@
 #endif
 #include "bl_vm.h"
 #include "d3d9_objects.h"
+#include "d3d9_props.h"
 #include "d3d9_render_mt.h"
 #include "plat.h"
 #include "plat_input.h"
@@ -757,6 +758,7 @@ void d3d_render_draw(struct d3d_state *s, uint32_t type, int32_t base_vertex, ui
                      uint32_t start, uint32_t count, int indexed, uint32_t unused0, uint32_t unused1)
 {
     MARK(PROF_DRAW);
+    if (d3d_prop_on) d3d_prop_draw(s, type, base_vertex, min_index, nverts, start, count, indexed);
     if (profile_queue) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
@@ -832,6 +834,7 @@ void d3d_render_draw_up(struct d3d_state *s, uint32_t type, uint32_t min_index, 
                         uint32_t indices, uint32_t index_format, uint32_t data, uint32_t stride)
 {
     MARK(PROF_DRAW_UP);
+    if (d3d_prop_on) d3d_prop_spoil();
     if (profile_queue) ++draw_serial;
     if (profile_drop && presents >= 300) {
         ++dropped;
@@ -867,6 +870,7 @@ void d3d_render_clear(struct d3d_state *s, uint32_t count, uint32_t rects, uint3
                       uint32_t stencil)
 {
     MARK(PROF_CLEAR);
+    if (d3d_prop_on) d3d_prop_spoil();
     if (!d3d_render_threaded) {
         be_clear(s, count, rects, flags, color, z, stencil);
         return;
@@ -896,6 +900,7 @@ static int on_gpu(struct obj *o)
 void d3d_render_stretch(struct obj *src, uint32_t src_rect, struct obj *dst, uint32_t dst_rect, uint32_t filter)
 {
     MARK(PROF_STRETCH);
+    if (d3d_prop_on) d3d_prop_spoil();
     if (!d3d_render_threaded || !on_gpu(src) || !on_gpu(dst)) {
         struct stretch_args a = { src, dst, src_rect, dst_rect, filter };
         call(stretch_now, &a);
@@ -970,6 +975,7 @@ static void tree_sync(void) { call(tree_barrier, NULL); }
 void d3d_render_present(struct d3d_state *s)
 {
     MARK(PROF_PRESENT);
+    d3d_prop_frame();
     if (nbuf) flush_buffers();
     if (pending_level) flush_levels();
     bl_prof_frame();
@@ -1186,6 +1192,7 @@ void d3d_image_changed(struct obj *s)
 void d3d_buffer_changed(struct obj *b)
 {
     MARK(PROF_BUFFER);
+    if (b) d3d_prop_gone(b);
     if (d3d_render_threaded && (!b || !b->mem || (b->usage & 0x200) || b->pool == 2 || !on_game_thread())) return;
     if (batch_buffers && d3d_render_threaded) {
         if (pending_level) flush_levels();
@@ -1203,6 +1210,7 @@ void d3d_buffer_changed(struct obj *b)
 void d3d_render_free(struct obj *o)
 {
     if (o->type >= OBJ_DINPUT) return;
+    d3d_prop_gone(o);
     d3d_image_before_access(o);
     if (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER) {
         d3d_buffer_before_lock(o, 0, o->size);
