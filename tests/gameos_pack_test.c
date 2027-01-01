@@ -61,6 +61,12 @@ static void check(enum pack_format fmt, unsigned w, unsigned h)
     unsigned n = fmt == PACK_BGR565 ? 3 : 4;
     struct pack_job j = {output, input, w, h, (w + 7) / 8 * 16, w * n + 4, fmt};
     unsigned bytes = fmt == PACK_DXT8 ? 8 : 16;
+    // Exercise byte-aligned DXT source and destination and verify guard bytes.
+    if (fmt == PACK_DXT8 || fmt == PACK_DXT16) {
+        j.src += 1;
+        j.dst += 3;
+        assert(w * h * bytes + 3 <= sizeof output);
+    }
     memset(expected, 0xab, sizeof expected);
     memset(output, 0xab, sizeof output);
     for (unsigned y = 0; y < h; y++)
@@ -69,7 +75,7 @@ static void check(enum pack_format fmt, unsigned w, unsigned h)
                 unsigned m = w < h ? w : h, pos = (w > h ? x / m : y / m) * m * m;
                 for (unsigned i = 1; i < m; i <<= 1)
                     pos += ((x & i) * 2 + (y & i)) * i;
-                memcpy(expected + pos * bytes, input + (y * w + x) * bytes, bytes);
+                memcpy(expected + 3 + pos * bytes, j.src + (y * w + x) * bytes, bytes);
             } else {
                 const uint8_t *p = input + y * j.pitch + x * n;
                 uint16_t pixel = 0;

@@ -1,6 +1,9 @@
 #include "d3d9_pack.h"
 #include "bl_bulk.h"
 #include "plat.h"
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #ifdef BL_GAMEOS
@@ -11,6 +14,23 @@ static uint32_t spread(uint32_t v)
 {
     v = (v | v << 8) & 0x00FF00FF, v = (v | v << 4) & 0x0F0F0F0F, v = (v | v << 2) & 0x33333333;
     return (v | v << 1) & 0x55555555;
+}
+
+// Advance in bytes so the inner loop never multiplies a Morton index.
+// The two callers specialize the block size. Neither buffer needs vector alignment.
+static inline void pack_blocks(uint8_t *dst, const uint8_t *src, uint32_t count,
+                               uint32_t mask, uint32_t bytes)
+{
+    mask *= bytes;
+    for (uint32_t dx = 0, i = 0; i < count; i++, src += bytes) {
+#ifdef __ARM_NEON
+        if (bytes == 8) vst1_u8(dst + dx, vld1_u8(src));
+        else vst1q_u8(dst + dx, vld1q_u8(src));
+#else
+        memcpy(dst + dx, src, bytes);
+#endif
+        dx = (dx - mask) & mask;
+    }
 }
 
 static void rows(const struct pack_job *j, uint32_t begin, uint32_t end)
@@ -26,13 +46,10 @@ static void rows(const struct pack_job *j, uint32_t begin, uint32_t end)
         for (uint32_t y = begin; y < end; y++) {
             uint32_t offset = (y & ~(m - 1)) * m + spread(y & (m - 1));
             for (uint32_t x = 0; x < w; x += m, offset += m * m) {
-                uint32_t dx = 0;
-                for (uint32_t i = 0; i < m; i++, p += bytes) {
-                    uint8_t *out = j->dst + (offset + dx) * bytes;
-                    if (bytes == 8) memcpy(out, p, 8);
-                    else memcpy(out, p, 16);
-                    dx = (dx - mask) & mask;
-                }
+                uint8_t *dst = j->dst + offset * bytes;
+                if (bytes == 8) pack_blocks(dst, p, m, mask, 8);
+                else pack_blocks(dst, p, m, mask, 16);
+                p += m * bytes;
             }
         }
         return;
