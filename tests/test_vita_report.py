@@ -35,6 +35,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual((r["p95_ms"], r["p99_ms"], r["worst_ms"]), (10, 40, 40))
         self.assertEqual((r["render_ms"], r["present_ms"]), (1.2, .21))
         self.assertEqual((r["draws"], r["triangles"]), (98, 1240))
+        self.assertEqual(r["worst_frame"], dict(frame=61, frame_ms=40, render_ms=1.2,
+                                               draws=98, triangles=1240, present_ms=.21))
+        self.assertIsNone(result(batch(60))["worst_frame"])
         self.assertIsNone(r["asset_stalls"])
         self.assertIsNone(r["gpu_ms"])
         self.assertIsNone(r["shader_stall_ms"])

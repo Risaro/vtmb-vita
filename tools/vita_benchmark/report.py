@@ -166,6 +166,11 @@ def summarize(text, environment, scenario, build, start=360, end=600):
                   shader["compile_attempts_at_last_frame"] == 0 else None,
                   gpu_ms=None, cpu_ms=None, visible_objects=None, culled_objects=None,
                   active_threads=None, ram_kib=None, vram_kib=None)
+    result["worst_frame"] = None
+    if complete:
+        frame, row = max(enumerate(rows, start+1), key=lambda sample: sample[1][0])
+        result["worst_frame"] = dict(frame=frame, frame_ms=row[0]/1000, render_ms=row[1]/1000,
+                                     draws=row[2], triangles=row[3], present_ms=row[4]/1000)
     config = dict(re.findall(r"^\[config\] (BL_\w+)=(.*)$", text, re.M))
     mode = config.get("BL_BENCH_MODE", "production")
     expected = {"CITY": "sm_hub_1", "BEACH": "sm_pier_1"}.get(scenario)
