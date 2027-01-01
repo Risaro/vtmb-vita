@@ -32,9 +32,6 @@ int main(void)
     for (unsigned i = 0; i < N; i++) save(&store, i, 1 + i % 64);
     assert(traversed == N * (N-1) / 2);
     printf("contiguous reference visits %u\n", traversed);
-#ifdef CHECK_APPEND
-    assert(store.saved_steps == traversed);
-#endif
     buffer_discard(&store, &slots[N-1]);
     save(&store, N-1, 34);
     uint32_t seed = 0x739ab;
@@ -55,9 +52,5 @@ int main(void)
     assert(live == store.live);
     for (unsigned i = N; i--;) buffer_discard(&store, &slots[i]);
     assert(!store.first && !store.live);
-#ifdef CHECK_APPEND
-    assert(!store.last && !store.count);
-    printf("avoided %u of %u buffer visits\n",store.saved_steps,traversed);
-#endif
     fclose(store.file);
 }

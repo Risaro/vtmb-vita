@@ -10,8 +10,7 @@ struct buffer_slot {
 };
 struct buffer_store {
     FILE *file;
-    struct buffer_slot *first, *last;
-    uint32_t count, saved_steps;
+    struct buffer_slot *first;
     uint32_t live;
     int failed;
 };
@@ -20,15 +19,9 @@ static inline void buffer_discard(struct buffer_store *store, struct buffer_slot
 {
     if (!slot->size) return;
     struct buffer_slot **p = &store->first;
-    struct buffer_slot *previous = NULL;
-    while (*p && *p != slot) {
-        previous = *p;
-        p = &(*p)->next;
-    }
+    while (*p && *p != slot) p = &(*p)->next;
     if (*p) {
         *p = slot->next;
-        if (store->last == slot) store->last = previous;
-        store->count--;
         store->live -= slot->size;
     }
     *slot = (struct buffer_slot){0};
@@ -44,12 +37,6 @@ static inline int buffer_save(struct buffer_store *store, struct buffer_slot *sl
     if (store->failed || !size || size > limit) return 0;
     uint32_t offset = 0;
     struct buffer_slot **p = &store->first;
-    struct buffer_slot *last = store->last;
-    if (last && last->offset + last->size == store->live) {
-        p = &last->next;
-        offset = store->live;
-        store->saved_steps += store->count;
-    }
     while (*p && (*p)->offset - offset < size) {
         offset = (*p)->offset + (*p)->size;
         p = &(*p)->next;
@@ -62,8 +49,6 @@ static inline int buffer_save(struct buffer_store *store, struct buffer_slot *sl
         return 0;
     }
     *slot = (struct buffer_slot){ *p, offset, size };
-    if (!*p) store->last = slot;
-    store->count++;
     *p = slot;
     store->live += size;
     return 1;

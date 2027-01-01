@@ -72,6 +72,6 @@ timeout 20 build/gameos/visits_test 512
 "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -Iruntime/d3d9 tests/gameos_uniform_test.c -o build/gameos/uniform_test
 build/gameos/uniform_test
 
-"${CC:-cc}" -std=c11 -O2 -Wall -Wextra -DCHECK_APPEND -Iruntime/d3d9 tests/gameos_paging_test.c -o build/gameos/paging_test
+"${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Iruntime/d3d9 tests/gameos_paging_test.c -o build/gameos/paging_test
 build/gameos/paging_test
 echo 'GameOS memory, frame timing, texture, render queue, GXM state, asset lookup, CRT and cache tests passed'
