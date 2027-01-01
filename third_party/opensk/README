@@ -1,0 +1,2 @@
+occ_neon.c, occ_neon.h, neon_cmp.h: https://github.com/j-w-i/OpenSK-Vita at 99e76d3 (MIT, LICENSE).
+Changed: the includes, the two heap calls and the integer types.

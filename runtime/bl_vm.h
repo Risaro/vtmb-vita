@@ -19,6 +19,7 @@ void bl_cache_main_cpu(void *cpu);
 void bl_cache_window(unsigned frame);
 #endif
 uint32_t bl_cache_map_epoch(void);
+void bl_occlude_map(const char *path);
 void bl_cache_map_read(const char *map);
 void bl_cache_present(void);  // advance the model eviction clock once per displayed frame
 

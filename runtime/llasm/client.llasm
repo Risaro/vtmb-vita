@@ -8,3 +8,19 @@ proc bl_client_FontName public
         call bl_client_FontName_c $
         Call_Asm_Return 0
 endp
+
+;; The leaf system's slot 13, thiscall with four arguments (runtime/bl_occlude.c).
+funcv bl_occlude_collate_c $
+
+proc bl_occlude_collate public
+        call bl_occlude_collate_c $
+        Call_Asm_Return 4
+endp
+
+;; A renderable's slot 9, DrawModel, thiscall with two arguments.
+funcv bl_occlude_draw_c $
+
+proc bl_occlude_draw public
+        call bl_occlude_draw_c $
+        Call_Asm_Return 2
+endp

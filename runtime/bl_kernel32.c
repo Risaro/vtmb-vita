@@ -495,6 +495,7 @@ uint32_t bl_k32_ReadFile_c(uint32_t h, uint32_t buf, uint32_t n, uint32_t nread,
             if (f && f->map && (f->map->bytes += (uint32_t)r) >= 65536) {
                 plat_log("[load] reading %s at %u ms", f->map->name, (unsigned)plat_ms());
                 bl_cache_map_read(f->map->name);
+                bl_occlude_map(f->map->name);
                 free(f->map);
                 f->map = NULL;
             }

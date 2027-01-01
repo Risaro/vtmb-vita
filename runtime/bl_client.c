@@ -12,6 +12,7 @@
 #include "bl_win32.h"
 
 int bl_window_cursor_hidden(void);
+void bl_occlude_view(void *cpu, const float *origin, const float *angles, float fov);
 
 extern char client_ScreenWide[], client_ScreenTall[];
 
@@ -142,7 +143,7 @@ void bl_client_HorPlus(_cpu *cpu)
     memcpy(view_angles, REG2PTR(ebp + 0x60), sizeof view_angles);
     if (player) breathe(REG2PTR(ebp));
     if (player) fov[0] = (float)bl_camera_fov();
-    if (!on) return;
+    if (on) {
     int wide = (int)bl_call_guest(cpu, bl_h2g(client_ScreenWide), BL_CDECL, 0, 0, NULL);
     int tall = (int)bl_call_guest(cpu, bl_h2g(client_ScreenTall), BL_CDECL, 0, 0, NULL);
     double widen = tall > 0 ? fmax(1.0, (double)wide / tall * 0.75) : 1.0;  // over 4:3
@@ -151,6 +152,8 @@ void bl_client_HorPlus(_cpu *cpu)
         if (deg <= 0 || deg >= 179) continue;
         fov[i] = (float)(2 * atan(tan(deg * M_PI / 360) * widen) * 180 / M_PI);
     }
+    }
+    bl_occlude_view(cpu, REG2PTR(ebp + 0x48), REG2PTR(ebp + 0x60), fov[0]);
 }
 
 // The player's body in first person ("First-person body", the Gameplay tab). The game
