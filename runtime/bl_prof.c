@@ -75,6 +75,10 @@ uint32_t bl_prof_mark(uint32_t id)
 
 void bl_prof_frame(void)
 {
+#ifdef BL_TRACE
+    extern void bl_trace_frame(void);
+    bl_trace_frame();
+#endif
     static int on = -1;
     static unsigned frames;
     if (on < 0) {

@@ -72,6 +72,12 @@ else
         echo '.section .rodata.pad,"a",%progbits; .space 16384' | arm-vita-eabi-as -o "$OUT/pad.o" -
         PAD="$OUT/pad.o"; link_vita; echo "link: room added, gap now $(gap)"
     fi
+    if [ "${TRACE:-0}" = 1 ]; then  # every function of these modules notes itself (runtime/bl_trace.c)
+        t="$B/$X87_OUT/vita"
+        # shellcheck disable=SC2086
+        python3 -I "$HERE/tools/hook_elf.py" trace "$OUT/vtmb.elf" "$OUT/trace.txt" "$t/vampire.o" "$t/engine.o" "$t/vphysics.o" \
+            "$t/vampire_python21.o" "$t/vstdlib.o" "$t/tier0.o" "$RUNTIME/obj/bl_sendtable.o" $TRACE_ARGS
+    fi
     arm-vita-eabi-size "$OUT/vtmb.elf"
     vita-elf-create "$OUT/vtmb.elf" "$OUT/vtmb.velf" > "$OUT/elf-create.log"
     vita-make-fself -c -at 0x0E "$OUT/vtmb.velf" "$OUT/eboot.bin"

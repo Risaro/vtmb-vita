@@ -56,6 +56,10 @@ if [ "${TREE_PROFILE:-0}" = 1 ]; then
     CFLAGS="$CFLAGS -DBL_TREE"
     PLAT="$PLAT bl_tree.c"
 fi
+if [ "${TRACE:-0}" = 1 ]; then
+    CFLAGS="$CFLAGS -DBL_TRACE"
+    PLAT="$PLAT bl_trace.c"
+fi
 if [ "${ENGINE_TRIAL:-0}" = 1 ]; then
     CFLAGS="$CFLAGS -DBL_ENGINE_TRIAL"
     PLAT="$PLAT bl_engine_trial.c bl_particle_fast.c bl_model_fast.c"
