@@ -2184,6 +2184,66 @@ static int replay_scene(float t)
     return 1;
 }
 
+// BL_OCCLUDE_PROVE (bl_occlude.c): a test picture. Things are drawn in the colour of their number, with the depth test of their
+// material; the world's opaque draws in the colour of theirs; whatever lets light through and is no thing is left out. What the
+// picture then holds of a colour is what can be seen of it.
+#define PROVE_WORLD 4096
+void bl_occlude_seen(uint32_t test, uint32_t id, unsigned draws, unsigned pixels, const int16_t box[4]);
+void bl_occlude_proved(uint32_t test, unsigned world, unsigned unseen, unsigned tris, unsigned unseen_tris, unsigned through);
+static struct { uint32_t test; unsigned world, through, tris[PROVE_WORLD]; uint16_t draws[4096]; } *prove;
+
+static int prove_draw(const struct d3d_state *s, uint32_t type, uint32_t count)
+{
+    if (!s->rs[254] || scene_color != s->back_buffer) return 1;
+    if (!prove && !(prove = calloc(1, sizeof *prove))) return 1;
+    if (prove->test != s->rs[254]) memset(prove, 0, sizeof *prove), prove->test = s->rs[254];
+    uint32_t id = s->rs[255], r = 0xFF;
+    if (id) prove->draws[id & 4095]++;
+    else if (s->rs[27] || s->rs[15]) { prove->through++; return 0; }
+    else {
+        if (prove->world == PROVE_WORLD) return 1;
+        id = prove->world++, r = 0xFE, prove->tris[id] = count;
+    }
+    const float col[4] = { r / 255.0f, (float)(id >> 8 & 255) / 255.0f, (float)(id & 255) / 255.0f, 1 };
+    SceGxmFragmentProgram *fp = fragment_program(clear_ps, last_setup.p->v, opaque, 0);
+    uint32_t *u = scratch(ALIGN(clear_ps->ubuf ? clear_ps->ubuf : 16, 16));
+    if (!fp || !u) return 1;
+    uniform(u, &clear_col, col, 4);
+    sceGxmSetFragmentProgram(ctx, fp);
+    GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, u));
+    state_cache.valid = 0;
+    return 1;
+}
+
+static void prove_read(struct gtex *t)
+{
+    static uint32_t row[2048];
+    if (!prove || !prove->test || !t || !t->mem || t->w > 2048) return;
+    struct { unsigned n; int16_t b[4]; } *a = calloc(4096 + PROVE_WORLD, sizeof *a);
+    if (!a) return;
+    end_scene(), sceGxmFinish(ctx);
+    for (unsigned y = 0; y < t->h; y++) {
+        memcpy(row, (const uint8_t *)at(t->mem) + y * t->stride, t->w * 4);
+        for (unsigned x = 0; x < t->w; x++) {
+            uint32_t c = row[x] & 0xFFFFFF, r = c >> 16, i = (c & 0xFFFF) + (r == 0xFF ? 0 : 4096);
+            if (r < 0xFE || (c & 0xFFFF) >= 4096) continue;
+            if (!a[i].n++) a[i].b[0] = a[i].b[2] = (int16_t)x, a[i].b[1] = (int16_t)y;
+            if (a[i].b[0] > (int)x) a[i].b[0] = (int16_t)x;
+            if (a[i].b[2] < (int)x) a[i].b[2] = (int16_t)x;
+            a[i].b[3] = (int16_t)y;
+        }
+    }
+    unsigned unseen = 0, tris = 0, unseen_tris = 0;
+    for (uint32_t i = 1; i < 4096; i++) if (prove->draws[i]) bl_occlude_seen(prove->test, i, prove->draws[i], a[i].n, a[i].b);
+    for (uint32_t i = 0; i < prove->world; i++) {
+        tris += prove->tris[i];
+        if (!a[4096 + i].n) unseen++, unseen_tris += prove->tris[i];
+    }
+    bl_occlude_proved(prove->test, prove->world, unseen, tris, unseen_tris, prove->through);
+    prove->test = 0;
+    free(a);
+}
+
 // idx: guest or ring memory (copied), or NULL with ib_gpu; no indices at all: 0, 1, 2...
 static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8_t *const base[16], const uint32_t stride[16],
                  const uint8_t *idx, const uint8_t *ib_gpu, int wide, const struct mesh_copy *mesh)
@@ -2204,7 +2264,7 @@ static void draw(struct d3d_state *s, uint32_t type, uint32_t count, const uint8
         mesh_bytes += mesh->bytes;
         mesh_jobs++;
     }
-    if (!ok) return;
+    if (!ok || !prove_draw(s, type, count)) return;
     const void *ix = ib_gpu;
     if (reuse_draw_state && !ix && !idx && !wide && verts <= IDENTITY_COUNT) {
         ix = identity_index;
@@ -2909,6 +2969,7 @@ void gxm_render_present(struct d3d_state *s)
     struct obj *bb = s->back_buffer;
     uint64_t t0 = frame_stats ? plat_us() : 0;
     static uint64_t swap_us, last;
+    if (prove && prove->test && bb) prove_read(target_of(bb));
     to_screen(bb ? target_of(bb) : NULL, bb ? bb->width : 1, bb ? bb->height : 1, s->gamma);
     uint64_t now = frame_stats ? plat_us() : 0;
     if (frame_stats) bl_frame_sample("gxm", now);

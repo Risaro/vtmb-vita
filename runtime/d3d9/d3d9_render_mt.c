@@ -461,6 +461,13 @@ static int ntouched, touched_all = 1;
 static uint8_t touch_slot[(sizeof st + 3) / 4];
 _Static_assert(TOUCHES <= 256, "touch index must fit in one byte");
 
+// BL_OCCLUDE_PROVE (bl_occlude.c): which thing the next draws belong to, in two render states D3D does not have.
+void d3d_mark(uint32_t test, uint32_t id)
+{
+    if (st.rs[254] != test) st.rs[254] = test, d3d_touch(&st.rs[254], 4);
+    if (st.rs[255] != id) st.rs[255] = id, d3d_touch(&st.rs[255], 4);
+}
+
 void d3d_touch(const void *p, uint32_t bytes)
 {
     uint32_t off = (uint32_t)((const uint8_t *)p - (const uint8_t *)&st);

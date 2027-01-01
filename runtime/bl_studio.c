@@ -13,6 +13,20 @@
 
 extern void StudioRender_DrawModelOrig(void *cpu);
 
+// BL_LOD_STATS=1: which detail level each model is drawn with, once for each pair.
+static void lod_note(uint32_t info, int lod, float metric, float away)
+{
+    static struct { uint32_t hdr; int lod; } seen[512];
+    static int n, raw;
+    uint32_t hdr = *(uint32_t *)bl_g2h(info), hw = ((uint32_t *)bl_g2h(info))[1];
+    for (int i = 0; i < n; i++) if (seen[i].hdr == hdr && seen[i].lod == lod) return;
+    if (n == 512 || !hdr || !hw) return;
+    seen[n].hdr = hdr, seen[n++].lod = lod;
+    const uint32_t *d = bl_g2h(info), *w = bl_g2h(hw);
+    if (raw++ < 6) plat_log("[lod] info %x %x %x %x %x %x %x %x %x; data %x %x %x %x %x", d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], w[0], w[1], w[2], w[3], w[4]);
+    plat_log("[lod] %.64s: level %d, metric %.2f, %.0f away, first %u of %u", (char *)bl_g2h(hdr + 12), lod, metric, away, w[0], w[1]);
+}
+
 void bl_studio_DrawModel(void *vcpu)
 {
     _cpu *cpu = vcpu;
@@ -59,7 +73,17 @@ void bl_studio_DrawModel(void *vcpu)
 #ifdef BL_ARCH_BENCH
     uint64_t start = bl_arch_sample ? plat_us() : 0;
 #endif
+    static int levels = -1;
+    static uint32_t out;
+    if (levels < 0) levels = getenv("BL_LOD_STATS") ? atoi(getenv("BL_LOD_STATS")) : 0, out = levels ? bl_guest_malloc(8) : 0;
+    if (levels && !a[2]) a[2] = out;
+    if (levels && !a[3]) a[3] = out + 4;
     eax = bl_call_guest(cpu, bl_h2g((void *)StudioRender_DrawModelOrig), BL_THISCALL, self, 5, a);
+    if (levels && a[0] && a[1]) {
+        const float *o = bl_g2h(a[1]), *eye = (const float *)((uint8_t *)bl_g2h(self) + 0x9E0);
+        float x = o[0] - eye[0], y = o[1] - eye[1], z = o[2] - eye[2];
+        lod_note(a[0], *(int *)bl_g2h(a[2]), *(float *)bl_g2h(a[3]), __builtin_sqrtf(x * x + y * y + z * z));
+    }
 #ifdef BL_ARCH_BENCH
     if (bl_arch_sample) {
         bl_arch_model_us += plat_us() - start;

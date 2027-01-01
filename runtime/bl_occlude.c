@@ -143,6 +143,9 @@ static int out_of_sight(const float *box)
     return nwalls && osk_occ_neon_test_aabb(mn, mx);
 }
 
+struct entry { uint32_t what; uint16_t leaf, flags; uint32_t box; };
+struct list { struct entry e[6][0x1000]; int32_t n[6]; };
+
 // --- what each thing costs (BL_OCCLUDE_COST=<first view>:<views>) ---
 // The object gets a copy of its class's table with slot 9 (DrawModel) replaced; the word two before the table is the original.
 extern void bl_occlude_draw(void *cpu);
@@ -170,6 +173,77 @@ static void take_class(uint32_t what)
     *at = copy + 16;
 }
 
+// --- BL_OCCLUDE_PROVE=<n>: is what is hidden really out of sight? ---
+// Every n'th view nothing is dropped, and the renderer paints each thing in the colour of its number (d3d9_render_gxm.c, prove_draw),
+// with the real depth, and counts what can be seen of it. Needs the emulator's surface sync, or the Vita.
+//   [prove!] a thing that would be dropped and can be seen
+void d3d_mark(uint32_t test, uint32_t id);
+#define THINGS 1024
+static struct thing { uint32_t what; uint8_t why, tried; float box[6]; char name[64]; } *things;
+static int prove_every = -1;
+static uint32_t prove_view, nthings = 1;
+static float prove_eye[3], prove_fwd[3];
+static struct { unsigned views, hidden, wrong, quiet, kept, unseen, kept_draws, unseen_draws, world, world_unseen, tris, tris_unseen, through; } proof, now;
+
+static uint32_t thing_id(uint32_t what)
+{
+    for (uint32_t i = 1; i < nthings; i++) if (things[i].what == what) return i;
+    return 0;
+}
+
+static void thing_add(_cpu *cpu, const struct entry *e, int why)
+{
+    uint32_t i = thing_id(e->what);
+    if (!i) {
+        if (nthings == THINGS) return;
+        i = nthings++;
+        uint32_t keep[3] = { eax, ecx, edx }, *t = bl_g2h(*(uint32_t *)bl_g2h(e->what));
+        uint32_t m = bl_call_guest(cpu, t[8], BL_THISCALL, e->what, 0, NULL);
+        eax = keep[0], ecx = keep[1], edx = keep[2];
+        things[i].what = e->what, things[i].tried = 0;
+        snprintf(things[i].name, sizeof things[i].name, "%s", m ? (char *)bl_g2h(m) : "-");
+        things[i].why = (uint8_t)why;
+    } else if (!why) things[i].why = 0;  // in two lists: dropped only when both drop it
+    if (e->box) memcpy(things[i].box, bl_g2h(e->box), 24);
+    take_class(e->what);
+}
+
+// The renderer's thread, at the end of the test picture.
+void bl_occlude_seen(uint32_t test, uint32_t id, unsigned draws, unsigned pixels, const int16_t b[4])
+{
+    if (test != prove_view || !id || id >= nthings) return;
+    struct thing *t = &things[id];
+    t->tried = 1;
+    if (!t->why) {
+        now.kept++, now.kept_draws += draws;
+        if (!pixels) now.unseen++, now.unseen_draws += draws;
+        return;
+    }
+    now.hidden++;
+    if (!pixels) return;
+    now.wrong++;
+    plat_log("[prove!] view %u why %d: %u pixels at %d %d .. %d %d of box %.0f %.0f %.0f .. %.0f %.0f %.0f %s", test, t->why, pixels, b[0], b[1], b[2], b[3],
+             t->box[0], t->box[1], t->box[2], t->box[3], t->box[4], t->box[5], t->name);
+}
+
+void bl_occlude_proved(uint32_t test, unsigned world, unsigned unseen, unsigned tris, unsigned unseen_tris, unsigned through)
+{
+    if (test != prove_view) return;
+    for (uint32_t i = 1; i < nthings; i++) if (things[i].why && !things[i].tried) now.quiet++;
+    plat_log("[prove] view %u from %.1f %.1f %.1f towards %.3f %.3f %.3f: %u would go, %u of them seen, %u drew nothing; %u kept (%u draws), %u of them unseen (%u draws); "
+             "world %u draws, %u unseen, %u triangles, %u in the unseen; %u draws let through", test, prove_eye[0], prove_eye[1], prove_eye[2], prove_fwd[0], prove_fwd[1],
+             prove_fwd[2], now.hidden, now.wrong, now.quiet, now.kept, now.kept_draws, now.unseen, now.unseen_draws, world, unseen, tris, unseen_tris, through);
+    now.views = 1, now.world = world, now.world_unseen = unseen, now.tris = tris, now.tris_unseen = unseen_tris, now.through = through;
+    for (unsigned i = 0; i < sizeof now / 4; i++) ((unsigned *)&proof)[i] += ((unsigned *)&now)[i];
+    memset(&now, 0, sizeof now);
+    float n = (float)proof.views;
+    plat_log("[proof] %u views: %u would go, %u SEEN, %u drew nothing; a view: %.1f kept in %.1f draws, unseen %.1f in %.1f; world %.1f draws, unseen %.1f; %.0f triangles, %.0f",
+             proof.views, proof.hidden, proof.wrong, proof.quiet, proof.kept / n, proof.kept_draws / n, proof.unseen / n, proof.unseen_draws / n, proof.world / n,
+             proof.world_unseen / n, proof.tris / n, proof.tris_unseen / n);
+}
+
+static int proving(void) { return prove_view == view.frame && things; }
+
 void bl_occlude_draw_c(void *vcpu)
 {
     _cpu *cpu = vcpu;
@@ -177,8 +251,12 @@ void bl_occlude_draw_c(void *vcpu)
     memcpy(a, (uint32_t *)REG2PTR(esp) + 1, sizeof a);
     uint64_t t0 = plat_us();
     unsigned d0 = bl_profile_draw_serial();
+    static uint32_t mark;
+    uint32_t outer = mark, id = proving() ? thing_id(self) : 0;
+    if (id) d3d_mark(prove_view, mark = id);
     depth++;
     eax = bl_call_guest(cpu, old, BL_THISCALL, self, 2, a);
+    if (id) d3d_mark(prove_view, mark = outer);
     if (--depth || (int)view.frame < cost_from || (int)view.frame >= cost_from + cost_views) return;
     uint64_t us = plat_us() - t0;
     uint32_t result = eax, m = bl_call_guest(cpu, t[8], BL_THISCALL, self, 0, NULL);
@@ -201,9 +279,6 @@ static void cost_report(void)
     for (int i = 0; i < ncost; i++)
         plat_log("[cost] %.3f ms %.1f calls %.1f draws %s", cost[i].us / 1000.0 / cost_views, (float)cost[i].calls / cost_views, (float)cost[i].draws / cost_views, cost[i].name);
 }
-
-struct entry { uint32_t what; uint16_t leaf, flags; uint32_t box; };
-struct list { struct entry e[6][0x1000]; int32_t n[6]; };
 
 void bl_occlude_collate_c(void *vcpu)
 {
@@ -233,6 +308,12 @@ void bl_occlude_collate_c(void *vcpu)
                 uint32_t m = bl_call_guest(cpu, ((uint32_t *)bl_g2h(*(uint32_t *)bl_g2h(e->what)))[8], BL_THISCALL, e->what, 0, NULL);
                 plat_log("[thing] group %d why %d far %.0f size %.0f %.0f %.0f flags %x %.80s", g, why, sqrtf(x * x + y * y + z * z), b[3] - b[0], b[4] - b[1],
                          b[5] - b[2], e->flags, m ? (char *)bl_g2h(m) : "-");
+            }
+            if (proving()) {
+                int gone = why && stays_hidden(e->what, (uint32_t)g);
+                thing_add(cpu, e, gone ? why : 0);
+                l->e[g][to++] = *e;
+                continue;
             }
             if (why && stays_hidden(e->what, (uint32_t)g)) {
                 if (why == 3) stat.small++; else if (why == 2) stat.off++; else stat.hidden++;
@@ -291,6 +372,15 @@ void bl_occlude_view(void *cpu, const float *origin, const float *angles, float 
         memset(view.vp, 0, sizeof view.vp);
         for (int i = 0; i < 3; i++) view.vp[i] = ri[i] / view.tx, view.vp[4 + i] = u[i] / view.ty, view.vp[12 + i] = f[i];
         view.vp[3] = -dot(ri, origin) / view.tx, view.vp[7] = -dot(u, origin) / view.ty, view.vp[15] = -dot(f, origin);
+    }
+    if (prove_every < 0) {
+        prove_every = getenv("BL_OCCLUDE_PROVE") ? atoi(getenv("BL_OCCLUDE_PROVE")) : 0;
+        if (prove_every) things = calloc(THINGS, sizeof *things);
+    }
+    if (things) {
+        int test = view.valid && view.frame % (unsigned)prove_every == 0;
+        if (test) prove_view = view.frame, nthings = 1, memcpy(prove_eye, view.eye, 12), memcpy(prove_fwd, f, 12), memset(&now, 0, sizeof now);
+        d3d_mark(test ? view.frame : 0, 0);
     }
     if (view.frame % 120 == 0) {
         float n = 120;
