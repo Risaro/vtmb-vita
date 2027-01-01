@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 T=$1; shift
+mkdir -p "build/$X87_OUT"
 export X87_REGS=${X87_REGS:-1} X87_REGS_EXT="$PWD/build/ir/ext.txt" X87_VERIFY=1 LLC_JOBS=${LLC_JOBS:-2}
 test -s "$X87_REGS_EXT"
 for m; do
