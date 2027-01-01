@@ -150,6 +150,20 @@ int main(void)
     assert(!gxm_state_changes(&cache, &s));
     s.depth_stencil = &depth;
     assert(gxm_state_changes(&cache, &s) == (GXM_UPDATE_DEPTH | GXM_UPDATE_STENCIL));
+    // A disabled depth or stencil test ignores register churn. Verify the
+    // pending settings are applied once when the corresponding test resumes.
+    for (unsigned i = 1; i <= 1000; i++) {
+        s.rs[14] = i & 1;
+        s.rs[23] = 1 + i % 8;
+        s.rs[57] = i & 255;
+        assert(!gxm_state_changes(&cache, &s));
+    }
+    s.rs[7] = s.rs[52] = 1;
+    assert(gxm_state_changes(&cache, &s) == (GXM_UPDATE_DEPTH | GXM_UPDATE_STENCIL));
+    assert(cache.func == s.rs[23] && cache.stencil[5] == s.rs[57]);
+    s.rs[7] = s.rs[52] = 0;
+    assert(gxm_state_changes(&cache, &s) == (GXM_UPDATE_DEPTH | GXM_UPDATE_STENCIL));
+    assert(!gxm_state_changes(&cache, &s));
     for (unsigned i = 0; i < 256; i++) {
         unsigned expected = 0;
         if (i == 7 || i == 14 || i == 23) expected = GXM_UPDATE_DEPTH;

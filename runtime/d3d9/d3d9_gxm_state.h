@@ -32,11 +32,16 @@ static inline unsigned gxm_state_changes(struct gxm_state_cache *c, const struct
     uint32_t depth = s->depth_stencil != NULL;
     int reset = !c->valid, attachment = reset || c->depth != depth;
     unsigned mask = 0;
-    if (attachment || c->z != r[7] || c->write != r[14] || c->func != r[23]) {
+    // apply_state forces ALWAYS/no writes when the depth test is off.
+    // Re-enabling a test always picks up the latest deferred registers.
+    if (attachment || c->z != r[7] ||
+        (depth && r[7] && (c->write != r[14] || c->func != r[23]))) {
         c->z = r[7], c->write = r[14], c->func = r[23];
         mask |= GXM_UPDATE_DEPTH;
     }
-    if (attachment || memcmp(c->stencil, r + 52, sizeof c->stencil)) {
+    // Avoid a newlib memcmp on every non-stenciled draw on Cortex-A9.
+    if (attachment || (depth && (r[52] != c->stencil[0] ||
+        (r[52] && memcmp(c->stencil, r + 52, sizeof c->stencil))))) {
         memcpy(c->stencil, r + 52, sizeof c->stencil);
         mask |= GXM_UPDATE_STENCIL;
     }
@@ -48,7 +53,9 @@ static inline unsigned gxm_state_changes(struct gxm_state_cache *c, const struct
         c->slope = r[175], c->bias = r[195];
         mask |= GXM_UPDATE_BIAS;
     }
-    if (reset || memcmp(c->viewport, s->viewport, sizeof c->viewport)) {
+    const uint32_t *v = s->viewport, *prev = c->viewport;
+    if (reset || prev[0] != v[0] || prev[1] != v[1] || prev[2] != v[2] ||
+        prev[3] != v[3] || prev[4] != v[4] || prev[5] != v[5]) {
         memcpy(c->viewport, s->viewport, sizeof c->viewport);
         mask |= GXM_UPDATE_VIEW | GXM_UPDATE_CLIP;
     }
