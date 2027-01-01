@@ -29,20 +29,20 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "BEACH screen wall time 75.0 ms in one CPU38 window includes waits and overlaps GXM draw submission at 11.55 ms. In prof35 the leading guest marker loc_200CC960 accounted for 3695 of 28212 samples. Its exclusive CPU time is unknown.",
+  "current_bottleneck": "BEACH at 854x480 averaged 104.99 ms in trig01_control. The prof35 marker run attributed 13.10% of samples to recursive particle simulation and 2.69% to interpolation. Samples include waits and callees. No exclusive GPU time.",
   "agent_assignments": {
     "agent01": "Performance dashboard and benchmark ranking",
-    "agent02": "ARMv7 Morton uploads, NEON and compiler layout",
+    "agent02": "ARM and offline BSP axial brush comparisons",
     "agent03": "x87 TOP metadata, strict fallbacks and differential tests",
     "agent04": "GXM state cache, D3D9 counters and dirty state",
     "agent05": "Shader cache and compile stall attribution",
-    "agent06": "BSP and PVS fixtures, cinematic detail guard",
+    "agent06": "Visibility, screenshot checks and emulator exception audit",
     "agent07": "Separate guest, kernel and GPU memory accounting",
     "agent08": "Queue waits, thread affinity evidence and buffer batching",
     "agent09": "Bulk read stall measurements",
     "agent10": "Host frame phase attribution and simulation timing",
     "agent11": "Frame report, failure checks and regression gates",
-    "agent12": "Guest ABI registry, native markers, ARM disassembly and isolated builds"
+    "agent12": "Guest ABI, particle markers and shader upload analysis"
   },
   "completed_optimizations": [
     "ARM DXT upload packing. Eight unaligned differential tests. 128x128 ARM instructions fell from 333370 to 137147 and 382522 to 135995 for 8 and 16 byte blocks.",
@@ -51,7 +51,10 @@
     "Explicit scaled targets, four selectable internal sizes, three presets, model lookup fast path and distance detail guard.",
     "x87 TOP range metadata with X87_NOTOPRANGE escape hatch. Synthetic SR differential tests and real shaderapidx9 before/after builds. Static ARM instructions 187376 to 186409 with matching exported symbols. CPU38 uses this one regenerated module.",
     "FRSTOR previously loaded slots relative to the old TOP. CPU39 restores environment first. Pre-fix host assertion reproduced, fixed all 64 incoming and saved TOP combinations with x86 hardware reference under GCC and Clang.",
-    "Native ABI contract registry and profile markers, bulk I/O, queue waits, memory and game phase reports."
+    "Native ABI contract registry and profile markers, bulk I/O, queue waits, memory and game phase reports.",
+    "9e58d19 packs only active stream addresses. Host GameOS queue fixture 81227136 to 79793904 bytes, stock 151738144 to 149168240. See perf/pairs.json for full game measurements.",
+    "f59ddea enables opt-in float register writes directly into GXM scratch. Full-size, sparse, shader-defined and bounded destinations tested against a staging reference.",
+    "2f8ec6b opt-in guest REP tail pass reduced the shader upload path by five ARM instructions and one external call on each of 36 modeled uploads. The instruction count excludes callee bodies."
   ],
   "failed_experiments": [
     "CPU36 reduced resolution missed tail regression gates on both maps. Keep overrides opt-in.",
@@ -59,10 +62,15 @@
     "ARM -O3 grew sample text. Default PGO link lacks gcov helpers. No compiler flag change.",
     "External SIGTERM during beach37 and city37b startup. Partial logs retained. Retried under new labels.",
     "CPU39 BEACH showed 6.59 FPS 1% low and 138.31 ms p99. The repeat reached 8.14 and 118.82 ms. Preserve both, investigate tail variability and keep PERFORMANCE optional.",
-    "Unrestricted FSINCOS substitution grew a live-stack ARM fixture from 4 to 80 bytes. Restrict it to same-block paired float pops."
+    "Unrestricted FSINCOS substitution grew a live-stack ARM fixture from 4 to 80 bytes. Restrict it to same-block paired float pops.",
+    "trig01_paired missed CITY mean FPS and p95 gates and BEACH p99. Keep X87_SINCOS off.",
+    "The first packaging process for trig01_paired was interrupted. The retry used identical runtime hashes. Interrupted tree preserved separately.",
+    "beach40 versus BEACH_trig01_control exceeded threshold for p99_ms.",
+    "Stopped city40 after frame 300 before the measured window. The laptop reported 9% battery and all four host cores near 800 MHz. Partial output is in build/bench/runs/city40/power-limit.txt. No FPS accepted."
   ],
   "pending_experiments": [
-    "Use the matched engine control and paired builds to measure the experimental FSINCOS lowering. The engine A/B driver has passed shell syntax and invalid-label checks only.",
+    "Retest CITY CPU40, CPU41 and CPU42 on AC power. Capture BEACH CPU42, rain controls and the CITY marker profile. Check every regression before promotion.",
+    "Compare rain_full and rain_half on BEACH. Preserve all three emitter children. Keep Linux case diagnostics isolated because the loose patch references unresolved rainfog.",
     "Repeat matched quality A/B runs and inspect CPU37 particle density in motion. Evaluate cold and warm caches separately.",
     "Confirm each diagnostic cvar took effect using independent camera, draw and simulation counters. Check other resolutions on device before dynamic scaling.",
     "BEACH profiled on prof35. Profile CITY on matching modules and validate any candidate replacement against the original guest, including carry and FP edge cases.",
@@ -132,9 +140,89 @@
         "vtmb.vpk": "e0ea916bc01d9e62a8e749c30ce34cf42fd9bda3cd07d37d115441770bac891d",
         "vtmb_ru.vpk": "4d0d30f5773ae1dce4c32e80aca27010fd03568161fbf8121fbb4b372d71f517"
       }
+    },
+    "trig01_control": {
+      "info": {
+        "commit": "5bb60a5a7a0de310543d62107225669709f47280",
+        "X87_OUT": "trig01_control",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/trig01_control",
+      "sha256": {
+        "vtmb.elf": "b7f1a3f61c3342ea53b29e834cf2ba57eaf87c1823c2fddf74cd7c9dbc8e9ae3",
+        "vtmb.velf": "c098acedf07683cea8071c36cb81c9171bd787a101e2ed3ae6b59b4c0f56ffef",
+        "eboot.bin": "58dc9a72b79d6cd7a299c6bb0c614882cca5d15e37a768a0796f49a4f11c84b5",
+        "vtmb.vpk": "086758c6620801cb3da746b5ea2a8c39a1528b9edc88f2e45fa024fdf4a34228",
+        "vtmb_ru.vpk": "544e5d4896be2e46be11ff481f79f24d68359b39174e9f13ca5fe2ebe612d898"
+      }
+    },
+    "trig01_paired": {
+      "info": {
+        "commit": "ab44ad050c1cdda23029295a819127e97c0fb158",
+        "X87_OUT": "trig01_paired",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/trig01_paired",
+      "sha256": {
+        "vtmb.elf": "798492fdccab354c5c7616beae050106d9da26a48ef887785bfcfc8444df1d01",
+        "vtmb.velf": "f96bf8f3169ab134b3235d3d26656d0a29df71c2bcf97051ccb9ae1eae51a0a6",
+        "eboot.bin": "40939b304488ed1550e3488707b89ba79801196781b0d7e96a71ba2d758e283e",
+        "vtmb.vpk": "9a77334a36f91df9d011e88a8f2f4ebdb7760c5799f9fb139e012ae99b5aca84",
+        "vtmb_ru.vpk": "ae5add6bc35aaf0360b94866e1addb598045ba88572fec22c5e7c70d86181c06"
+      }
+    },
+    "cpu40": {
+      "info": {
+        "commit": "9e58d1912bd1595369960bba9c36e19e95081c85",
+        "X87_OUT": "trig01_control",
+        "JOBS": "2",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu40",
+      "sha256": {
+        "vtmb.elf": "40be32a055132ab2576955faa9b002635573a8b7b7ef76a0d643385407dfa190",
+        "vtmb.velf": "e230f8756e67ce865b3eede465c3485b62b362fd75d79a93631093819061a479",
+        "eboot.bin": "b92731a86b254d511f3f1afafe988f227cd5e5650cd74754872d3656f55293f8",
+        "vtmb.vpk": "76fec3b6ad704a2aab472b2f3f96d829bde3b4963b429f2e851f2fa76954530e",
+        "vtmb_ru.vpk": "d5d49f7cd7605eb71f8a7b8a75f6a836656c5ffd4c571ca06829c68aaa489de5"
+      }
+    },
+    "cpu41": {
+      "info": {
+        "commit": "53145a0ae49677928c73d150af08d6aad43047b3",
+        "X87_OUT": "trig01_control",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu41",
+      "sha256": {
+        "vtmb.elf": "149848a20cd47890e01c46c042663d946e6cee85628581a488a253bcf6cff454",
+        "vtmb.velf": "9d060a21553e7aa13648caad49df07cace3c2f6c13b901292857e62f3d51bd79",
+        "eboot.bin": "9a5d524b5af79b00f978a12813702ef36f943568c691bfc1a76c9e70db81813c",
+        "vtmb.vpk": "1e971b4df45189bb703c019f336e7aef818b84b712eafec870a20ba0e3139800",
+        "vtmb_ru.vpk": "5a6b4c88597af5a4c297fba7d676c2a0bd0c23fb1d5d0b4a8ada7f5f3f994cb6"
+      }
+    },
+    "cpu42": {
+      "info": {
+        "commit": "2f8ec6b37830b6b699148712abd2ffcff59d6dc7",
+        "X87_OUT": "guest42",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk"
+      },
+      "path": "build/bench/cpu42",
+      "sha256": {
+        "vtmb.elf": "763609eaed4d1b1d233023b77047ceadef33b21db2047e077d8e9c507166a470",
+        "vtmb.velf": "c44cf55443b4bf1c5e144610eb2efe7aaf76cb78eabac0b24565c0de0b6e4059",
+        "eboot.bin": "6b918d5f447934a5e5565c01bf04d1e069ce4c7988186f4a5f5aa137ab1a640e",
+        "vtmb.vpk": "e55002f336a68acd56ba52092e5df6c1bbf396aef85776ad475149a376863329",
+        "vtmb_ru.vpk": "9df60060fa24031bf05e41558023bc73d8fefe9a8a0e7a4b5e862552e1045146"
+      }
     }
   },
-  "last_successful_build": "cpu39",
+  "last_successful_build": "cpu42",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -149,7 +237,13 @@
       "beach37full",
       "beach38",
       "beach39",
-      "beach39repeat"
+      "beach39repeat",
+      "CITY_trig01_control",
+      "CITY_trig01_paired",
+      "BEACH_trig01_control",
+      "BEACH_trig01_paired",
+      "beach40",
+      "beach41"
     ],
     "summary": "perf/summary.json",
     "log_directory": "build/bench/runs",
@@ -158,11 +252,17 @@
     "hardware": null,
     "emulator": "Vita3K SDL Vulkan Xvfb, v-sync, +fps_max 240",
     "mod": "Unofficial_Patch_RU",
-    "guest_objects": "x87cpu35, CPU38 and CPU39 substitute shaderapidx9",
-    "threshold_pct": 5
+    "guest_objects": "CPU40 and CPU41 match trig01_control. CPU42 changes shaderapidx9 only.",
+    "threshold_pct": 5,
+    "switches": {
+      "trig01": "--ring 3 --reuse",
+      "cpu40": "--ring 3 --reuse",
+      "cpu41": "--ring 3 --reuse --direct-uniforms",
+      "cpu42": "--ring 3 --reuse --direct-uniforms"
+    }
   },
-  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat",
-  "next_executable_action": "sh tools/vita_benchmark/engine_ab.sh trig01",
+  "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41",
+  "next_executable_action": "sh tools/vita_benchmark/resume42.sh",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -282,23 +382,32 @@
   "timing_limits": [
     "One run per configuration and scene except for BEACH CPU39. No matched repeated hardware data.",
     "Idle spawn tests vary in NPC and HUD state. PERFORMANCE is softer at 480x272 and rain is less prominent. Full-quality controls are at the 854x480 guest size.",
-    "Recurring emulator SIGSEGV log lines and a dropped 32x32 texture relock warning need investigation. CPU35 exhibits both. No guest crash was logged within completed samples.",
+    "Vita3K Dynarmic logs host signals before forwarding to the memory handler. These lines alone do not prove a guest crash. The 32x32 relock warning predates CPU35. Investigate partial and read-only texture access.",
     "The guest cap is 240 and emulator v-sync is enabled. No uncapped data.",
-    "No measured GPU or exclusive guest/native CPU time. No device tests or long-run save checks. Other resolutions, scenarios and diagnostic toggles await live validation."
+    "No measured GPU or exclusive guest/native CPU time. No device tests or long-run save checks. Other resolutions, scenarios and diagnostic toggles await live validation.",
+    "Host CPU clocks were not recorded for the earlier complete captures. Repeat controls on AC power. Do not rank the interrupted CITY run."
   ],
   "validation": {
     "runtime": "sh tools/vita_benchmark/test.sh",
-    "host_python_tests": 28,
+    "host_python_tests": 39,
     "x87_restore": "64 stack rotations against x86-64 x87 with GCC and Clang",
     "x87_top": "240 differential runs, zero differences in latest check",
     "markers": "build/bench/runs/beachprof/hotspots.json",
-    "device": null
+    "device": null,
+    "arm_trace": "build/a02/env/bin/python tools/x87/trace_constant.py build/guest38/vita/shaderapidx9.o build/guest42/vita/shaderapidx9.o",
+    "pairs": "perf/pairs.json",
+    "host_log": "build/bench/host42repeat.log",
+    "resume_script": "shell syntax only",
+    "uniform_copy": "1024 boundary and bitwise register tests with ASan and UBSan",
+    "guest_traces": "48/48 identical shader upload traces with mocked external calls and 36 fewer zero-length calls"
   },
   "generator_experiment": {
     "commit": "de70aef0d109991e3a5e0bf568e0a4e0ae9ebc8a",
     "switch": "X87_SINCOS=1",
     "default": false,
-    "included_in_vpk": false,
+    "included_in_vpk": [
+      "trig01_paired"
+    ],
     "marker": "loc_200CC960",
     "fixture_balanced_bytes": [
       112,
@@ -319,6 +428,35 @@
       9784
     ],
     "artifacts": "build/sincos-engine.LVznVdMx",
-    "fps": null
+    "fps": {
+      "CITY_trig01_control": 16.026060511199276,
+      "CITY_trig01_paired": 15.10220416669813,
+      "BEACH_trig01_control": 9.524708701666718,
+      "BEACH_trig01_paired": 9.410787091176292
+    },
+    "control": "trig01_control",
+    "source_match": true,
+    "verified_bitcode": [
+      "4e1006f091e89dd8b1becf2d0aff0ded4eafbdd6f607129a228d0cacf84e08e4",
+      "4f7903d6063aa381a3ac5a67059ea7eb8d56f5185a4aae7544361975e099ce2e"
+    ]
+  },
+  "compare": "python3 tools/vita_benchmark/pairs.py CITY_trig01_control/CITY_trig01_paired BEACH_trig01_control/BEACH_trig01_paired BEACH_trig01_control/beach40 beach40/beach41",
+  "rep_tail": {
+    "commit": "2f8ec6b",
+    "switch": "X87_REP_TAIL=1",
+    "default": false,
+    "object": "build/guest42/vita/shaderapidx9.o",
+    "marker": "loc_2A01D100",
+    "sites": 2,
+    "arm_symbol_bytes": [
+      404,
+      384
+    ],
+    "register_fixtures": 65536,
+    "negative_tests": 5,
+    "arm_traces": 48,
+    "arm_uploads": 36,
+    "arm_external_calls_modeled": true
   }
 }
