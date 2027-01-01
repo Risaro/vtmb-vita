@@ -2,9 +2,26 @@
 
 Read `perf/optimization-state.json` for the latest experiment and executable command. Check `git status --short`, `perf/RESULTS.md` and `perf/summary.json` before rebuilding. Preserve the existing game data, saves, captures and matching binaries. Keep proprietary modules, VPKs, logs, disassembly and screenshots local.
 
+## Native engine experiments
+
+Work on `experiment/native-engine46`. Keep CPU46 and its VPKs intact. Read [the engine measurements](perf/ENGINE.md), [the ARM audit](perf/arm-sites.json) and [the trial report](perf/native-engine.json). The combined track and constraint trial failed frame pacing. It remains isolated. The separate server trial changes only Vampire guest objects relative to CPU46 and explicitly builds the original CPU46 runtime.
+
+Use these checks for the existing captures. The engine report returns 1 for the recorded regression. A missing measurement or mismatched workload must be investigated before accepting any candidate.
+
+```sh
+export VITASDK=${VITASDK:-$HOME/vitasdk}
+export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
+sh tests/x87_native_gate.sh
+PYTHON=build/a02/env/bin/python sh tests/particle_fast.sh
+sh tests/model_fast.sh
+python3 tools/vita_benchmark/engine_report.py
+```
+
+For a fresh build with local guest46 inputs and no existing output directories use `sh tools/vita_benchmark/build_native_trial.sh`. The two independent mask bits select track updates and model constraints. Verify the branch at `build/bench/laneA` contains a282a04 before a fresh `sh tools/vita_benchmark/build_server_trial.sh`. The latter checks all additional native hooks against the CPU46 list. Keep the original sentinel for all unrelated indirect calls. Never reuse build labels for a different binary.
+
 ## Current diagnostic branches
 
-Keep the release reference at `baseline/cpu46` (830ae91). The runtime on `master` has the same tree. Work from `profile/coordinator` for frame profiling. Read [the timing tables](perf/breakdown.md) and [the saved state](perf/optimization-state.json). All diagnostic captures are excluded from release rankings. No physical device was measured in this stage.
+Keep the release reference at `baseline/cpu46` (830ae91). The runtime on `master` has the same tree. The sampling runtime is preserved on `profile/coordinator` at 8ab0c98. The latest analysis scripts are on the experimental branch. Read [the timing tables](perf/breakdown.md) and [the saved state](perf/optimization-state.json). All diagnostic captures are excluded from release rankings. No physical device was measured in this stage.
 
 Use the current repository and existing artifacts first. These commands check completed runs and resume missing ones. The disposable Vita3K profile, game installation, VitaSDK and LLVM setup are described below. Keep the host plugged in. Avoid concurrent compilers or other benchmarks during measurements. Keep any interrupted capture and its corresponding TSV under a distinct archive name before retrying.
 
@@ -12,29 +29,29 @@ Use the current repository and existing artifacts first. These commands check co
 set -e
 export VITASDK=${VITASDK:-$HOME/vitasdk}
 export PATH="$VITASDK/bin:$HOME/.local/opt/LLVM-23.1.7-Linux-X64/bin:$PATH"
-for id in cpu46 phases46 attrib46 stack46; do
+for id in cpu46 phases46 attrib46 lanes46; do
     (cd build/bench/$id && sha256sum -c artifacts.sha256)
     sha256sum --quiet -c build/bench/$id/modules.sha256
 done
 sh tools/vita_benchmark/breakdown.sh
-sh tools/vita_benchmark/isolate.sh stack46 stack46 tree
-python3 tools/vita_benchmark/stack_report.py stack46 stack46_BEACH_call_tree stack46_CITY_call_tree
+sh tools/vita_benchmark/isolate.sh lanes46 lanes46 tree
+python3 tools/vita_benchmark/stack_report.py lanes46 lanes46_BEACH_call_tree lanes46_CITY_call_tree
 sh tools/vita_benchmark/isolate.sh attrib46 attrib46 beach
 sh tools/vita_benchmark/phase_report.sh
 sh tools/vita_benchmark/test.sh
 ```
 
-The phase build overlays `8b5b773` from profile/laneA and `45cfa72` from profile/laneC on coordinator commit `465b45c`. The attribution build uses `7bb1b66` for C and the runtime at `9ae7f81`. The current stack build uses the generator on profile/laneB with thread stack range checks. The first tree46 build used the previous runtime at `9ae7f81`. Its sample window ran nearly ten times slower. The partial result is deliberately excluded. Use the saved source snapshots and manifests for exact comparisons. Keep any new builds in fresh directories. When recreating the setup with no profiling builds present, first prepare guest46 as described below, then run the following from the coordinator with the lane branches available.
+The phase build overlays `8b5b773` from profile/laneA and `45cfa72` from profile/laneC on coordinator commit `465b45c`. The attribution build uses `7bb1b66` for C and the runtime at `9ae7f81`. The current lanes46 stack build uses the generator on profile/laneB with thread stack range checks and per-thread accounting. The superseded stack46 reader lost 29,378 of 45,712 game ticks on BEACH. Do not mix samples from different readers. The first tree46 build used the previous runtime at `9ae7f81`. Its sample window ran nearly ten times slower. The partial result is deliberately excluded. Use the saved source snapshots and manifests for exact comparisons. Keep any new builds in fresh directories. When recreating the setup with no profiling builds present, first prepare guest46 as described below, then run the following from the coordinator with the lane branches available.
 
 ```sh
 git worktree add --detach build/bench/laneB deec7e7
 (cd build/bench/laneB && mkdir -p build/tools && sh tools/x87/build.sh && sh tests/x87_tree.sh)
 PROFILE_A=8b5b773 PROFILE_C=45cfa72 X87_OUT=guest46 sh tools/vita_benchmark/build.sh phases46
 PROFILE_A=8b5b773 PROFILE_C=7bb1b66 PROFILE_ELF_ONLY=1 X87_OUT=guest46 sh tools/vita_benchmark/build.sh attrib46
-sh tools/vita_benchmark/build_tree.sh stack46
+sh tools/vita_benchmark/build_tree.sh lanes46
 ```
 
-The tree sampler covers translated engine, StudioRender, MaterialSystem and shaderapidx9 functions and selected runtime and D3D9 sources. It samples both lanes over presents 360–540. Waits, callbacks, uninstrumented children and probe overhead affect the estimates. Treat tail transfers as replacements of the current stack entry. Validate the symbol slide, lost samples and stack errors before using the rankings. To collect ARM disassembly against uninstrumented CPU46 use a fresh output directory with `python3 tools/vita_benchmark/hot_arm.py build/bench/cpu46/vtmb.elf build/bench/arm-next build/bench/runs/stack46_{BEACH,CITY}_call_tree/tree.json` in Bash or Zsh. Keep raw disassembly local. For the isolated instruction-count fixture see [the BSP trace](tools/vita_benchmark/guest_trace.md).
+The tree sampler covers translated engine, StudioRender, MaterialSystem and shaderapidx9 functions and selected runtime and D3D9 sources. It samples both lanes over presents 360–540. Waits, callbacks, uninstrumented children and probe overhead affect the estimates. Treat tail transfers as replacements of the current stack entry. Validate the symbol slide, lost samples and stack errors before using the rankings. To collect ARM disassembly against uninstrumented CPU46 use a fresh output directory with `python3 tools/vita_benchmark/hot_arm.py build/bench/cpu46/vtmb.elf build/bench/arm-next build/bench/runs/lanes46_{BEACH,CITY}_call_tree/tree.json` in Bash or Zsh. Keep raw disassembly local. For the isolated instruction-count fixture see [the BSP trace](tools/vita_benchmark/guest_trace.md).
 
 ## Earlier CPU35–46 series
 

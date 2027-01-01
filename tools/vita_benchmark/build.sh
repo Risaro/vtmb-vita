@@ -10,7 +10,7 @@ export X87_OUT="${X87_OUT:-x87cpu35}" VITASDK="${VITASDK:-$HOME/vitasdk}"
 export PATH="$VITASDK/bin:$PATH"
 unset SKIP NATIVE NO_VPK EXTRA_LDFLAGS PYTHONOPTIMIZE
 if [ "${PROFILE_ELF_ONLY:-0}" = 1 ]; then
-    test -n "${PROFILE_A:-}${PROFILE_C:-}${TREE_PROFILE:-}${ENGINE_TRIAL:-}"
+    test -n "${PROFILE_A:-}${PROFILE_C:-}${TREE_PROFILE:-}${ENGINE_TRIAL:-}${CPU46_RUNTIME:-}"
     export NO_VPK=1
 fi
 commit=$(git rev-parse HEAD)
@@ -32,7 +32,13 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
     llc --version | head -n 3
     work=$OUT_DIR/source
     mkdir -p "$work/build" "$work/tools"
-    if [ "${BASELINE:-0}" = 1 ]; then
+    if [ "${CPU46_RUNTIME:-0}" = 1 ]; then
+        base=$(git rev-parse --verify '830ae91^{commit}')
+        printf 'runtime=%s\n' "$base" >> "$OUT_DIR/build.info"
+        git archive "$base" runtime third_party tools/build_runtime.sh > "$work/runtime.tar"
+        tar -xf "$work/runtime.tar" -C "$work"
+        rm "$work/runtime.tar"
+    elif [ "${BASELINE:-0}" = 1 ]; then
         base=$(git rev-parse --verify '897d55f^{commit}')
         probe=$(git rev-parse --verify 'b9c5ebb^{commit}')
         printf 'runtime=%s\nprobe=%s\n' "$base" "$probe" >> "$OUT_DIR/build.info"
@@ -55,7 +61,10 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 25 "$OUT_DIR/build.log" >&2; fi' E
         git show "$PROFILE_C:runtime/bl_studio.c" > "$work/runtime/bl_studio.c"
         printf 'PROFILE_C=%s\n' "$(git rev-parse "$PROFILE_C")" >> "$OUT_DIR/build.info"
     fi
-    cp tools/build_runtime.sh tools/link.sh tools/pack_gameos.py "$work/tools/"
+    if [ ! -f "$work/tools/build_runtime.sh" ]; then
+        cp tools/build_runtime.sh "$work/tools/"
+    fi
+    cp tools/link.sh tools/pack_gameos.py "$work/tools/"
     ln -s "$root/reference" "$work/reference"
     ln -s "$root/build/tools" "$work/build/tools"
     ln -s "$root/build/$X87_OUT" "$work/build/$X87_OUT"

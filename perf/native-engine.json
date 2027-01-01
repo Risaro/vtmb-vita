@@ -1,0 +1,297 @@
+[
+  {
+    "workload_flags": [],
+    "scene": "BEACH",
+    "before": "traps46_BEACH",
+    "after": "native46_BEACH_production",
+    "regressions": [
+      "fps_1pct_low"
+    ],
+    "change_pct": {
+      "fps_avg": -2.3484929789871156,
+      "fps_median": -2.103623504482144,
+      "fps_1pct_low": -12.715197968882864,
+      "frame_ms": 2.4049736154934553,
+      "p95_ms": 2.015315031388143,
+      "p99_ms": 4.417653998903259,
+      "worst_ms": 27.83711121525294,
+      "draws": -0.012337273645290914,
+      "triangles": 0.06984501479627703,
+      "render_ms": 1.0543853057695562,
+      "present_ms": -26.612567623803585
+    },
+    "metrics": {
+      "fps_avg": [
+        9.373450817562144,
+        9.153315983222887
+      ],
+      "frame_ms": [
+        106.68429583333334,
+        109.250025
+      ],
+      "fps_1pct_low": [
+        8.279173738460901,
+        7.226460407427838
+      ],
+      "p95_ms": [
+        117.401,
+        119.767
+      ],
+      "p99_ms": [
+        120.358,
+        125.675
+      ],
+      "draws": [
+        911.8708333333333,
+        911.7583333333333
+      ],
+      "triangles": [
+        184742.36666666667,
+        184871.4
+      ],
+      "render_ms": [
+        11.489316666666667,
+        11.610458333333334
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        1291961.9333333333,
+        1298096.6
+      ],
+      "staging_saved_bytes_per_frame": [
+        1882568.4,
+        1882547.6
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        1700.5,
+        1700.5
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        2780.0208333333335,
+        2761.1875
+      ],
+      "cache_locked_checks_per_frame": [
+        323.8041666666667,
+        284.92083333333335
+      ]
+    },
+    "warmup_271_300": {
+      "mask": 3,
+      "particle": [
+        348375,
+        371706
+      ],
+      "model": [
+        1798,
+        1798
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 1,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.47,
+      "mean_contrast_delta": 0.27
+    },
+    "host": [
+      {
+        "samples": 13,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2816,
+        "max_mhz": 2978
+      },
+      {
+        "samples": 13,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2749,
+        "max_mhz": 2837
+      }
+    ],
+    "memory": [
+      {
+        "newlib_peak_kib": 10187,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "scratch_peak_kib": 2480,
+        "oom_logged": false
+      },
+      {
+        "newlib_peak_kib": 10187,
+        "cdram_pool_peak_kib": 58510,
+        "mapped_pool_peak_kib": 13312,
+        "scratch_peak_kib": 2495,
+        "oom_logged": false
+      }
+    ],
+    "rejected_for": [],
+    "observed_ms_saved": -2.5657291666666566,
+    "observed_time_reduction_pct": -2.404973615493461,
+    "meets_ten_percent_screen": false
+  },
+  {
+    "workload_flags": [],
+    "scene": "CITY",
+    "before": "traps46_CITY",
+    "after": "native46_CITY_production",
+    "regressions": [
+      "fps_1pct_low",
+      "p99_ms"
+    ],
+    "change_pct": {
+      "fps_avg": -0.6017157842603593,
+      "fps_median": 1.0022900146329228,
+      "fps_1pct_low": -9.577006279165644,
+      "frame_ms": 0.6053583208281088,
+      "p95_ms": 3.8571020149411606,
+      "p99_ms": 10.375104712854078,
+      "worst_ms": 10.327804878048784,
+      "draws": 1.3855503038487482,
+      "triangles": 1.9978447987834214,
+      "render_ms": 1.3540369189174672,
+      "present_ms": 48.61538461538461
+    },
+    "metrics": {
+      "fps_avg": [
+        15.556578400585394,
+        15.462972012858234
+      ],
+      "frame_ms": [
+        64.2814875,
+        64.67062083333333
+      ],
+      "fps_1pct_low": [
+        9.98209876953996,
+        9.026112543588601
+      ],
+      "p95_ms": [
+        80.449,
+        83.552
+      ],
+      "p99_ms": [
+        96.693,
+        106.725
+      ],
+      "draws": [
+        462.8125,
+        469.225
+      ],
+      "triangles": [
+        118473.08333333333,
+        120839.99166666667
+      ],
+      "render_ms": [
+        6.3926125,
+        6.479170833333334
+      ]
+    },
+    "subsystems": {
+      "queue_bytes_per_frame": [
+        479835.4666666667,
+        487580.0
+      ],
+      "staging_saved_bytes_per_frame": [
+        1029670.6,
+        1045304.0666666667
+      ],
+      "scratch_flushes": [
+        0,
+        0
+      ],
+      "uniforms_kib_per_frame": [
+        924.0,
+        939.25
+      ],
+      "segment_wait_ms": [
+        0.0,
+        0.0
+      ],
+      "cache_slots": [
+        64,
+        64
+      ],
+      "cache_checks_per_frame": [
+        3195.0333333333333,
+        3245.3625
+      ],
+      "cache_locked_checks_per_frame": [
+        337.42083333333335,
+        326.51666666666665
+      ]
+    },
+    "warmup_271_300": {
+      "mask": 3,
+      "particle": [
+        2286,
+        2831
+      ],
+      "model": [
+        1346,
+        1346
+      ]
+    },
+    "visual": {
+      "tiles": 98,
+      "dark_tiles": 0,
+      "flat_tiles": 2,
+      "flags": [],
+      "changed_tiles": 0,
+      "blackened_tiles": 0,
+      "mean_max_channel_delta": 0.92,
+      "mean_contrast_delta": 0.66
+    },
+    "host": [
+      {
+        "samples": 7,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2800,
+        "max_mhz": 2870
+      },
+      {
+        "samples": 8,
+        "ac_throughout_samples": true,
+        "min_mhz": 2700,
+        "median_mhz": 2825,
+        "max_mhz": 2895
+      }
+    ],
+    "memory": [
+      {
+        "newlib_peak_kib": 11580,
+        "cdram_pool_peak_kib": 64512,
+        "mapped_pool_peak_kib": 16178,
+        "scratch_peak_kib": 1247,
+        "oom_logged": false
+      },
+      {
+        "newlib_peak_kib": 11585,
+        "cdram_pool_peak_kib": 64512,
+        "mapped_pool_peak_kib": 16178,
+        "scratch_peak_kib": 1247,
+        "oom_logged": false
+      }
+    ],
+    "rejected_for": [],
+    "observed_ms_saved": -0.38913333333333355,
+    "observed_time_reduction_pct": -0.6053583208281134,
+    "meets_ten_percent_screen": false
+  }
+]

@@ -29,14 +29,14 @@
   },
   "accepted_release": null,
   "hardware_gate": "No attached Vita. Confirm sustained 30 FPS, memory headroom, pacing, rendering and saves on device.",
-  "current_bottleneck": "CPU46 diagnostic BEACH screen phase 86.57 ms of 109.94 ms, including 23.91 ms in StudioRender and 4.88 ms in producer draw callbacks with overlap. CITY screen 42.94 ms and server 23.88 ms. GPU execution time is unavailable. The 734.25 BEACH draws suppressed by the entity switch include 340.78 removed by the static prop switch alone. Only one adjacent pair per frame passes contiguous-index candidate checks.",
+  "current_bottleneck": "BEACH render preparation and particle simulation. 23.69–23.91 ms in DrawModel across two scoped runs. The particle parent leads two stack samples and the earlier marker profile. The native track and constraint trial missed both scene gates. CITY server callback forwards into Vampire GameFrame. Busy frame and coverage details in perf/ENGINE.md. No precise GPU or isolated x87 and EFLAGS duration available.",
   "agent_assignments": {
     "agent01": "Dashboard and gating with per-capture Linux host power telemetry",
-    "agent02": "Branch B, ARM BSP trace and translated guest function stack sampler",
+    "agent02": "Particle interpolation native gate and ARM differential tests",
     "agent03": "x87 TOP metadata, strict fallbacks and differential tests",
-    "agent04": "Branch A, GXM submission timing and draw compatibility",
+    "agent04": "Server simulation bridge, checked caller signatures and time precision",
     "agent05": "Shader cache and compile stall attribution",
-    "agent06": "Branch C, studio instance timing, command ownership and material pass tracing",
+    "agent06": "StudioRender point constraint kernel and differential checks",
     "agent07": "Separate guest, kernel and GPU memory accounting",
     "agent08": "Queue waits, thread affinity evidence and buffer batching",
     "agent09": "Bulk read stall measurements",
@@ -83,7 +83,8 @@
     "The packed half-density rain diagnostic showed much less visible rain. The three child names were requested in both diagnostics. Power changed during the half-density run. Exclude both diagnostics from release comparisons. No game assets shipped or modified outside the disposable profiles.",
     "b71449b restored the CPU46 runtime. The CPU47 experiment remains on experiment/cpu47-paging. In the reverse pair CPU47 averaged 14.99 vs 13.43 FPS, but the control rendered 125935 vs 119021 triangles per frame. The first pair showed a 1% low regression. No repeatable loading or pacing gain established.",
     "A recheck47_BEACH attempt ended with process status 143 near frame 180. Preserved under build/bench/runs/recheck47_BEACH_interrupted. The completed retry uses the original label. No cause assigned.",
-    "cpu46final source and module hashes matched CPU46, but an absolute path in bl_gdi.o changed the linked binary. No runtime timing assigned to cpu46final."
+    "cpu46final source and module hashes matched CPU46, but an absolute path in bl_gdi.o changed the linked binary. No runtime timing assigned to cpu46final.",
+    "native46 on e5e9d59 ran both native handlers in both scenes. BEACH 1% low fell from 8.28 to 7.23 FPS. CITY 1% low fell from 9.98 to 9.03 and p99 rose from 96.69 to 106.73 ms. Isolated, do not release."
   ],
   "pending_experiments": [
     "Profile server and client work on CPU46 with repeatable NPC activity. Compare projected working sets and memory headroom during CITY and BEACH transitions on a physical GameOS Vita.",
@@ -416,9 +417,45 @@
       "diagnostic": true,
       "guest": "tree46",
       "runtime": "runtime/bl_tree.c with checked stack bounds"
+    },
+    "lanes46": {
+      "info": {
+        "commit": "23d6cb056a1399f0e1c7fa6c5052a7f879297d43",
+        "X87_OUT": "tree46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": "."
+      },
+      "path": "build/bench/lanes46",
+      "sha256": {
+        "vtmb.elf": "a36d07e425b74c8e6ee11fc02696131a0f91ca606e5106ebad422b86282e8055",
+        "vtmb.velf": "7e272157890f978b1ddd5fdf2df8d08db189bb7bfbd5ca4ac44ddc92cfeaf052",
+        "eboot.bin": "35b77782c681b5cd52e56e33b8f4682a983e67f9c1534c785696697de1c43e9e"
+      },
+      "diagnostic": true,
+      "isolated": true
+    },
+    "native46": {
+      "info": {
+        "commit": "e5e9d594ee73a29e4d5aad4c336dfdd398bab3ba",
+        "X87_OUT": "guestNative46",
+        "JOBS": "3",
+        "VITASDK": "/home/liksa/vitasdk",
+        "VITA_MACRO_ROOT": ".",
+        "ENGINE_TRIAL": "1",
+        "TREE_PROFILE": "0"
+      },
+      "path": "build/bench/native46",
+      "sha256": {
+        "vtmb.elf": "e99e0cb61ec2db16cb084d4e1e67437378f6d6e688293dffeb1fa8fb42105849",
+        "vtmb.velf": "eeab507edc6a3a8f7caa688589e9a1718a2548eb32db3554af4446bed624bffc",
+        "eboot.bin": "14cb4de4e3c83aa0db7b396cef533ae5d2e2ccc747aafa7b194a1b60f6832a1f"
+      },
+      "diagnostic": false,
+      "isolated": true
     }
   },
-  "last_successful_build": "stack46",
+  "last_successful_build": "native46",
   "benchmark_configuration": {
     "runs": [
       "city35",
@@ -491,7 +528,7 @@
     }
   },
   "refresh": "python3 tools/vita_benchmark/series.py city35 city36 city37c city37full city38 city39 beach35 beach36 beach37b beach37full beach38 beach39 beach39repeat CITY_trig01_control CITY_trig01_paired BEACH_trig01_control BEACH_trig01_paired beach40 beach41 city40ac city41 city42 beach42 rain42full rain42half city43 city44 beach44 beach43 visit45_BEACH_64 visit45_BEACH_512 visit45_CITY_512 visit45_CITY_64 traps46_CITY traps46_BEACH pack45_packed_full pack45_packed_half paging47_BEACH paging47_CITY scale47 recheck47_BEACH reverse47_CITY reverse46_CITY --host build/bench/clocks43.tsv build/bench/clocks45.tsv build/bench/clocks46.tsv build/bench/clocks47.tsv build/bench/pack45_packed_full.tsv build/bench/pack45_packed_half.tsv build/bench/scale47.tsv build/bench/recheck47.tsv build/bench/reverse47.tsv",
-  "next_executable_action": "sh tools/vita_benchmark/phase_report.sh",
+  "next_executable_action": "sh tools/vita_benchmark/isolate.sh server46 server46 server",
   "beach_profile": {
     "samples": 28212,
     "last_gxm_frames": [
@@ -934,6 +971,15 @@
       "host": "build/bench/proftests.log",
       "BSP": "8 pinned Unicorn cases passed",
       "static_images": "No changed tiles detected in 98 regions against CPU46 in either full profiling scene. Motion, timing, saves and physical Vita remain unverified."
+    },
+    "native46": {
+      "python_tests": 68,
+      "host_log": "build/bench/native46-tests.log",
+      "particle_guest_state_matches": 2795,
+      "particle_fallback": 5,
+      "model_cases_per_compiler": 2051,
+      "gate": "sentinel, continuation, original fallback and invalid symbol checked",
+      "server_preflight": "Two bridge tests passed. 11980 to 11982 hooks. No other hook additions or removals."
     }
   },
   "generator_experiment": {
@@ -1403,5 +1449,32 @@
       "outside_draw_model": 315.8583,
       "gpu_draws": 912.775
     }
+  },
+  "engine_trials": {
+    "reference": "cpu46",
+    "reference_branch": "baseline/cpu46@830ae91",
+    "candidate": "experiment/native-engine46@e5e9d59",
+    "native_inputs": [
+      "profile/laneB@2d1d2e5",
+      "profile/laneC@5c3ffef"
+    ],
+    "server_pair": "profile/laneA@a282a04",
+    "server_hooks": [
+      "1003BAD0",
+      "1003BDD0"
+    ],
+    "server_status": "Full hook delta verified, isolated build in progress",
+    "code_audit": "perf/arm-sites.json",
+    "profiles": "perf/stacks.json",
+    "measurements": "perf/native-engine.json",
+    "ranking_warning": "lanes46 samples include instrumentation and uninstrumented children. Check repeated leaders against lower overhead timers. Never apply absolute values directly to CPU46.",
+    "observed_production_savings_ms": {
+      "native46": {
+        "BEACH": -2.5657291666666566,
+        "CITY": -0.38913333333333355
+      }
+    },
+    "accepted_production_savings_ms": null,
+    "physical_vita": null
   }
 }

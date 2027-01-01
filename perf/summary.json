@@ -9040,5 +9040,42 @@
       }
     },
     "hardware": null
+  },
+  "engine_trials": {
+    "baseline": "cpu46",
+    "accepted": null,
+    "hardware": null,
+    "report": "perf/ENGINE.md",
+    "native46": {
+      "BEACH": {
+        "frame_ms": [
+          106.68429583333334,
+          109.250025
+        ],
+        "fps_avg": [
+          9.373450817562144,
+          9.153315983222887
+        ],
+        "ms_saved": -2.5657291666666566,
+        "regressions": [
+          "fps_1pct_low"
+        ]
+      },
+      "CITY": {
+        "frame_ms": [
+          64.2814875,
+          64.67062083333333
+        ],
+        "fps_avg": [
+          15.556578400585394,
+          15.462972012858234
+        ],
+        "ms_saved": -0.38913333333333355,
+        "regressions": [
+          "fps_1pct_low",
+          "p99_ms"
+        ]
+      }
+    }
   }
 }

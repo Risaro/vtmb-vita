@@ -15,6 +15,7 @@ case "${3:-gxm}" in
     phases) set -- 'BEACH profile_scene' 'BEACH no_draw_commands' 'BEACH no_static_props' 'BEACH no_entities' 'CITY profile_scene' 'CITY no_draw_commands';;
     tree) set -- 'BEACH call_tree' 'CITY call_tree';;
     models) set -- 'BEACH profile_scene' 'CITY profile_scene';;
+    server) set -- 'CITY production' 'BEACH production';;
     native) set -- 'BEACH production 3' 'CITY production 3';;
     native_control) set -- 'CITY production 0' 'BEACH production 0';;
     beach) set -- 'BEACH profile_scene';;
