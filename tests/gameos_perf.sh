@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/gameos
 compile_test() {
     extra=
+    if [ "$1" = constants ]; then extra=build/gameos/glsl_test.o; fi
     if [ "$1" = queue ]; then extra=runtime/d3d9/d3d9_pack.c; fi
     "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -pthread -no-pie -ffunction-sections -fdata-sections \
         -Wl,--gc-sections -DBL_GAMEOS -Iruntime -Iruntime/plat -Iruntime/d3d9 \
@@ -30,6 +31,9 @@ build/gameos/sticks_test
 "${CC:-cc}" -std=gnu11 -O2 -Wall -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -Iruntime -Iruntime/d3d9 -Iruntime/plat tests/vita_actions_test.c runtime/plat/input.c -o build/gameos/actions_test
 build/gameos/actions_test
+"${CC:-cc}" -std=gnu11 -O2 -Iruntime/d3d9 -c runtime/d3d9/d3d9_glsl.c -o build/gameos/glsl_test.o
+compile_test constants d3d9/d3d9_cg
+build/gameos/constants_test
 compile_test pack d3d9/d3d9_pack
 for mask in 1 3 7 13 15; do
     timeout 20 build/gameos/pack_test "$mask"

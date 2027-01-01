@@ -47,7 +47,9 @@
         if (r_ < 0 && said_++ < 4) plat_log("[gxm] line %d: " #f " -> %08x", __LINE__, r_); \
     } while (0)
 
-static int ready, frame_stats;
+static int ready, frame_stats, pack_constants, reuse_draw_state;
+static uint32_t flushes, peak_ring, reused_bindings;
+static unsigned long long uniform_bytes;
 static struct gxm_state_cache state_cache;
 static uint32_t hwnd;
 static SceGxmContext *ctx;
@@ -202,17 +204,32 @@ static void *scratch(uint32_t size)
     }
     void *p = ring + (frame % 3) * SEG + ring_at;
     ring_at += size;
+    if (frame_stats && ring_at > peak_ring) peak_ring = ring_at;
     return p;
 }
 
 // --- shaders --------------------------------------------------------------------------------------
+
+struct uniform_slot {
+    const SceGxmProgramParameter *p;
+    uint32_t offset, floats;
+    int native;
+};
+
+static struct uniform_slot slot_of(const SceGxmProgramParameter *p)
+{
+    if (!p) return (struct uniform_slot){0};
+    return (struct uniform_slot){p, sceGxmProgramParameterGetResourceIndex(p),
+        sceGxmProgramParameterGetArraySize(p) * sceGxmProgramParameterGetComponentCount(p),
+        sceGxmProgramParameterGetType(p) == SCE_GXM_PARAMETER_TYPE_F32};
+}
 
 struct shader {
     uint64_t hash;
     SceGxmProgram *prog;
     SceGxmShaderPatcherId id;
     uint32_t ubuf;
-    const SceGxmProgramParameter *c, *ci, *cb, *vp, *bump, *bumpl, *fogc, *fog, *alpha;
+    struct uniform_slot c, ci, cb, vp, bump, bumpl, fogc, fog, alpha;
     int8_t attr[16], samp[16];  // register or unit, -1 unused
     struct shader *next;
 };
@@ -367,8 +384,8 @@ static struct shader *shader_from_cg(const char *cg, int pixel)
     GXM(sceGxmShaderPatcherRegisterProgram(patcher, s->prog, &s->id));
     s->ubuf = sceGxmProgramGetDefaultUniformBufferSize(s->prog);
 #define P(n) sceGxmProgramFindParameterByName(s->prog, n)
-    s->c = P(pixel ? "pc" : "c"), s->ci = P(pixel ? "pci" : "ci"), s->cb = P(pixel ? "pcb" : "cb"), s->vp = P("bl_vp");
-    s->bump = P("bl_bump"), s->bumpl = P("bl_bumpl"), s->fogc = P("bl_fogc"), s->fog = P("bl_fog"), s->alpha = P("bl_alpha");
+    s->c = slot_of(P(pixel ? "pc" : "c")), s->ci = slot_of(P(pixel ? "pci" : "ci")), s->cb = slot_of(P(pixel ? "pcb" : "cb")), s->vp = slot_of(P("bl_vp"));
+    s->bump = slot_of(P("bl_bump")), s->bumpl = slot_of(P("bl_bumpl")), s->fogc = slot_of(P("bl_fogc")), s->fog = slot_of(P("bl_fog")), s->alpha = slot_of(P("bl_alpha"));
     for (int i = 0; i < 16; i++) {
         char n[8];
         snprintf(n, sizeof n, "a%d", i);
@@ -391,21 +408,32 @@ static struct shader *shader_from_glsl(const char *glsl, int pixel)
     return s;
 }
 
-static void uniform(uint32_t *buf, const SceGxmProgramParameter *p, const float *v, uint32_t floats)
+// Shader reflection is immutable. Query the layout once at registration.
+static inline void uniform(uint32_t *buf, const struct uniform_slot *slot, const float *v, uint32_t n)
 {
-    if (!p) return;
-    uint32_t room = sceGxmProgramParameterGetArraySize(p) * sceGxmProgramParameterGetComponentCount(p);
-    if (floats > room) floats = room;
-    if (sceGxmProgramParameterGetType(p) == SCE_GXM_PARAMETER_TYPE_F32)
-        memcpy(buf + sceGxmProgramParameterGetResourceIndex(p), v, floats * 4);
-    else GXM(sceGxmSetUniformDataF(buf, p, 0, floats, v));
+    if (!slot->p) return;
+    if (n > slot->floats) n = slot->floats;
+    if (slot->native) memcpy(buf + slot->offset, v, n * 4);
+    else GXM(sceGxmSetUniformDataF(buf, slot->p, 0, n, v));
 }
 
-static void uniform_int(uint32_t *buf, const SceGxmProgramParameter *p, const int32_t *v, uint32_t n)
+static inline void uniform_int(uint32_t *buf, const struct uniform_slot *slot, const int32_t *v, uint32_t n)
 {
-    if (!p) return;
-    uint32_t room = sceGxmProgramParameterGetArraySize(p) * sceGxmProgramParameterGetComponentCount(p);
-    memcpy(buf + sceGxmProgramParameterGetResourceIndex(p), v, (n < room ? n : room) * 4);
+    memcpy(buf + slot->offset, v, (n < slot->floats ? n : slot->floats) * 4);
+}
+
+static inline void registers(uint32_t *buf, const struct uniform_slot *slot, float values[][4],
+                             const struct cg_registers *map, uint32_t n)
+{
+    if (!slot->p) return;
+    if (map->count) {
+        n = map->count;
+        // Every source >= its destination and the list is strictly increasing.
+        if (n != map->extent)
+            for (unsigned i = 0; i < n; i++)
+                if (map->source[i] != i) memcpy(values[i], values[map->source[i]], 16);
+    }
+    uniform(buf, slot, values[0], n * 4);
 }
 
 // Patched programs: a vertex shader with its layout, a pixel shader with its blending.
@@ -776,14 +804,41 @@ again:;
     return t->valid ? t : t->cube ? &white_cube : &white;
 }
 
+// Scene-local snapshots of descriptors (a texture may have changed address
+// or sampler since its last use). Quads and scene switches invalidate both.
+static uint32_t bound_textures, bound_streams;
+static SceGxmTexture bound_texture[16];
+static const void *bound_stream[17];
+
+static void submit_texture(unsigned unit, const SceGxmTexture *texture)
+{
+    if (!reuse_draw_state || unit >= 16) {
+        GXM(sceGxmSetFragmentTexture(ctx, unit, texture));
+        return;
+    }
+    uint32_t bit = 1u << unit;
+    if ((bound_textures & bit) && !memcmp(&bound_texture[unit], texture, sizeof *texture)) {
+        if (frame_stats) reused_bindings++;
+        return;
+    }
+    int rc = sceGxmSetFragmentTexture(ctx, unit, texture);
+    if (rc < 0) {
+        bound_textures &= ~bit;
+        GXM(rc);
+        return;
+    }
+    bound_texture[unit] = *texture;
+    bound_textures |= bit;
+}
+
 static void bind_texture(unsigned unit, struct gtex *t, const uint32_t *ss)
 {
     // A texture keeps the last configured descriptor. A new upload clears
-    // its key. Always submit the binding and refresh the GPU lifetime.
+    // its key. Refresh GPU lifetime even when the binding is unchanged.
     t->seen = frame;
     uint32_t key = gxm_sampler_key(ss);
     if (t->sampler_key == key) {
-        GXM(sceGxmSetFragmentTexture(ctx, unit, &t->sampled));
+        submit_texture(unit, &t->sampled);
         return;
     }
     SceGxmTexture x = t->t;
@@ -802,7 +857,7 @@ static void bind_texture(unsigned unit, struct gtex *t, const uint32_t *ss)
     }
     t->sampled = x;
     t->sampler_key = key;
-    GXM(sceGxmSetFragmentTexture(ctx, unit, &t->sampled));
+    submit_texture(unit, &t->sampled);
 }
 
 // --- scenes ---------------------------------------------------------------------------------------------
@@ -819,7 +874,7 @@ static uint32_t scene_w, scene_h, nscenes, ndraws;
 static const struct shader *quad_vs, *clear_ps, *blit_ps, *display_ps;
 static int tone_enabled;
 static unsigned frame_scenes;
-static const SceGxmProgramParameter *clear_col;
+static struct uniform_slot clear_col;
 
 static SceGxmRenderTarget *render_target(uint32_t w, uint32_t h)
 {
@@ -855,6 +910,7 @@ static void flush_all(void)
     end_scene();
     sceGxmFinish(ctx);
     ring_at = 0;
+    flushes++;
     static unsigned long n;
     if (n++ < 5) plat_log("[gxm] a frame filled its %u MB of scratch memory", SEG >> 20);
     if (was) begin(c, d);
@@ -907,6 +963,7 @@ static void begin(struct obj *color, struct obj *depth)
     }
     t->seen = frame;
     state_cache.valid = 0;
+    bound_textures = bound_streams = 0;
     in_scene = 1, scene_color = color, scene_depth = depth, scene_w = t->w, scene_h = t->h, nscenes++, frame_scenes++;
 }
 
@@ -930,7 +987,6 @@ static void clip(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 #define IDENTITY_COUNT 128u
 static const uint16_t *identity_index;
 static uint32_t reused_indices, reused_programs;
-static int reuse_draw_state;
 
 // A rectangle in clip space with texture coordinates: clears, copies and the screen.
 static void quad(const struct shader *ps, SceGxmBlendInfo bi, int abgr, const float q[4], const float uv[4], float z, const float *color)
@@ -951,7 +1007,7 @@ static void quad(const struct shader *ps, SceGxmBlendInfo bi, int abgr, const fl
     if (color) {
         uint32_t *u = scratch(ps->ubuf ? ps->ubuf : 16);
         if (!u) return;
-        uniform(u, clear_col, color, 4);
+        uniform(u, &clear_col, color, 4);
         GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, u));
     }
     sceGxmSetVertexStream(ctx, 0, v);
@@ -964,6 +1020,7 @@ static const SceGxmBlendInfo opaque = { SCE_GXM_COLOR_MASK_ALL, SCE_GXM_BLEND_FU
 static void plain_state(void)
 {
     state_cache.valid = 0;
+    bound_textures = bound_streams = 0;
     sceGxmSetCullMode(ctx, SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(ctx, SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetFrontDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_DISABLED);
@@ -1104,6 +1161,8 @@ void gxm_render_init(uint32_t window)
     for (unsigned i = 0; i < IDENTITY_COUNT; i++) ((uint16_t *)at(qi))[i] = (uint16_t)i;
     const char *reuse = getenv("BL_GXM_REUSE");
     reuse_draw_state = !reuse || atoi(reuse) != 0;
+    const char *packed = getenv("BL_GXM_CONSTANTS");
+    pack_constants = !packed || atoi(packed) != 0;
     identity_index = at(qi);
     white_texture(&white, 0), white_texture(&white_cube, 1);
     quad_vs = shader_from_glsl("precision highp float;\nattribute vec4 a0;\nattribute vec4 a1;\nvarying vec4 v_t0;\n"
@@ -1119,7 +1178,7 @@ void gxm_render_init(uint32_t window)
         "    vec3 uv = c.rgb * (255.0 / 256.0) + vec3(0.5 / 256.0);\n"
         "    gl_FragColor = vec4(texture2D(s1, vec2(uv.x,0.5)).r, texture2D(s1, vec2(uv.y,0.5)).g, "
         "texture2D(s1, vec2(uv.z,0.5)).b, c.a);\n}\n", 1);
-    clear_col = sceGxmProgramFindParameterByName(clear_ps->prog, "col");
+    clear_col = slot_of(sceGxmProgramFindParameterByName(clear_ps->prog, "col"));
     ready = 1;
     unsigned helpers = d3d_pack_init();
     if (helpers) plat_log("[gxm] upload workers %u", helpers);
@@ -1215,7 +1274,7 @@ static int attribute_format(uint8_t type, uint8_t *fmt, uint8_t *n)
     return 1;
 }
 
-struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra; uint16_t pad[3]; const struct shader *v, *p; int nvc, npc; struct program *next; };
+struct program { uint64_t vs, ps; uint8_t tex_kind[16], projected[16], signed_tex[16]; uint16_t bgra; uint16_t pad[3]; const struct shader *v, *p; int nvc, npc; struct program *next; struct cg_registers vertex, pixel; };
 #define KEY offsetof(struct program, v)
 static struct program *programs[1024];
 
@@ -1262,7 +1321,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         pinfo.pixel = 1, pinfo.major = 1, pinfo.sampler_mask = d3d_ff_ps_samplers(&fp);
     }
     struct program k;
-    memset(&k, 0, sizeof k);
+    memset(&k, 0, KEY);
     k.vs = vcode ? s->vs->serial : (1ull << 63) | (uint64_t)d3d_ff_vs_index(&fv);
     k.ps = pcode ? s->ps->serial : (1ull << 63) | (uint64_t)d3d_ff_ps_index(&fp);
     for (int i = 0; i < 16; i++) {
@@ -1285,8 +1344,10 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     struct program *p = programs[h];
     while (p && memcmp(p, &k, KEY)) p = p->next;
     if (!p) {
-        p = malloc(sizeof *p);
-        *p = k, p->next = programs[h], programs[h] = p;
+        p = calloc(1, sizeof *p);
+        if (!p) return 0;
+        memcpy(p, &k, KEY);
+        p->next = programs[h], programs[h] = p;
         struct d3d_shader_variant vv, pv;
         memset(&vv, 0, sizeof vv), memset(&pv, 0, sizeof pv);
         memcpy(pv.tex_kind, k.tex_kind, 16), memcpy(pv.projected, k.projected, 16), memcpy(pv.signed_tex, k.signed_tex, 16);
@@ -1294,10 +1355,16 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         const struct shader_src *vt = d3d_shader_text(k.vs, &vv, vcode, NULL, &fv, 0), *pt = d3d_shader_text(k.ps, &pv, pcode, &fp, NULL, 1);
         if (vt->text && pt->text) {
             char *text = d3d_swizzle_colors(strdup(vt->text), k.bgra), *vc = d3d_glsl_to_cg(text, 0), *pc = d3d_glsl_to_cg(pt->text, 1);
+            if (pack_constants) {
+                if (!vt->relative) d3d_cg_pack(vc, 0, &p->vertex);
+                if (!pt->relative) d3d_cg_pack(pc, 1, &p->pixel);
+            }
             p->v = shader_from_cg(vc, 0), p->p = shader_from_cg(pc, 1);
             free(text), free(vc), free(pc);
         }
         p->nvc = vt->relative ? 256 : d3d_highest_const(&vt->info, 256), p->npc = pt->relative ? 224 : d3d_highest_const(&pt->info, 224);
+        if (p->vertex.count) p->nvc = p->vertex.extent;
+        if (p->pixel.count) p->npc = p->pixel.extent;
         if (p->nvc < 4) p->nvc = 4;
         if (p->npc < 1) p->npc = 1;
     }
@@ -1336,6 +1403,7 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
 
     uint32_t *vu = scratch(vs->ubuf ? vs->ubuf : 16), *pu = scratch(ps->ubuf ? ps->ubuf : 16);
     if (!vu || !pu || !in_scene) return 0;
+    if (frame_stats) uniform_bytes += vs->ubuf + ps->ubuf;
     static float vc[256][4], pc[224][4];
     memcpy(vc, s->vs_f, 16 * (size_t)p->nvc);
     for (int i = 0; i < vsi->ndefs; i++)
@@ -1352,21 +1420,21 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
                 for (int i = 0; i < 4; i++) vc[j][i] = m[4 * i + j];
         }
     }
-    uniform(vu, vs->c, &vc[0][0], 4 * (uint32_t)p->nvc);
-    uniform(vu, vs->vp, (const float[4]){ ix, iy, -1, 0 }, 4);
-    if (vs->ci) {
+    registers(vu, &vs->c, vc, &p->vertex, (uint32_t)p->nvc);
+    uniform(vu, &vs->vp, (const float[4]){ ix, iy, -1, 0 }, 4);
+    if (vs->ci.p) {
         int32_t v[16][4];
         memcpy(v, s->vs_i, sizeof v);
         for (int i = 0; i < vsi->ndefis; i++)
             if (vsi->defis[i].reg < 16) memcpy(v[vsi->defis[i].reg], vsi->defis[i].value, 16);
-        uniform_int(vu, vs->ci, &v[0][0], 64);
+        uniform_int(vu, &vs->ci, &v[0][0], 64);
     }
-    if (vs->cb) {
+    if (vs->cb.p) {
         float v[16];
         for (int i = 0; i < 16; i++) v[i] = s->vs_b[i] != 0;
         for (int i = 0; i < vsi->ndefbs; i++)
             if (vsi->defbs[i].reg < 16) v[vsi->defbs[i].reg] = vsi->defbs[i].value != 0;
-        uniform(vu, vs->cb, v, 16);
+        uniform(vu, &vs->cb, v, 16);
     }
     memcpy(pc, s->ps_f, 16 * (size_t)p->npc);
     for (int i = 0; i < psi->ndefs; i++)
@@ -1376,34 +1444,34 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
         uint32_t f = rs[60];
         pc[0][0] = (f >> 16 & 255) / 255.0f, pc[0][1] = (f >> 8 & 255) / 255.0f, pc[0][2] = (f & 255) / 255.0f, pc[0][3] = (f >> 24) / 255.0f;
     }
-    uniform(pu, ps->c, &pc[0][0], 4 * (uint32_t)p->npc);
-    if (ps->ci) {
+    registers(pu, &ps->c, pc, &p->pixel, (uint32_t)p->npc);
+    if (ps->ci.p) {
         int32_t v[16][4];
         memcpy(v, s->ps_i, sizeof v);
         for (int i = 0; i < psi->ndefis; i++)
             if (psi->defis[i].reg < 16) memcpy(v[psi->defis[i].reg], psi->defis[i].value, 16);
-        uniform_int(pu, ps->ci, &v[0][0], 64);
+        uniform_int(pu, &ps->ci, &v[0][0], 64);
     }
-    if (ps->cb) {
+    if (ps->cb.p) {
         float v[16];
         for (int i = 0; i < 16; i++) v[i] = s->ps_b[i] != 0;
-        uniform(pu, ps->cb, v, 16);
+        uniform(pu, &ps->cb, v, 16);
     }
-    if (ps->bump || ps->bumpl) {
+    if (ps->bump.p || ps->bumpl.p) {
         float be[8][4], bl[8][4];
         for (int i = 0; i < 8; i++) {
             for (int j = 0; j < 4; j++) be[i][j] = u2f(s->tss[i][7 + j]);
             bl[i][0] = u2f(s->tss[i][22]), bl[i][1] = u2f(s->tss[i][23]), bl[i][2] = bl[i][3] = 0;
         }
-        uniform(pu, ps->bump, &be[0][0], 32), uniform(pu, ps->bumpl, &bl[0][0], 32);
+        uniform(pu, &ps->bump, &be[0][0], 32), uniform(pu, &ps->bumpl, &bl[0][0], 32);
     }
-    uniform(pu, ps->alpha, (const float[4]){ (rs[24] & 255) / 255.0f, (float)(rs[15] ? rs[25] : 8), 0, 0 }, 4);
+    uniform(pu, &ps->alpha, (const float[4]){ (rs[24] & 255) / 255.0f, (float)(rs[15] ? rs[25] : 8), 0, 0 }, 4);
     if (rs[28]) {
         uint32_t c = rs[34], table = rs[35];
-        uniform(pu, ps->fogc, (const float[4]){ (c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, 1 }, 4);
-        uniform(pu, ps->fog, (const float[4]){ u2f(rs[36]), u2f(rs[37]), u2f(rs[38]), table == 3 ? 2 : table == 1 ? 3 : table == 2 ? 4 : 1 }, 4);
+        uniform(pu, &ps->fogc, (const float[4]){ (c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, 1 }, 4);
+        uniform(pu, &ps->fog, (const float[4]){ u2f(rs[36]), u2f(rs[37]), u2f(rs[38]), table == 3 ? 2 : table == 1 ? 3 : table == 2 ? 4 : 1 }, 4);
     } else {
-        uniform(pu, ps->fogc, (const float[4]){ 0, 0, 0, 0 }, 4), uniform(pu, ps->fog, (const float[4]){ 0, 1, 0, 0 }, 4);
+        uniform(pu, &ps->fogc, (const float[4]){ 0, 0, 0, 0 }, 4), uniform(pu, &ps->fog, (const float[4]){ 0, 1, 0, 0 }, 4);
     }
     for (int i = 0; i < 16; i++) {
         if (ps->samp[i] < 0) continue;
@@ -1419,7 +1487,21 @@ static int setup(struct d3d_state *s, const uint8_t *const base[16], const uint3
     } else if (frame_stats) reused_programs++;
     if (vs->ubuf) GXM(sceGxmSetVertexDefaultUniformBuffer(ctx, vu));
     if (ps->ubuf) GXM(sceGxmSetFragmentDefaultUniformBuffer(ctx, pu));
-    for (uint32_t i = 0; i < ns; i++) GXM(sceGxmSetVertexStream(ctx, i, data[i]));
+    for (uint32_t i = 0; i < ns; i++) {
+        uint32_t bit = 1u << i;
+        if (reuse_draw_state && (bound_streams & bit) && bound_stream[i] == data[i]) {
+            if (frame_stats) reused_bindings++;
+            continue;
+        }
+        int rc = sceGxmSetVertexStream(ctx, i, data[i]);
+        if (rc < 0) {
+            bound_streams &= ~bit;
+            GXM(rc);
+        } else {
+            bound_stream[i] = data[i];
+            bound_streams |= bit;
+        }
+    }
     apply_state(s);
     return 1;
 }
@@ -1710,6 +1792,7 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
                                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, SCREEN_W, SCREEN_H, SCREEN_W, disp[back].base));
     GXM(sceGxmBeginScene(ctx, 0, render_target(SCREEN_W, SCREEN_H), NULL, NULL, disp[back].sync, &cs, NULL));
     state_cache.valid = 0;
+    bound_textures = bound_streams = 0;
     in_scene = 1, scene_w = SCREEN_W, scene_h = SCREEN_H;
     clear_rect(0, 0, SCREEN_W, SCREEN_H, 1, 0xFF000000u, 0, 0);
     if (t && t->mem) {
@@ -1787,6 +1870,10 @@ void gxm_render_present(struct d3d_state *s)
         plat_log("[gxm] frame %lu: %.1f ms/frame (%.1f fps), %.0f draws, %.1f scenes; draw %.1f ms, present %.1f ms; %u + %u KiB used: textures %u, buffers %u (%u), targets %u, waiting %u; "
                  "%lu uploads, %d shaders (%d compiled now)", frames, ms, ms > 0 ? 1000.0 / ms : 0.0, ndraws / 60.0, nscenes / 60.0, draw_us / 60000.0,
                  swap_us / 60000.0, pool_used[0] >> 10, (pool_used[1] + pool_used[2]) >> 10, (unsigned)(tex_bytes >> 10), buf_bytes >> 10, nbufs, rt_bytes >> 10, ntrash, uploads, nshaders, ncompiled);
+        plat_log("[scratch] %u flushes, %u KiB peak, %u KiB uniforms/frame, %u bindings reused",
+                 flushes, peak_ring >> 10, (unsigned)(uniform_bytes / (60 * 1024)), reused_bindings);
+        flushes = peak_ring = reused_bindings = 0;
+        uniform_bytes = 0;
         plat_log("[reuse] %u index ranges, %u program pairs in %u draws", reused_indices, reused_programs, ndraws);
         if (frames % 600 == 0) {
             if (stored) plat_log("[geometry] %u evicted, %u restored, %u KiB backed", stored, restored, geometry.live >> 10);

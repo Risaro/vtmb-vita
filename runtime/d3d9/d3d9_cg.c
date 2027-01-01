@@ -6,6 +6,7 @@
 // text (its header, MIT, below): drops `precision`, turns attributes into `varying in` and the
 // varyings into global `varying in/out` with explicit semantics -- colours on COLOR0/1, texture
 // coordinates on TEXCOORD0-7, fog on TEXCOORD8, the same on both sides of every program pair.
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -270,4 +271,59 @@ char *d3d_glsl_to_cg(const char *glsl, int pixel)
         p += n;
     }
     return b.s;
+}
+
+// The translator emits literal register subscripts or relative expressions.
+// Validate the whole stage before changing anything. Renumber in ascending
+// order so a replacement never occupies more digits than the original.
+static char *constant_ref(char *text, const char *name)
+{
+    char *p = text;
+    while ((p = strstr(p, name))) {
+        if (p == text || !(isalnum((unsigned char)p[-1]) || p[-1] == '_')) return p + strlen(name);
+        p++;
+    }
+    return NULL;
+}
+
+static void replace_number(char *p, unsigned value)
+{
+    char digits[12];
+    int n = snprintf(digits, sizeof digits, "%u", value);
+    memcpy(p, digits, (size_t)n);
+    for (p += n; *p != ']'; p++) *p = ' ';
+}
+
+void d3d_cg_pack(char *cg, int pixel, struct cg_registers *map)
+{
+    map->count = map->extent = 0;
+    const char *decl = pixel ? "uniform vec4 pc[224];" : "uniform vec4 c[256];";
+    const char *name = pixel ? "pc[" : "c[";
+    char *start = strstr(cg, decl);
+    if (!start) return;
+    char *body = start + strlen(decl);
+    unsigned limit = pixel ? 224 : 256;
+    uint8_t used[256] = {0};
+    for (char *p = body; (p = constant_ref(p, name)); ) {
+        char *end;
+        if (!isdigit((unsigned char)*p)) return;
+        unsigned long reg = strtoul(p, &end, 10);
+        if (*end != ']' || reg >= limit) return;
+        used[reg] = 1;
+        p = end + 1;
+    }
+    for (unsigned i = 0; i < limit; i++) {
+        if (!used[i]) continue;
+        map->source[map->count] = (uint8_t)i;
+        used[i] = (uint8_t)map->count++;
+        map->extent = (uint16_t)(i + 1);
+    }
+    if (!map->count || map->count == limit) return;
+    replace_number(strchr(start, '[') + 1, map->count);
+    for (char *p = body; (p = constant_ref(p, name)); ) {
+        char *end;
+        unsigned long reg = strtoul(p, &end, 10);
+        replace_number(p, used[reg]);
+        p = end + 1;
+    }
 }

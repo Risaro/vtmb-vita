@@ -424,3 +424,49 @@ first turn on the pier. A fourth at frame 731 took 43.9 ms. With the same cache
 on a second launch, no link took over 1 ms after warmup. This diagnostic ran
 alongside a build during the first pass, so avoid comparing its overall frame
 times. Vita uses a different compiler and a separate GXM cache.
+
+## GXM shader registers and scene state (CPU34)
+
+The GXM backend packs statically indexed float constants into dense arrays when
+translating shaders to Cg. The original D3D register indices stay in each source
+program's map. Stages with relative indexing retain their full array. Reflection
+results are cached at shader registration. The render thread tracks sampled
+texture descriptors and stream addresses within each scene and invalidates them
+at scene changes and quad draws. The scratch segment remains 2 MiB.
+
+For a comparison, use the same save and fixed camera with `BL_FRAME_STATS=1`.
+Capture `log.txt` before restarting. Inspect `[scratch]` for full buffer flushes,
+peak usage, uniform traffic and redundant bindings. Use `BL_GXM_CONSTANTS=0` to
+test original register numbering. `BL_GXM_REUSE=0` disables the new binding
+cache and the existing program and index reuse. First use of a new shader can
+trigger compilation. Measure startup separately from steady play.
+
+Four Vita3K runs loaded a copy of the same `sm_pawnshop_1` save. The profile used
+the Vulkan backend, v-sync off, `+fps_max 240`, a 251 MiB user memory setting,
+GameOS disabled and one bulk helper. The host process was restricted to CPUs
+0–3. The second run compiled new shaders during loading. Each row covers the
+nine complete 60-frame intervals from frame 601 through 1140.
+
+| Run | Build | FPS | Frame ms | Draw ms | Draw calls/frame | Scenes/frame |
+|---|---|---:|---:|---:|---:|---:|
+| 341 | CPU33 | 25.25 | 39.61 | 16.08 | 312.44 | 18 |
+| 342 | CPU34 | 27.59 | 36.24 | 4.78 | 312.56 | 17 |
+| 343 | CPU34 | 24.15 | 41.40 | 5.22 | 312.78 | 17 |
+| 344 | CPU33 | 27.01 | 37.02 | 13.68 | 312.89 | 18 |
+
+Both CPU34 windows peaked at 767 KiB with zero scratch flushes. Both CPU33
+logs reported reaching the 2 MiB limit. Draw cost fell consistently, while
+the two pairs showed opposite changes in total FPS. The game and renderer
+overlap. The game thread spends about 9 ms in the server phase alone, already
+above the 5.56 ms frame budget at 180 FPS. Hardware needs its own measurements.
+
+```sh
+sh tests/gameos_perf.sh
+python3 tests/vita_frame_report_test.py
+python3 tools/vita_frame_report.py --start 600 --end 1140 before.log after.log
+```
+
+Run 345 started `+map sp_theatre` directly. The captured camera was outside
+the building. The same 540-frame window averaged 39.70 FPS (25.19 ms/frame),
+143.11 draws/frame, 2.03 ms of draw time and zero scratch flushes. Timing
+the court sequence requires starting it through the story.
