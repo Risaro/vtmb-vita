@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "target": "armv7a-none-eabihf Cortex-A9 ARM VFPv3 NEON",
+  "guest": "x86 PE32, guest pointers mapped 1:1, stack arguments begin at ESP+4, return address at ESP",
+  "runtime_bridge": "llasm calls void helper(cpu*) through the C ABI. The wrapper returns to the guest and applies pop_bytes after removing the return address.",
+  "native_bridge": {
+    "modules": ["client", "vampire"],
+    "entry": "LLVM fastcc void nat_thunk_<module>_<VA>(_cpu*)",
+    "evidence": "build/native/vita/<module>.hooks and .tab checked against compiled ARM thunks",
+    "abi": "tools/native/bridge.cpp constructs argument and return layouts. live, stk and pop from regs.py are observed register inputs, minimum stack reads and ret N. Missing observations are unknown.",
+    "rollback": "Add the module and guest address to tools/native/deny.txt and rebuild native and x87 objects."
+  },
+  "evidence": {
+    "environment": "vita3k",
+    "map": "sm_pawnshop_1",
+    "log": "build/emulator/isolated/raw350.log",
+    "log_sha256": "a04c068cbce631d1d230faeefbfcd68bd8fb1a4b0da8a96249e44ef0f97ba3db",
+    "elf": "build/vita-gameos-prof35/vtmb.elf",
+    "profile_engine_sha256": "6c13508a7d9878ae5b68f99e403f54de7ab0b6ca4773f5b84f2e623ecf5b4485",
+    "elf_sha256": "47f390f171cf3f37452b53e2fc217550eabb5bd9a32cccbb1648d8f008c9eba8",
+    "limits": "Game-thread samples include time in native callees and waits. The client lacked markers. Counts outside the top 160 per interval are unavailable. Frame numbers are the last GXM log before each dump.",
+    "steady_min_frame": 480,
+    "steady_samples": 29184,
+    "markers": {"1":1588,"loc_20114780":1569,"loc_2A022180":777,"loc_2A01D100":717,"loc_200BB6F0":705,"loc_20080F60":381,"loc_2001A6D0":375,"loc_2016455A":346},
+    "loading_stricmp": [[60,666,5770],[120,725,5687],[180,1067,5647]]
+  },
+  "replacements": [
+    {"module":"engine","va":"20172C30","symbol":"bl_crt_stricmp","source":"runtime/bl_crt.c","abi":"cdecl(ptr,ptr) -> EAX","pop_bytes":0,"test":"tests/gameos_crt_test.c","evidence":"loading_stricmp"},
+    {"module":"engine","va":"20172CC0","symbol":"bl_crt_strnicmp","source":"runtime/bl_crt.c","abi":"cdecl(ptr,ptr,u32) -> EAX","pop_bytes":0,"test":"tests/gameos_crt_test.c","evidence":"same ASCII semantics, bounded variant"},
+    {"module":"engine","va":"20114780","symbol":"bl_engine_CacheCheck","source":"runtime/bl_cache.c","abi":"cdecl(ptr) -> EAX","pop_bytes":0,"test":"tests/gameos_cache_test.c","evidence":"loc_20114780","control":"BL_CACHE_FRAME=0"},
+    {"module":"engine","va":"201146F0","symbol":"bl_engine_CacheFree","source":"runtime/bl_cache.c","abi":"cdecl(ptr) -> void","pop_bytes":0,"test":"tests/gameos_cache_test.c","evidence":"paired cache ownership"},
+    {"module":"engine","va":"201147F0","symbol":"bl_engine_CacheAlloc","source":"runtime/bl_cache.c","abi":"cdecl(ptr,i32,ptr) -> EAX","pop_bytes":0,"test":"tests/gameos_cache_test.c","evidence":"paired cache ownership"},
+    {"module":"engine","va":"201143A0","symbol":"bl_engine_CacheFlush","source":"runtime/bl_cache.c","abi":"cdecl() -> void","pop_bytes":0,"test":"tests/gameos_cache_test.c","evidence":"paired cache ownership"},
+    {"module":"engine","va":"200F77A0","symbol":"bl_engine_PackEntity","source":"runtime/bl_sendtable.c","abi":"cdecl(5 words), wrapper also pushes manager address","pop_bytes":0,"control":"BL_SV_PACK=0","validation":"BL_SV_PACK=2","evidence":"compare unchanged entity packets"},
+    {"module":"engine","va":"20136D50","symbol":"bl_engine_Mix16","source":"runtime/bl_dsp.c","abi":"cdecl(7 words) -> void","pop_bytes":0,"control":"BL_DSP=0","validation":"BL_DSP=2","evidence":"compare native and guest mix buffers"},
+    {"module":"engine","va":"2010D370","symbol":"bl_engine_VGuiPaint","source":"runtime/bl_hud.c","abi":"cdecl() -> void","pop_bytes":0,"control":"BL_HUD_SKIP=0","test":"tests/gameos_queue_test.c","evidence":"HUD tape replay"},
+    {"module":"StudioRender","va":"2C004F00","symbol":"bl_studio_DrawModel","source":"runtime/bl_studio.c","abi":"thiscall(ECX,5 words) -> EAX","pop_bytes":20,"test":"tests/gameos_studio_test.c","control":"BL_FACE_DIST=0","evidence":"distance detail selection and cinematic protection"}
+  ],
+  "profile_targets": {
+    "engine":["20172C30","20114780","200BB6F0","20080F60","2001A6D0","2016455A"],
+    "shaderapidx9":["2A022180","2A01D100"]
+  }
+}
