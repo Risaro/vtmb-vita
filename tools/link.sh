@@ -38,6 +38,12 @@ for m in $(grep -v '^#' "$REF/modules/modules.txt"); do
         mo="$B/$m/$m$SUF.o"
         [ -n "$NATIVE" ] && [ -f "$B/native/$TARGET/$m$SUF.o" ] && mo="$B/native/$TARGET/$m$SUF.o" && echo "link: $m native" >&2
         [ -n "$X87" ] && [ -f "$B/${X87_OUT:-x87}/$TARGET/$m$SUF.o" ] && mo="$B/${X87_OUT:-x87}/$TARGET/$m$SUF.o" && echo "link: $m x87opt" >&2
+        if [ "$TARGET" = vita ] && [ -n "$X87" ]; then  # runtime/hooks.def: guest functions replaced here, without translating again
+            cat "$HERE/runtime/hooks.def" > "$OUT/hooks.def"
+            if [ "${CALL_TIME:-0}" = 1 ]; then cat "$HERE/runtime/calltime.def" >> "$OUT/hooks.def"; fi
+            sh "$HERE/tools/hook_guest.sh" "$m" "$mo" "$OUT/hooks.def" "$OUT/$m.hooked.o"
+            if [ -f "$OUT/$m.hooked.o" ]; then mo="$OUT/$m.hooked.o"; fi
+        fi
         objs="$objs $mo $B/$m/${m}_exports$SUF.o"
         [ -f "$B/$m/${m}_aliases.txt" ] && sed 's/^_\([^ ]*\) _\(.*\)$/-Wl,--defsym=\2=\1/' "$B/$m/${m}_aliases.txt" >> "$OUT/defsyms.txt"
     else
