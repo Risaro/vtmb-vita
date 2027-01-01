@@ -2673,7 +2673,8 @@ static void to_screen(struct gtex *t, uint32_t w, uint32_t h, const uint16_t gam
             }
         }
         uint64_t now = plat_us();
-        warp.span = warp.at ? now - warp.at : 0, warp.at = now;
+        uint64_t last = warp.at ? now - warp.at : 0;  // frames vary: half of it from the ones before, unless the pace has changed
+        warp.span = replay.on && warp.span && last < warp.span * 2 && last > warp.span / 2 ? (warp.span + last) / 2 : last, warp.at = now;
         memcpy(warp.m[1], warp.m[0], sizeof warp.m[0]), warp.seen[1] = warp.seen[0];
         memcpy(warp.eye[1], warp.eye[0], sizeof warp.eye[0]);
         warp.seen[0] = warp_main_view(warp.m[0], warp.eye[0]);

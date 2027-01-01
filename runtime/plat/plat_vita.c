@@ -882,8 +882,8 @@ int main(int argc, char **argv)
         memset(&pad, 0, sizeof pad);
         sceCtrlPeekBufferPositive(0, &pad, 1);
         if (pad.buttons & SCE_CTRL_LTRIGGER) setenv("BL_WARP", "0", 1);
-        if (pad.buttons & SCE_CTRL_RTRIGGER) setenv("BL_WARP_DEPTH", "0", 1);
-        plat_log("[warp-build] BL_WARP=%s BL_WARP_DEPTH=%s", getenv("BL_WARP"), getenv("BL_WARP_DEPTH") ? getenv("BL_WARP_DEPTH") : "1");
+        if (pad.buttons & SCE_CTRL_RTRIGGER) setenv("BL_REPLAY", "0", 1);  // the picture shifted instead of drawn again
+        plat_log("[warp-build] BL_WARP=%s BL_REPLAY=%s", getenv("BL_WARP"), getenv("BL_REPLAY") ? getenv("BL_REPLAY") : "1");
     }
 #endif
     vita_quality();
