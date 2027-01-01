@@ -15,13 +15,15 @@ void plat_gameos_start(void)
     const char *fast = getenv("BL_GAMEOS_FAST");
     plat_gameos_fast = plat_gameos_active && (!fast || atoi(fast));
     if (plat_gameos_active) {
-        // Check the permitted set before narrowing the main thread to CPU0.
+        // Allow the scheduler to use every verified core for the game thread.
         // An older kernel may reject CPU3 or silently mask it out.
         plat_gameos_cpus = plat_vita_affinity("available", 0xf);
         if (!plat_gameos_cpus) plat_gameos_cpus = plat_vita_affinity("fallback", 0x7);
         if (!plat_gameos_cpus) plat_gameos_cpus = plat_vita_affinity("fallback", 0x3);
         if (!plat_gameos_cpus) plat_gameos_cpus = 1;
-        if (plat_gameos_cpus & 1) plat_vita_affinity("game", 1);
+        const char *pin = getenv("BL_GAME_PIN");
+        int fixed = pin ? atoi(pin) : !plat_gameos_fast;
+        plat_vita_affinity("game", fixed && (plat_gameos_cpus & 1) ? 1 : plat_gameos_cpus);
         if (plat_gameos_fast) {
             setenv("BL_GXM", "1", 0);
             setenv("BL_RENDER_BATCH", "16", 0);

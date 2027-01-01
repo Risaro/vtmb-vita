@@ -8,6 +8,7 @@
 #include <string.h>
 #include "plat.h"
 #include "d3d9_pack.h"
+#include "d3d9_rows.h"
 
 int plat_gameos_active = 1, plat_gameos_fast = 1;
 unsigned plat_gameos_cpus;
@@ -20,6 +21,40 @@ unsigned plat_vita_affinity(const char *role, unsigned mask)
 }
 
 static uint8_t input[2 << 20], expected[2 << 20], output[2 << 20];
+
+void d3d_convert_row(uint32_t f, const uint8_t *src, uint8_t *dst, uint32_t w)
+{
+    assert(f == 21);
+    for (uint32_t x = 0; x < w * 4; x++) dst[x] = src[x] ^ 0xab;
+}
+
+static void check_rows(unsigned w, unsigned h)
+{
+    unsigned stride = ((w + 7) & ~7u) * 4;
+    struct image_rows job = {output, input, w, h, stride, w * 4 + 8, 21, 4};
+    assert(stride * h <= sizeof output && job.pitch * h <= sizeof input);
+    for (unsigned kind = 0; kind <= 5; kind++) {
+        if (kind == 4) continue;
+        memset(expected, 0xad, sizeof expected);
+        memset(output, 0xad, sizeof output);
+        job.convert = kind == 2;
+        job.kind = job.convert ? 0 : kind;
+        if (job.kind) d3d_dxt_rows(input, expected, w, h, kind, stride);
+        else for (unsigned y = 0; y < h; y++)
+            for (unsigned x = 0; x < w*4; x++)
+                expected[y*stride+x] = input[y*job.pitch+x] ^ (job.convert ? 0xab : 0);
+        image_run_rows(&job, image_copy_rows);
+        assert(!memcmp(expected, output, sizeof output));
+    }
+    job.src = output;
+    job.kind = 0;
+    memset(output, 240, sizeof output);
+    image_run_rows(&job, image_alpha_rows);
+    assert(!job.transparent[0] && !job.transparent[1] && !job.transparent[2]);
+    output[(h-1)*job.pitch+w*4-1] = 239;
+    image_run_rows(&job, image_alpha_rows);
+    assert(job.transparent[0] || job.transparent[1] || job.transparent[2]);
+}
 
 static void check(enum pack_format fmt, unsigned w, unsigned h)
 {
@@ -112,6 +147,9 @@ int main(int argc, char **argv)
     assert(d3d_pack_init() == helpers);
     for (size_t i = 0; i < sizeof input; i++) input[i] = rand();
     test_bulk(helpers);
+    check_rows(1, 3);
+    check_rows(513, 511);
+    check_rows(512, 513);
     for (int k = 0; k < 8; k++) {
         input[0] ^= 0xff;
         for (int fmt = PACK_BGR565; fmt <= PACK_BGRA4444; fmt++) {

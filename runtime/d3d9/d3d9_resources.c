@@ -133,8 +133,9 @@ static uint32_t lock_rect(struct obj *s, uint32_t locked, uint32_t rect)
     uint32_t off = block ? (y / 4) * s->pitch + (x / 4) * bpp : y * s->pitch + x * bpp;
     G32(locked) = s->pitch;
     // A lock of part of the image updates it in place: keep the guest copy from now on.
+    uint32_t mem = d3d_image_mem(s);
     if (rect && (G32(rect) || G32(rect + 4) || G32(rect + 8) < s->width || G32(rect + 12) < s->height)) s->keep_mem = 1;
-    G32(locked + 4) = d3d_image_mem(s) + off;
+    G32(locked + 4) = mem + off;
     static const char *trap;
     static int trap_read;
     if (!trap_read) trap = getenv("BL_LOCK_TRAP"), trap_read = 1;

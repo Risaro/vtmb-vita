@@ -57,7 +57,10 @@ static void rows(const struct pack_job *j, uint32_t begin, uint32_t end)
 // reserved until the owning producer joins, including its own part of the task.
 // No worker calls guest code or graphics APIs.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t start = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
+// Each helper owns its wakeup. A fast helper returning to wait cannot
+// consume a signal still intended for the other core.
+static pthread_cond_t start[2] = {PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER};
+static pthread_cond_t done = PTHREAD_COND_INITIALIZER;
 static unsigned workers, generation, pending;
 static const struct pack_job *current;
 static const struct mesh_copy *mesh;
@@ -80,7 +83,7 @@ static void launch(void)
 {
     pending = workers;
     generation++;
-    pthread_cond_broadcast(&start);
+    for (unsigned i = 0; i < workers; ++i) pthread_cond_signal(&start[i]);
     pthread_mutex_unlock(&lock);
 }
 
@@ -104,7 +107,7 @@ static void *pack_worker(void *arg)
     unsigned last = 0;
     pthread_mutex_lock(&lock);
     for (;;) {
-        while (generation == last) pthread_cond_wait(&start, &lock);
+        while (generation == last) pthread_cond_wait(&start[h->index], &lock);
         last = generation;
         const struct pack_job *j = current;
         const struct mesh_copy *m = mesh;

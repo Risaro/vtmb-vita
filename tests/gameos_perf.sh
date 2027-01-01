@@ -12,6 +12,10 @@ compile_test() {
         "tests/gameos_${1}_test.c" "runtime/$2.c" $extra -o "build/gameos/${1}_test"
 }
 support=reference/Bloodlines-MacOS-Metal/third_party/SR/SR/llasm-support
+"${CC:-cc}" -std=gnu11 -O1 -no-pie -ffunction-sections -fdata-sections -include bl_compat.h \
+    -Iruntime -Iruntime/plat -I"$support" -Wl,--gc-sections,--wrap=write \
+    tests/gameos_write_test.c runtime/bl_kernel32.c -o build/gameos/write_test
+timeout 5 build/gameos/write_test
 for op in movs stos cmps; do
     "${CC:-cc}" -O2 -fno-strict-aliasing -Dx86_rep_movsd=bl_scalar_movsd -Dx86_rep_stosd=bl_scalar_stosd \
         -Dx86_repe_cmpsb=bl_scalar_cmpsb -c "$support/llasm_$op.c" -o "build/gameos/ref_$op.o"

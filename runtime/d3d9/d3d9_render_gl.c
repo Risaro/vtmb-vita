@@ -130,10 +130,7 @@ static struct fmt gl_format(uint32_t f)
     }
 }
 
-static inline uint32_t expand(uint32_t v, int bits)
-{
-    return bits ? (v * 255 + ((1u << bits) - 1) / 2) / ((1u << bits) - 1) : 255;
-}
+#include "d3d9_dxt.h"
 
 // One row of a D3D format as RGBA8.
 void d3d_convert_row(uint32_t f, const uint8_t *src, uint8_t *dst, uint32_t w)
@@ -146,14 +143,14 @@ void d3d_convert_row(uint32_t f, const uint8_t *src, uint8_t *dst, uint32_t w)
             b = src[3 * x], g = src[3 * x + 1], r = src[3 * x + 2];
         } else if (f == 31 || f == 32 || f == 33) {
             uint32_t v = ((const uint32_t *)src)[x];
-            if (f == 31) r = v >> 2 & 255, g = v >> 12 & 255, b = v >> 22 & 255, a = expand(v >> 30, 2);
+            if (f == 31) r = v >> 2 & 255, g = v >> 12 & 255, b = v >> 22 & 255, a = d3d_expand(v >> 30, 2);
             else r = v & 255, g = v >> 8 & 255, b = v >> 16 & 255, a = f == 32 ? v >> 24 : 255;
         } else if (f == 52) {
             uint8_t v = src[x];
-            r = g = b = expand(v & 15, 4), a = expand(v >> 4, 4);
+            r = g = b = d3d_expand(v & 15, 4), a = d3d_expand(v >> 4, 4);
         } else if (f == 27) {
             uint8_t v = src[x];
-            r = expand(v >> 5 & 7, 3), g = expand(v >> 2 & 7, 3), b = expand(v & 3, 2);
+            r = d3d_expand(v >> 5 & 7, 3), g = d3d_expand(v >> 2 & 7, 3), b = d3d_expand(v & 3, 2);
         } else if (f == 60) {  // V8U8, signed: biased into 0..1 (approximation)
             r = (uint8_t)(src[2 * x] + 128), g = (uint8_t)(src[2 * x + 1] + 128), b = 255;
         } else if (f == 63) {  // Q8W8V8U8
@@ -162,16 +159,16 @@ void d3d_convert_row(uint32_t f, const uint8_t *src, uint8_t *dst, uint32_t w)
         } else if (f == 23 || f == 24 || f == 25 || f == 26 || f == 29 || f == 30) {
             uint32_t v = ((const uint16_t *)src)[x];
             switch (f) {
-            case 23: r = expand(v >> 11, 5), g = expand(v >> 5 & 63, 6), b = expand(v & 31, 5); break;
+            case 23: r = d3d_expand(v >> 11, 5), g = d3d_expand(v >> 5 & 63, 6), b = d3d_expand(v & 31, 5); break;
             case 24: case 25:
-                r = expand(v >> 10 & 31, 5), g = expand(v >> 5 & 31, 5), b = expand(v & 31, 5);
+                r = d3d_expand(v >> 10 & 31, 5), g = d3d_expand(v >> 5 & 31, 5), b = d3d_expand(v & 31, 5);
                 a = f == 25 ? (v >> 15 ? 255 : 0) : 255;
                 break;
             case 26: case 30:
-                r = expand(v >> 8 & 15, 4), g = expand(v >> 4 & 15, 4), b = expand(v & 15, 4);
-                a = f == 26 ? expand(v >> 12, 4) : 255;
+                r = d3d_expand(v >> 8 & 15, 4), g = d3d_expand(v >> 4 & 15, 4), b = d3d_expand(v & 15, 4);
+                a = f == 26 ? d3d_expand(v >> 12, 4) : 255;
                 break;
-            case 29: r = expand(v >> 5 & 7, 3), g = expand(v >> 2 & 7, 3), b = expand(v & 3, 2), a = v >> 8; break;
+            case 29: r = d3d_expand(v >> 5 & 7, 3), g = d3d_expand(v >> 2 & 7, 3), b = d3d_expand(v & 3, 2), a = v >> 8; break;
             }
         } else {
             LOG_ONCE("[gl] texture format %u not supported: drawn white", f);
@@ -231,48 +228,9 @@ static GLenum pack16(uint8_t *px, uint32_t n, int alpha)
 // box-halved down to BL_TEX_DXT1L_MAX (Vita default 64, PC off) and uploaded at 16 bits:
 // RGB565 for DXT1, RGBA4444 for DXT3/5. In VtMB these are model skins up to 1024x1024.
 static int dxt1l_max = -1;
-static void rgb565_to8(uint16_t c, uint8_t *o) { o[0] = (uint8_t)expand(c >> 11, 5), o[1] = (uint8_t)expand(c >> 5 & 63, 6), o[2] = (uint8_t)expand(c & 31, 5); }
-void d3d_dxt_decode(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h, int kind /*1,3,5*/)
+void d3d_dxt_decode(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h, int kind)
 {
-    uint32_t bw = (w + 3) / 4, bh = (h + 3) / 4;
-    for (uint32_t by = 0; by < bh; by++)
-        for (uint32_t bx = 0; bx < bw; bx++) {
-            const uint8_t *b = src + ((size_t)by * bw + bx) * (kind == 1 ? 8 : 16);
-            uint8_t alpha[16];
-            for (int i = 0; i < 16; i++) alpha[i] = 255;
-            if (kind == 3) {
-                for (int i = 0; i < 16; i++) alpha[i] = (uint8_t)(((b[i / 2] >> ((i & 1) * 4)) & 15) * 17);
-            } else if (kind == 5) {
-                uint8_t a[8] = { b[0], b[1] };
-                if (a[0] > a[1]) for (int i = 1; i < 7; i++) a[i + 1] = (uint8_t)(((7 - i) * a[0] + i * a[1]) / 7);
-                else { for (int i = 1; i < 5; i++) a[i + 1] = (uint8_t)(((5 - i) * a[0] + i * a[1]) / 5); a[6] = 0, a[7] = 255; }
-                uint64_t bits = 0;
-                for (int i = 0; i < 6; i++) bits |= (uint64_t)b[2 + i] << (8 * i);
-                for (int i = 0; i < 16; i++) alpha[i] = a[bits >> (3 * i) & 7];
-            }
-            const uint8_t *c = kind == 1 ? b : b + 8;
-            uint16_t c0 = (uint16_t)(c[0] | c[1] << 8), c1 = (uint16_t)(c[2] | c[3] << 8);
-            uint8_t col[4][4];
-            rgb565_to8(c0, col[0]), rgb565_to8(c1, col[1]);
-            col[0][3] = col[1][3] = col[2][3] = 255, col[3][3] = 255;
-            for (int k = 0; k < 3; k++) {
-                if (c0 > c1 || kind != 1) {
-                    col[2][k] = (uint8_t)((2 * col[0][k] + col[1][k]) / 3), col[3][k] = (uint8_t)((col[0][k] + 2 * col[1][k]) / 3);
-                } else {
-                    col[2][k] = (uint8_t)((col[0][k] + col[1][k]) / 2), col[3][k] = 0;
-                }
-            }
-            if (kind == 1 && c0 <= c1) col[3][3] = 0;
-            uint32_t idx = (uint32_t)(c[4] | c[5] << 8 | c[6] << 16 | (uint32_t)c[7] << 24);
-            for (int py = 0; py < 4; py++)
-                for (int px = 0; px < 4; px++) {
-                    uint32_t x = bx * 4 + (uint32_t)px, y = by * 4 + (uint32_t)py;
-                    if (x >= w || y >= h) continue;
-                    const uint8_t *cc = col[idx >> (2 * (py * 4 + px)) & 3];
-                    uint8_t *o = dst + ((size_t)y * w + x) * 4;
-                    o[0] = cc[0], o[1] = cc[1], o[2] = cc[2], o[3] = kind == 1 ? cc[3] : alpha[py * 4 + px];
-                }
-        }
+    d3d_dxt_rows(src, dst, w, h, kind, (size_t)w * 4);
 }
 
 static int upload_level(GLenum target, int level, struct obj *s, struct fmt f)
@@ -1702,7 +1660,8 @@ void gl_render_present(struct d3d_state *s)
     if (getenv("BL_FRAME_STATS") && frames % 600 == 0) {
         uint32_t live, peak, bump;
         bl_guest_heap_stats(&live, &peak, &bump);
-        extern uint64_t d3d_image_bytes, d3d_buffer_bytes;
+        extern _Atomic uint32_t d3d_image_bytes;
+        extern uint64_t d3d_buffer_bytes;
         void bl_heap_report(void);
         if (getenv("BL_HEAP_BIG") && frames == 3000) bl_heap_report();
         // BL_PEEK=<host addr>,...: 32-bit words logged with the stats (engine globals).

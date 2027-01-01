@@ -29,6 +29,7 @@
 #include "d3d9_display.h"
 #include "d3d9_objects.h"
 #include "d3d9_pack.h"
+#include "d3d9_rows.h"
 #include "d3d9_render_common.h"
 #include "d3d9_render_mt.h"
 #include "d3d9_gxm_state.h"
@@ -572,33 +573,19 @@ static SceGxmTextureFormat plain_format(uint32_t f)
 
 static void put_rows(uint8_t *dst, uint32_t stride, struct obj *s, const uint8_t *src)
 {
-    uint32_t f = s->format, bpp = bytes_per_pixel(f);
-    int kind = dxt_kind(f);
-    if (kind) {
-        uint8_t *tmp = malloc((size_t)s->width * s->height * 4);
-        d3d_dxt_decode(src, tmp, s->width, s->height, kind);
-        for (uint32_t y = 0; y < s->height; y++) memcpy(dst + y * stride, tmp + (size_t)y * s->width * 4, s->width * 4);
-        free(tmp);
-        return;
-    }
-    int convert = plain_format(f) == SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
-    for (uint32_t y = 0; y < s->height; y++) {
-        if (convert) d3d_convert_row(f, src + y * s->pitch, dst + y * stride, s->width);
-        else memcpy(dst + y * stride, src + y * s->pitch, s->width * bpp);
-    }
+    uint32_t f = s->format;
+    struct image_rows job = {dst, src, s->width, s->height, stride, s->pitch, f, bytes_per_pixel(f),
+                             dxt_kind(f), plain_format(f) == SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR};
+    image_run_rows(&job, image_copy_rows);
 }
 
 // 32-bit pixels with nothing in their alpha (lightmap pages, skies) take 16 bits.
 static int is_opaque(struct obj *s)
 {
     if (s->format != 21) return s->format == 20 || s->format == 22;
-    const uint8_t *src = bl_g2h(s->mem);
-    for (uint32_t y = 0; y < s->height; y++) {
-        const uint32_t *p = (const uint32_t *)(src + y * s->pitch);
-        for (uint32_t x = 0; x < s->width; x++)
-            if (p[x] < 0xF0000000u) return 0;
-    }
-    return 1;
+    struct image_rows job = {.src = bl_g2h(s->mem), .w = s->width, .h = s->height, .pitch = s->pitch, .bpp = 4};
+    image_run_rows(&job, image_alpha_rows);
+    return !job.transparent[0] && !job.transparent[1] && !job.transparent[2];
 }
 
 static int tex_max(void)
@@ -734,7 +721,8 @@ again:;
             return t->valid ? t : t->cube ? &white_cube : &white;
         }
         if (t->mem && !complete && packed == t->packed) memcpy(at(mem), at(t->mem), face * (uint32_t)faces);
-        else if (!t->mem) memset(at(mem), 0, face * (uint32_t)faces);
+        else if (!t->mem && (!complete || (!blocks4 && (w & 7))))
+            memset(at(mem), 0, face * (uint32_t)faces);  // missing levels or row padding
     }
     int droppable = (o->pool == 1 || (o->pool == 0 && !(o->usage & 0x200))) && o->type != OBJ_VOLUMETEXTURE;
     for (int f = 0; f < faces; f++)
@@ -1772,6 +1760,19 @@ void gxm_render_present(struct d3d_state *s)
 {
     if (!ready) return;
     bl_cache_present();
+    // A few load milestones even with the expensive frame profiler off.
+    // Count from the map switch, independent of how long the main menu ran.
+    static uint32_t epoch, previous_draws, load_frames;
+    uint32_t map = bl_cache_map_epoch(), draws = ndraws - previous_draws;
+    if (map != epoch) epoch = map, load_frames = 0;
+    if (map && load_frames < 240) {
+        ++load_frames;
+        if (load_frames == 1 || !(load_frames % 30) || draws >= 64)
+            plat_log("[load] frame %u at %u ms, %u draws, %u KiB textures, %u KiB buffers",
+                     load_frames, (unsigned)plat_ms(), draws, (unsigned)(tex_bytes >> 10), buf_bytes >> 10);
+        if (draws >= 64) load_frames = 240;
+    }
+    previous_draws = ndraws;
     struct obj *bb = s->back_buffer;
     uint64_t t0 = frame_stats ? plat_us() : 0;
     static uint64_t swap_us, last;
@@ -1801,7 +1802,7 @@ void gxm_render_present(struct d3d_state *s)
                          (unsigned)(fm.size_cdram >> 10), (unsigned)(fm.size_phycont >> 10));
         }
         reused_indices = reused_programs = 0;
-        ndraws = nscenes = 0, draw_us = swap_us = 0, uploads = 0;
+        previous_draws = ndraws = nscenes = 0, draw_us = swap_us = 0, uploads = 0;
     }
     if (!d3d_render_threaded) pin_frame(hwnd);
 }

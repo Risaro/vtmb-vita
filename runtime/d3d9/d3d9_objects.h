@@ -81,5 +81,6 @@ void d3d_alloc_image(struct obj *o, uint32_t w, uint32_t h, uint32_t d);
 static inline uint32_t f2u(float f) { union { float f; uint32_t u; } x = { .f = f }; return x.u; }
 static inline float u2f(uint32_t u) { union { float f; uint32_t u; } x = { .u = u }; return x.f; }
 
+void d3d_image_before_access(struct obj *o);
 uint32_t d3d_image_mem(struct obj *o);  // the image's guest memory, re-created if dropped
 void d3d_image_drop(struct obj *o);     // frees it (the GPU holds the image)

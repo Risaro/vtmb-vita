@@ -7,12 +7,14 @@
 #include "d3d9_objects.h"
 #include "plat.h"
 
-uint64_t d3d_image_bytes, d3d_buffer_bytes;  // guest memory held by D3D objects (stats)
+_Atomic uint32_t d3d_image_bytes;
+uint64_t d3d_buffer_bytes;  // guest memory held by D3D objects (stats)
 
 // Textures the GPU holds need no copy in guest memory: the renderer drops it after the
 // upload (d3d_image_drop) and a later lock or copy gets a fresh, zeroed one here.
 uint32_t d3d_image_mem(struct obj *o)
 {
+    d3d_image_before_access(o);
     if (!o->mem) {
         o->mem = bl_guest_calloc(1, o->size);
         if (!o->mem) bl_fatal("out of guest memory re-creating a %ux%u image (%u bytes)", o->width, o->height, o->size);

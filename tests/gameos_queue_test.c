@@ -1,6 +1,8 @@
 // Exercise the real render producer/consumer with a checking backend. Build
 // without PIE so the simulated guest pointers fit into 32 bits.
 #include <assert.h>
+#include <stdatomic.h>
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 #include "d3d9_render_mt.h"
@@ -35,7 +37,13 @@ void d3d_image_drop(struct obj *o) { abort(); }
 int be_threads(void) { return 1; }
 void be_init(uint32_t w) {}
 void be_present(struct d3d_state *s) {}
-void be_image_changed(struct obj *s) { uploads++; }
+static atomic_int hold;
+void be_image_changed(struct obj *s)
+{
+    while (atomic_load(&hold)) sched_yield();
+    uploads++;
+    if (s->size) s->mem = 0;
+}
 void be_buffer_changed(struct obj *b) { assert(b); changes++; }
 void be_free(struct obj *o) {}
 void be_stretch(struct obj *a, uint32_t b, struct obj *c, uint32_t d, uint32_t e) { abort(); }
@@ -88,6 +96,8 @@ int main(int argc, char **argv)
     setenv("BL_HUD_WORKER", "1", 1);
     setenv("BL_BUFFER_BATCH", "1", 1);
     setenv("BL_MIP_BATCH", "1", 1);
+    setenv("BL_GXM", "1", 1);
+    setenv("BL_ASYNC_IMAGES", "1", 1);
     d3d_render_init(0);
     assert(d3d_render_threaded);
     struct obj vb = {.type = OBJ_VERTEXBUFFER, .size = sizeof vertices, .mem = bl_h2g(vertices)};
@@ -162,6 +172,33 @@ int main(int argc, char **argv)
     d3d_render_free(&dyn);
     d3d_render_free(&ind);
     assert(streamed == 2048);
+    // Keep the consumer busy until the producer has submitted both objects.
+    struct obj images[2] = {0}, surfaces[2] = {0}, *parts[2];
+    atomic_store(&hold, 1);
+    for (unsigned i = 0; i < 2; i++) {
+        parts[i] = &surfaces[i];
+        images[i] = (struct obj){.type = OBJ_TEXTURE, .nsubs = 1, .subs = parts+i, .serial = 5+i};
+        surfaces[i] = (struct obj){.owner = images+i, .mem = 1, .size = 65536};
+        d3d_image_changed(parts[i]);
+    }
+    atomic_store(&hold, 0);
+    d3d_image_before_access(parts[0]);
+    assert(!surfaces[0].mem);
+    d3d_render_free(&images[1]);
+    assert(!surfaces[1].mem && uploads == 3);
+    d3d_render_free(&images[0]);
+    // A multi-level resource has a single owner fence. Locking a different
+    // level still observes completion of the final mip upload.
+    atomic_store(&hold, 1);
+    struct obj chain = {.type = OBJ_TEXTURE, .nsubs = 3, .subs = subs, .serial = 9};
+    for (unsigned i = 0; i < 3; i++) {
+        levels[i] = (struct obj){.owner = &chain, .size = 65536u >> (2*i), .mem = 1};
+        d3d_image_changed(subs[i]);
+    }
+    atomic_store(&hold, 0);
+    d3d_image_before_access(subs[0]);
+    assert(!levels[2].mem && uploads == 4);
+    d3d_render_free(&chain);
     assert((borrowed > 0) == !!(getenv("BL_RENDER_STREAMS") && atoi(getenv("BL_RENDER_STREAMS"))));
     return 0;
 }

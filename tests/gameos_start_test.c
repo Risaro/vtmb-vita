@@ -49,6 +49,7 @@ int main(void)
 {
     unsetenv("BL_GAMEOS");
     unsetenv("BL_GAMEOS_FAST");
+    unsetenv("BL_GAME_PIN");
     unsetenv("BL_RENDER_BATCH");
     unsetenv("BL_GXM");
     unsetenv("BL_DYNAMIC_LIGHTS");
@@ -98,13 +99,17 @@ int main(void)
     assert(!strcmp(getenv("BL_DYNAMIC_LIGHTS"), "0"));
     assert(!strcmp(getenv("BL_SHADOW_LEVEL"), "1"));
     setenv("BL_SHADOW_LEVEL", "3", 1);
-    assert(plat_gameos_cpus == 15 && affinity == 1);
+    assert(plat_gameos_cpus == 15 && affinity == 15);
+    setenv("BL_GAME_PIN", "1", 1);
+    plat_gameos_start();
+    assert(affinity == 1);
+    unsetenv("BL_GAME_PIN");
     plat_vita_pin("audio", 8);
     assert(affinity == 8 && plat_aux_cpus() == 14);
     available = 7;
     plat_gameos_start();
     assert(!strcmp(getenv("BL_SHADOW_LEVEL"), "3"));
-    assert(plat_gameos_cpus == 7 && affinity == 1);
+    assert(plat_gameos_cpus == 7 && affinity == 7);
     plat_vita_pin("audio", 8);
     assert(affinity == 6);
     available = 3;

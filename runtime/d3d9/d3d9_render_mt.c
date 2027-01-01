@@ -522,7 +522,75 @@ void d3d_buffer_before_lock(struct obj *b, uint32_t offset, uint32_t size)
 // The game unlocks the mip levels of a new texture one by one. Both
 // backends consume the whole chain. Retain at most one unfinished chain
 // and submit it before its first draw, a texture switch or presentation.
-static int batch_mips;
+static int batch_mips, async_images;
+// Immutable until the renderer finishes. A slot retains at most 768 KiB
+// of guest pixels. Collisions use the ordinary synchronous command.
+struct upload_slot {
+    _Atomic(struct obj *) owner;
+    struct obj *surface;
+};
+static struct upload_slot initial[4];
+static unsigned submitted, conflicts;
+static uint64_t submitted_bytes, blocked_us;
+
+static struct upload_slot *image_slot(struct obj *o)
+{
+    return &initial[(o->serial ^ (o->serial >> 3)) % 4];
+}
+
+static void upload_now(void *ptr)
+{
+    struct upload_slot *slot = ptr;
+    be_image_changed(slot->surface);
+    atomic_store(&slot->owner, NULL);
+}
+
+// Called on the guest side before touching storage or inspecting GPU state.
+// The render thread itself must never wait for its own queue.
+void d3d_image_before_access(struct obj *s)
+{
+    if (!async_images) return;
+    struct obj *o = s->owner ? s->owner : s;
+    if (o->type != OBJ_TEXTURE) return;
+    struct upload_slot *slot = image_slot(o);
+    if (atomic_load(&slot->owner) != o) return;
+    if (!on_game_thread()) {
+        while (atomic_load(&slot->owner) == o) usleep(50);
+        return;
+    }
+    uint64_t start = stats ? plat_us() : 0;
+    WAIT_WHILE(atomic_load(&slot->owner) == o);
+    if (stats) {
+        conflicts++;
+        blocked_us += plat_us() - start;
+    }
+}
+
+static int queue_initial(struct obj *o, struct obj *s)
+{
+    struct upload_slot *slot = image_slot(o);
+    if (atomic_load(&slot->owner) || !o->nsubs || s != o->subs[o->nsubs - 1]) return 0;
+    uint32_t bytes = 0;
+    for (uint32_t i = 0; i < o->nsubs; ++i) {
+        struct obj *level = o->subs[i];
+        if (!level || !level->mem || level->keep_mem || (level != s && !level->dirty) ||
+            level->size > (768u << 10) - bytes) return 0;
+        bytes += level->size;
+    }
+    if (bytes < 4096) return 0;
+    struct cmd_call *c = room(ALIGN(sizeof *c));
+    slot->surface = s;
+    atomic_store(&slot->owner, o);
+    c->fn = upload_now;
+    c->arg = slot;
+    post(c, OP_CALL, ALIGN(sizeof *c));
+    submitted++;
+    submitted_bytes += bytes;
+    if (submitted == 1 || submitted == 100 || submitted == 1000)
+        plat_log("[upload] %u initial textures queued, %u KiB", submitted, (unsigned)(submitted_bytes >> 10));
+    return 1;
+}
+
 static struct obj *pending_level;
 static void image_now(void *o);
 static void flush_levels(void)
@@ -540,6 +608,7 @@ static int textures_pending(void)
     for (int i = 0; i < 16; i++) {
         struct obj *t = st.texture[i];
         if (!t || t->clean || (t->usage & 1)) continue;
+        d3d_image_before_access(t);
         if (!t->gpu) return 1;
         if (t->stuck && presents - t->stuck < 30) continue;  // tried lately: waiting for each draw would not help
         for (uint32_t k = 0; k < t->nsubs; k++)
@@ -773,6 +842,9 @@ void d3d_render_present(struct d3d_state *s)
         for (int i = 0; i < W_N; i++)
             at += snprintf(line + at, sizeof line - (size_t)at, " %s %.1f/%.2f", wait_name[i], waits[i].n / 600.0, waits[i].us / 600000.0);
         plat_log("[mt] waits per frame, count/ms:%s", line);
+        if (async_images)
+            plat_log("[upload] total %u textures, %u KiB, %u access waits, %.2f ms blocked",
+                     submitted, (unsigned)(submitted_bytes >> 10), conflicts, blocked_us / 1000.0);
         memset(waits, 0, sizeof waits);
         nqueued = nsync = publications = 0;
     }
@@ -821,7 +893,9 @@ void d3d_render_init(uint32_t window)
             const char *buffers_on = getenv("BL_BUFFER_BATCH");
             batch_buffers = plat_gameos_active && (buffers_on ? atoi(buffers_on) : plat_gameos_fast);
             const char *batch_levels = getenv("BL_MIP_BATCH");
-            batch_mips = plat_gameos_active && (batch_levels ? atoi(batch_levels) : plat_gameos_fast);
+            const char *images = getenv("BL_ASYNC_IMAGES"), *gxm = getenv("BL_GXM");
+            async_images = gxm && atoi(gxm) && (images ? atoi(images) : plat_gameos_fast);
+            batch_mips = batch_levels ? atoi(batch_levels) : (plat_gameos_fast || async_images);
             const char *replay = getenv("BL_HUD_WORKER");
             if (plat_gameos_active && (replay ? atoi(replay) : plat_gameos_fast) && (plat_gameos_cpus & 4)) {
                 uint32_t mem = bl_guest_malloc((RING / 2) + 16);
@@ -876,6 +950,7 @@ void d3d_image_changed(struct obj *s)
     MARK(PROF_IMAGE);
     if (!s) return;
     struct obj *o = s->owner;
+    d3d_image_before_access(s);
     if (o) o->stuck = 0, o->clean = 0;
     if (nbuf && on_game_thread()) flush_buffers();
     if (batch_mips && d3d_render_threaded && on_game_thread()) {
@@ -897,6 +972,8 @@ void d3d_image_changed(struct obj *s)
         if (o) o->clean = 0;  // again: another thread may have looked in between
         return;
     }
+    if (async_images && d3d_render_threaded && o->type == OBJ_TEXTURE && !o->gpu &&
+        !(o->usage & (1 | 0x200)) && queue_initial(o, s)) return;
     // The only level of a texture that was drawn before (small pictures the game writes every frame): the pixels go along
     // with the command, nobody waits.
     if (d3d_render_threaded && o->type == OBJ_TEXTURE && o->nsubs == 1 && o->gpu && s->mem && !s->keep_mem) {
@@ -929,6 +1006,7 @@ void d3d_buffer_changed(struct obj *b)
 void d3d_render_free(struct obj *o)
 {
     if (o->type >= OBJ_DINPUT) return;
+    d3d_image_before_access(o);
     if (o->type == OBJ_VERTEXBUFFER || o->type == OBJ_INDEXBUFFER) {
         d3d_buffer_before_lock(o, 0, o->size);
         struct loan *l = loan_slot(o);

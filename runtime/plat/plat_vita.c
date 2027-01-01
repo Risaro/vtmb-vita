@@ -641,6 +641,8 @@ void plat_input_poll(uint32_t hwnd)
     static int ignored_touch, last_camera = -1;
     if (last_camera != camera && getenv("BL_FRAME_STATS"))
         plat_log("[input] camera %d, hidden %d, exclusive %d", camera, bl_window_cursor_hidden(), bl_input_mouse_exclusive());
+    if (camera && last_camera == 0 && bl_cache_map_epoch())
+        plat_log("[load] camera active at %u ms", (unsigned)plat_ms());
     last_camera = camera;
     if (!t.reportNum) ignored_touch = 0;
     if (ignored_touch) t.reportNum = 0;

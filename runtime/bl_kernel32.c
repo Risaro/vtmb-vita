@@ -303,6 +303,7 @@ uint32_t bl_k32_GetDriveTypeA_c(uint32_t root)
 struct file {
     int fd, pipe;
 #ifdef BL_VITA
+    unsigned save_read;
     struct map_probe { char name[128]; uint32_t bytes; } *map;
 #endif
 };
@@ -421,6 +422,8 @@ uint32_t bl_k32_CreateFileA_c(uint32_t name, uint32_t access, uint32_t share, ui
     f->fd = fd;
 #ifdef BL_VITA
     const char *leaf = strrchr(host, '/');
+    if (!wr && leaf && strlen(leaf) > 4 && !strcasecmp(leaf + strlen(leaf) - 4, ".sav"))
+        f->save_read = 1;  // 1 + bytes read, ignore menu header probes
     if (!wr && leaf && leaf - host >= 5 && !strncasecmp(leaf - 5, "/maps/", 6)) {
         const char *ext = strrchr(leaf, '.');
         if (ext && !strcasecmp(ext, ".bsp") && strlen(leaf + 1) < sizeof f->map->name) {
@@ -448,8 +451,13 @@ uint32_t bl_k32_ReadFile_c(uint32_t h, uint32_t buf, uint32_t n, uint32_t nread,
         if (h < STD_BASE || h >= STD_BASE + 12) {
             struct file *f = bl_handle_get(h, BL_H_FILE);
 #ifdef BL_VITA
+            if (f && f->save_read && (f->save_read += (uint32_t)r) > 65536) {
+                plat_log("[save] reading save contents at %u ms", (unsigned)plat_ms());
+                f->save_read = 0;
+            }
             // Header probes and directory scans alone must never evict a scene.
             if (f && f->map && (f->map->bytes += (uint32_t)r) >= 65536) {
+                plat_log("[load] reading %s at %u ms", f->map->name, (unsigned)plat_ms());
                 bl_cache_map_read(f->map->name);
                 free(f->map);
                 f->map = NULL;
@@ -471,8 +479,17 @@ uint32_t bl_k32_WriteFile_c(uint32_t h, uint32_t buf, uint32_t n, uint32_t nwrit
     while (done < n) {
         ssize_t r = write(fd, (const char *)G(buf) + done, n - done);
         if (r < 0 && errno == EINTR) continue;
-        if (r < 0 && errno == EAGAIN) break;  // full pipe nobody drains: drop the rest
-        if (r < 0) { bl_set_last_error(bl_errno_to_win32(errno)); if (nwritten) U32(nwritten) = done; return 0; }
+        if (r <= 0) {
+            // A zero-byte write cannot advance the loop. Never spin on a
+            // stalled save or report a partial disk write as a success.
+            int err = r ? errno : EIO;
+            struct file *f = h >= STD_BASE && h < STD_BASE + 12 ? NULL : bl_handle_get(h, BL_H_FILE);
+            if (f && f->pipe && err == EAGAIN) break;
+            plat_log("[io] write stopped at %u/%u bytes, errno %d", done, n, err);
+            bl_set_last_error(err == EIO ? BL_ERROR_WRITE_FAULT : bl_errno_to_win32(err));
+            if (nwritten) U32(nwritten) = done;
+            return 0;
+        }
         done += (uint32_t)r;
     }
     if (nwritten) U32(nwritten) = done;
@@ -624,7 +641,14 @@ uint32_t bl_k32_DeleteFileA_c(uint32_t name)
 {
     char host[1024];
     if (!bl_path_to_host(G(name), host, sizeof host)) return bad_path();
-    uint32_t ok = path_op_result(host, unlink(host));
+    int rc = unlink(host), err = errno;
+    uint32_t ok = path_op_result(host, rc);
+#ifdef BL_VITA
+    if (rc && err != ENOENT && strstr(host, "/save/"))
+        plat_log("[save] cannot remove %s, errno %d", strrchr(host, '/') + 1, err);
+#else
+    (void)err;
+#endif
     if (ok) assets_changed();
     return ok;
 }
